@@ -1,0 +1,39 @@
+package com.glissanki.data.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+
+/**
+ * Extension property that creates (or returns) the singleton Preferences DataStore
+ * for this Context. Only one instance per process is created.
+ *
+ * Usage: `context.settingsDataStore` — accessed in [AppContainer] to build
+ * [SettingsRepository].
+ */
+val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+/**
+ * Typed DataStore preference keys.
+ *
+ * Key names use snake_case to match the spec
+ * (Glissanki_Technical_Architecture_Specification_v1.md §6).
+ */
+internal object PreferenceKeys {
+    val ONBOARDING_COMPLETE     = booleanPreferencesKey("onboarding_complete")
+    val PRACTICE_DAYS           = stringPreferencesKey("practice_days")
+    val SESSION_LENGTH_MINUTES  = intPreferencesKey("session_length_minutes")
+    val MAX_SESSIONS_PER_DAY    = intPreferencesKey("max_sessions_per_day")
+    val NOTIFICATIONS_ENABLED   = booleanPreferencesKey("notifications_enabled")
+    val NOTIFICATION_TIME_HOUR  = intPreferencesKey("notification_time_hour")
+    val NOTIFICATION_TIME_MINUTE = intPreferencesKey("notification_time_minute")
+    val THEME_MODE              = stringPreferencesKey("theme_mode")
+    val VACATION_MODE_ENABLED   = booleanPreferencesKey("vacation_mode_enabled")
+    val VACATION_START_DATE     = stringPreferencesKey("vacation_start_date")
+    val VACATION_END_DATE       = stringPreferencesKey("vacation_end_date")
+    val DEVELOPER_MODE_ENABLED  = booleanPreferencesKey("developer_mode_enabled")
+}

@@ -1,0 +1,57 @@
+package com.glissanki.domain.model
+
+import java.time.DayOfWeek
+
+/**
+ * Immutable snapshot of all app settings.
+ *
+ * Sourced from DataStore via SettingsRepository. The repository maps raw
+ * DataStore key/value pairs to this domain type and applies defaults for any
+ * missing keys, so consumers always receive a fully-populated Settings object.
+ *
+ * @param practiceDays       Days of the week the user wants to practice.
+ *                           Defaults to all 7 days.
+ * @param sessionLengthMinutes Target session length in minutes. Default 25.
+ * @param maxSessionsPerDay  Max practice sessions to schedule per day. Default 1.
+ * @param notificationsEnabled Whether daily reminder notifications are active.
+ * @param notificationHour   Hour of day for the reminder (24-hour, 0–23). Default 18.
+ * @param notificationMinute Minute for the reminder (0–59). Default 0.
+ * @param themeMode          App appearance mode. Default [ThemeMode.SYSTEM].
+ * @param vacationModeEnabled Whether vacation mode is active (suppresses scheduling).
+ * @param vacationStartDate  ISO date string ("yyyy-MM-dd") or null.
+ * @param vacationEndDate    ISO date string ("yyyy-MM-dd") or null.
+ * @param onboardingComplete Whether the user has completed the onboarding flow.
+ * @param developerModeEnabled Whether developer tools are accessible.
+ */
+data class Settings(
+    val practiceDays: Set<DayOfWeek>,
+    val sessionLengthMinutes: Int,
+    val maxSessionsPerDay: Int,
+    val notificationsEnabled: Boolean,
+    val notificationHour: Int,
+    val notificationMinute: Int,
+    val themeMode: ThemeMode,
+    val vacationModeEnabled: Boolean,
+    val vacationStartDate: String?,
+    val vacationEndDate: String?,
+    val onboardingComplete: Boolean,
+    val developerModeEnabled: Boolean,
+) {
+    companion object {
+        /** Sentinel used as the initial / placeholder value before DataStore emits. */
+        val DEFAULT = Settings(
+            practiceDays = DayOfWeek.entries.toSet(),
+            sessionLengthMinutes = 25,
+            maxSessionsPerDay = 1,
+            notificationsEnabled = false,
+            notificationHour = 18,
+            notificationMinute = 0,
+            themeMode = ThemeMode.SYSTEM,
+            vacationModeEnabled = false,
+            vacationStartDate = null,
+            vacationEndDate = null,
+            onboardingComplete = false,
+            developerModeEnabled = false,
+        )
+    }
+}

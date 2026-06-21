@@ -1,0 +1,436 @@
+package com.glissanki.domain.scheduler
+
+import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.Settings
+import com.glissanki.domain.model.Song
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/**
+ * First implementation of [PracticeScheduler].
+ *
+ * Implements the spaced-repetition priority algorithm exactly as specified in the Technical
+ * Architecture Specification §"Priority Formula":
+ *
+ * ```
+ * baseUrgency             = daysSinceLastPractice / targetInterval
+ * difficultyModifier      = 1 + ((difficulty - 3) × 0.10)
+ * needsMorePracticeModifier = if needsMoreFrequentPractice then 1.35 else 1.0
+ * ratingModifier          = HARD 1.25 | NORMAL 1.0 | EASY 0.85
+ * missedModifier          = 1 + (missedDueCount × 0.15)
+ * score = baseUrgency × difficultyModifier × needsMorePracticeModifier × ratingModifier × missedModifier
+ * ```
+ *
+ * Design constraints:
+ * - Pure domain logic: no Android, Room, or Compose imports.
+ * - No wall-clock calls — all temporal inputs enter via [SchedulerInput.today] or the
+ *   [startDate] argument; the forecast simulation uses a local mutable cursor.
+ * - Deterministic output: score ties are broken by (targetInterval asc, songId asc).
+ */
+class BasicPracticeScheduler : PracticeScheduler {
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Public interface
+    // ─────────────────────────────────────────────────────────────────────────
+
+    override suspend fun generateTodaySchedule(input: SchedulerInput): List<ScheduledSessionDraft> {
+        val scores = calculatePriorityScores(input, input.today)
+        val songById = input.activeSongs.associateBy { it.id }
+        return buildSessionsForDate(scores, songById, input.settings, input.today)
+    }
+
+    override suspend fun generateForecast(
+        input: SchedulerInput,
+        startDate: LocalDate,
+        days: Int,
+    ): List<ForecastDay> {
+        val songById = input.activeSongs.associateBy { it.id }
+
+        // ── 1. Seed simulated last-practice date from real log history ─────────
+        val simLastPracticed = mutableMapOf<String, LocalDate?>()
+        for (song in input.activeSongs) {
+            simLastPracticed[song.id] = lastPracticedDate(song.id, input.practiceLogs)
+        }
+
+        // ── 2. Freeze missedDueCount at real values for the whole horizon ──────
+        // Rationale: the forecast models the ideal future where the user follows the plan,
+        // so no new misses can accrue. Freezing also keeps the simulation deterministic.
+        val frozenMissedCounts = input.activeSongs.associate { song ->
+            song.id to missedDueCountFor(song.id, input.existingTasks)
+        }
+
+        // ── 3. Freeze session ratings from real logs ───────────────────────────
+        val frozenRatings = input.activeSongs.associate { song ->
+            song.id to mostRecentRating(song.id, input.practiceLogs)
+        }
+
+        // ── 4. Walk the horizon day by day ────────────────────────────────────
+        val result = mutableListOf<ForecastDay>()
+        var cursor = startDate
+
+        repeat(days) {
+            val vacation = isVacationDay(cursor, input.settings)
+            val isPracticeWeekday = cursor.dayOfWeek in input.settings.practiceDays
+
+            if (!isPracticeWeekday || vacation) {
+                result += ForecastDay(
+                    date = cursor,
+                    sessions = emptyList(),
+                    isPracticeDay = isPracticeWeekday,
+                    isVacationDay = vacation,
+                )
+                cursor = cursor.plusDays(1)
+                return@repeat
+            }
+
+            // Score every active song using simulated state
+            val scores = input.activeSongs.map { song ->
+                scoreFromSimState(
+                    song = song,
+                    date = cursor,
+                    lastPracticed = simLastPracticed[song.id],
+                    missedDueCount = frozenMissedCounts[song.id] ?: 0,
+                    rating = frozenRatings[song.id] ?: SessionRating.NORMAL,
+                )
+            }.sortedWith(scoreComparator)
+
+            val sessions = buildSessionsForDate(scores, songById, input.settings, cursor)
+
+            // Advance simulated state for DUE sessions only.
+            // Optional-review sessions are NOT counted here because the forecast models
+            // the "minimum necessary" cadence — when each song will next be required.
+            // If we advanced on optional reviews too, a song with a free slot would be
+            // practiced every day as a review, making it never due again, and the forecast
+            // would become meaningless as a schedule predictor.
+            // In real life, completing an optional review does update the practice date;
+            // but the forecast reflects the required schedule, not optional extras.
+            for (session in sessions.filterNot { it.isOptionalReview }) {
+                for (alloc in session.songs) {
+                    simLastPracticed[alloc.songId] = cursor
+                }
+            }
+
+            result += ForecastDay(
+                date = cursor,
+                sessions = sessions,
+                isPracticeDay = true,
+                isVacationDay = false,
+            )
+            cursor = cursor.plusDays(1)
+        }
+
+        return result
+    }
+
+    override suspend fun calculatePriorityScores(
+        input: SchedulerInput,
+        date: LocalDate,
+    ): List<SongPriorityScore> {
+        return input.activeSongs.map { song ->
+            scoreFromSimState(
+                song = song,
+                date = date,
+                lastPracticed = lastPracticedDate(song.id, input.practiceLogs),
+                missedDueCount = missedDueCountFor(song.id, input.existingTasks),
+                rating = mostRecentRating(song.id, input.practiceLogs),
+            )
+        }.sortedWith(scoreComparator)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Core scoring
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Computes a [SongPriorityScore] for [song] on [date] given simulated (or real) state.
+     *
+     * New songs with no [lastPracticed] date receive [daysSinceLastPractice] = [targetInterval],
+     * making their [baseUrgency] exactly 1.0 — immediately due.
+     */
+    private fun scoreFromSimState(
+        song: Song,
+        date: LocalDate,
+        lastPracticed: LocalDate?,
+        missedDueCount: Int,
+        rating: SessionRating,
+    ): SongPriorityScore {
+        val targetInterval = SongPriorityScore.targetIntervalForLevel(song.masteryLevel.level)
+        val daysSince = if (lastPracticed == null) {
+            targetInterval // new song: immediately due per spec
+        } else {
+            ChronoUnit.DAYS.between(lastPracticed, date).toInt()
+        }
+        val baseUrgency = daysSince.toDouble() / targetInterval
+        val diffMod = 1.0 + ((song.difficulty - 3) * 0.10)
+        val needsMod = if (song.needsMoreFrequentPractice) 1.35 else 1.0
+        val ratingMod = when (rating) {
+            SessionRating.HARD -> 1.25
+            SessionRating.NORMAL -> 1.0
+            SessionRating.EASY -> 0.85
+        }
+        val missedMod = 1.0 + (missedDueCount * 0.15)
+        val score = baseUrgency * diffMod * needsMod * ratingMod * missedMod
+        return SongPriorityScore(
+            songId = song.id,
+            score = score,
+            daysSincePractice = daysSince,
+            targetInterval = targetInterval,
+            baseUrgency = baseUrgency,
+            difficultyModifier = diffMod,
+            needsMorePracticeModifier = needsMod,
+            ratingModifier = ratingMod,
+            missedModifier = missedMod,
+            missedDueCount = missedDueCount,
+            isDue = baseUrgency >= 1.0,
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Session layout
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Builds the session drafts for a single practice day.
+     *
+     * Selection order:
+     * 1. Due songs (baseUrgency >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay] slots.
+     * 2. Remaining slots filled with not-due songs as optional reviews.
+     *
+     * Grouping: Level-6/7 songs are paired greedily. A grouped pair consumes one slot.
+     * Songs that don't fit roll forward silently (v1 overload behaviour).
+     *
+     * Returns an empty list on non-practice weekdays or during vacation windows.
+     */
+    private fun buildSessionsForDate(
+        scores: List<SongPriorityScore>,
+        songById: Map<String, Song>,
+        settings: Settings,
+        date: LocalDate,
+    ): List<ScheduledSessionDraft> {
+        if (date.dayOfWeek !in settings.practiceDays) return emptyList()
+        if (isVacationDay(date, settings)) return emptyList()
+
+        val due = scores.filter { it.isDue }
+        val notDue = scores.filterNot { it.isDue }
+
+        val result = mutableListOf<ScheduledSessionDraft>()
+        var slotsRemaining = settings.maxSessionsPerDay
+
+        // ── Due sessions ──────────────────────────────────────────────────────
+        val dueQueue = ArrayDeque(due)
+        while (dueQueue.isNotEmpty() && slotsRemaining > 0) {
+            val s = dueQueue.removeFirst()
+            val song = songById[s.songId] ?: continue
+            result += maybeGroup(
+                primary = s,
+                primarySong = song,
+                queue = dueQueue,
+                songById = songById,
+                date = date,
+                settings = settings,
+                isOptionalReview = false,
+            )
+            slotsRemaining--
+        }
+
+        // ── Optional reviews ──────────────────────────────────────────────────
+        val optQueue = ArrayDeque(notDue)
+        while (optQueue.isNotEmpty() && slotsRemaining > 0) {
+            val s = optQueue.removeFirst()
+            val song = songById[s.songId] ?: continue
+            result += maybeGroup(
+                primary = s,
+                primarySong = song,
+                queue = optQueue,
+                songById = songById,
+                date = date,
+                settings = settings,
+                isOptionalReview = true,
+            )
+            slotsRemaining--
+        }
+
+        return result
+    }
+
+    /**
+     * Emits either a solo draft or a grouped draft for [primary].
+     *
+     * If [primarySong] is Level 6 or 7, the method looks ahead in [queue] for the next
+     * Level-6/7 song and pairs them into a single grouped draft (consuming both from the queue).
+     * Otherwise emits a solo draft.
+     */
+    private fun maybeGroup(
+        primary: SongPriorityScore,
+        primarySong: Song,
+        queue: ArrayDeque<SongPriorityScore>,
+        songById: Map<String, Song>,
+        date: LocalDate,
+        settings: Settings,
+        isOptionalReview: Boolean,
+    ): ScheduledSessionDraft {
+        if (primarySong.masteryLevel.level >= 6) {
+            val partnerIdx = queue.indexOfFirst { candidate ->
+                songById[candidate.songId]?.masteryLevel?.level?.let { it >= 6 } == true
+            }
+            if (partnerIdx >= 0) {
+                val partner = queue.removeAt(partnerIdx)
+                return makeGroupedDraft(date, primary, partner, settings, isOptionalReview)
+            }
+        }
+        return makeSoloDraft(date, primary, settings, isOptionalReview)
+    }
+
+    private fun makeSoloDraft(
+        date: LocalDate,
+        score: SongPriorityScore,
+        settings: Settings,
+        isOptionalReview: Boolean,
+    ): ScheduledSessionDraft {
+        val len = settings.sessionLengthMinutes
+        return ScheduledSessionDraft(
+            date = date,
+            songs = listOf(
+                SessionSongAllocation(
+                    songId = score.songId,
+                    allocatedMinutes = len,
+                    displayOrder = 0,
+                )
+            ),
+            durationMinutes = len,
+            isOptionalReview = isOptionalReview,
+            isGrouped = false,
+            reason = if (isOptionalReview) {
+                "optional review (priority=${score.score.fmt()})"
+            } else {
+                "due (priority=${score.score.fmt()}, daysSince=${score.daysSincePractice}/interval=${score.targetInterval})"
+            },
+        )
+    }
+
+    /**
+     * Makes a grouped two-song draft.
+     *
+     * Minute allocation with a hard 10-minute floor per song:
+     * - If `sessionLengthMinutes / 2 >= 10` → split as [len-half, half] (extra minute to
+     *   the higher-priority first song; total sums to `len`).
+     * - Else (`sessionLengthMinutes < 20`) → both songs get 10 min; `durationMinutes = 20`.
+     *   The 10-minute floor is a hard acceptance criterion that wins over the configured length.
+     */
+    private fun makeGroupedDraft(
+        date: LocalDate,
+        primary: SongPriorityScore,
+        partner: SongPriorityScore,
+        settings: Settings,
+        isOptionalReview: Boolean,
+    ): ScheduledSessionDraft {
+        val len = settings.sessionLengthMinutes
+        val half = len / 2
+        val (firstMin, secondMin, duration) = if (half >= 10) {
+            Triple(len - half, half, len)
+        } else {
+            Triple(10, 10, 20) // floor overrides configured length
+        }
+        return ScheduledSessionDraft(
+            date = date,
+            songs = listOf(
+                SessionSongAllocation(songId = primary.songId, allocatedMinutes = firstMin, displayOrder = 0),
+                SessionSongAllocation(songId = partner.songId, allocatedMinutes = secondMin, displayOrder = 1),
+            ),
+            durationMinutes = duration,
+            isOptionalReview = isOptionalReview,
+            isGrouped = true,
+            reason = "grouped (priority=${primary.score.fmt()}+${partner.score.fmt()})",
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers — per-song data from real history
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Returns the most recent distinct [LocalDate] on which [songId] was practiced, or null for
+     * a song with no logs. Same-day sessions collapse to a single practiced date automatically
+     * (we take the max over distinct LocalDate values rather than counting raw log entries).
+     */
+    private fun lastPracticedDate(songId: String, logs: List<PracticeLog>): LocalDate? =
+        logs.filter { it.songId == songId }
+            .map { it.practiceDate }
+            .maxOrNull()
+
+    /**
+     * Returns the [SessionRating] of the most recent session for [songId] on its most recent
+     * practiced day (i.e. the latest [PracticeLog.completedAt] among logs on the last practiced
+     * date). Returns [SessionRating.NORMAL] for a song with no logs.
+     *
+     * Spec: "Most recent same-day rating is used for scheduling."
+     */
+    private fun mostRecentRating(songId: String, logs: List<PracticeLog>): SessionRating {
+        val songLogs = logs.filter { it.songId == songId }
+        val lastDate = songLogs.map { it.practiceDate }.maxOrNull() ?: return SessionRating.NORMAL
+        return songLogs
+            .filter { it.practiceDate == lastDate }
+            .maxByOrNull { it.completedAt }
+            ?.rating
+            ?: SessionRating.NORMAL
+    }
+
+    /**
+     * Counts the number of times [songId] appears in a MISSED or DEFERRED non-optional task.
+     *
+     * Spec: "Optional reviews have no missed penalty." The defensive `!isOptionalReview` guard
+     * ensures that even if a caller marks an optional-review task MISSED/DEFERRED (which should
+     * not happen per the caller contract), it does not inflate the penalty count.
+     */
+    private fun missedDueCountFor(songId: String, tasks: List<ScheduledTask>): Int =
+        tasks.count { task ->
+            !task.isOptionalReview &&
+                task.status in setOf(ScheduledTaskStatus.MISSED, ScheduledTaskStatus.DEFERRED) &&
+                task.songs.any { it.songId == songId }
+        }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers — settings
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Returns true when [date] falls within the user's vacation window.
+     *
+     * Both [Settings.vacationStartDate] and [Settings.vacationEndDate] must be non-null, parseable
+     * ISO-8601 strings; the window is inclusive on both ends. Returns false if either date is
+     * missing, malformed, or vacation mode is disabled.
+     */
+    private fun isVacationDay(date: LocalDate, settings: Settings): Boolean {
+        if (!settings.vacationModeEnabled) return false
+        val start = settings.vacationStartDate
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: return false
+        val end = settings.vacationEndDate
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: return false
+        return !date.isBefore(start) && !date.isAfter(end)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Comparator
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Total, deterministic ordering: score descending → targetInterval ascending → songId ascending.
+     * Required for stable forecast simulation and reproducible test assertions.
+     */
+    private val scoreComparator: Comparator<SongPriorityScore> =
+        compareByDescending<SongPriorityScore> { it.score }
+            .thenBy { it.targetInterval }
+            .thenBy { it.songId }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Formatting
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun Double.fmt(): String = "%.2f".format(this)
+}

@@ -1,0 +1,269 @@
+package com.glissanki.data.mappers
+
+import com.glissanki.data.db.entities.MasteryHistoryEntity
+import com.glissanki.data.db.entities.PracticeLogEntity
+import com.glissanki.data.db.entities.ScheduledTaskEntity
+import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.domain.model.MasteryChangeSource
+import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.SongStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * JVM unit tests for the entity ↔ domain mapper extension functions.
+ *
+ * No Android context or Room is required — mappers are pure functions. Tests assert:
+ * - Round-trips: entity.toDomain().toEntity() == entity
+ * - Specific field conversions: enum, Instant, LocalDate, null handling
+ */
+class MappersTest {
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Song
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `SongEntity active round-trips through toDomain and toEntity`() {
+        val entity = songEntity()
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `SongEntity retired with retiredAt round-trips`() {
+        val entity = songEntity(status = "RETIRED", retiredAt = 3_000_000L)
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `Song toDomain maps masteryLevel enum correctly`() {
+        assertEquals(
+            MasteryLevel.PERFORMANCE_READY,
+            songEntity(masteryLevel = 6).toDomain().masteryLevel,
+        )
+    }
+
+    @Test
+    fun `Song toDomain maps SongStatus ACTIVE correctly`() {
+        assertEquals(SongStatus.ACTIVE, songEntity(status = "ACTIVE").toDomain().status)
+    }
+
+    @Test
+    fun `Song toDomain maps SongStatus RETIRED correctly`() {
+        assertEquals(SongStatus.RETIRED, songEntity(status = "RETIRED").toDomain().status)
+    }
+
+    @Test
+    fun `Song toDomain maps epoch millis to Instant`() {
+        val epochMillis = 1_717_000_000_000L
+        assertEquals(
+            Instant.ofEpochMilli(epochMillis),
+            songEntity(createdAt = epochMillis).toDomain().createdAt,
+        )
+    }
+
+    @Test
+    fun `Song toDomain maps null retiredAt to null`() {
+        assertNull(songEntity(retiredAt = null).toDomain().retiredAt)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // PracticeLog
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `PracticeLogEntity round-trips through toDomain and toEntity`() {
+        val entity = logEntity()
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `PracticeLogEntity with scheduledTaskId round-trips`() {
+        val entity = logEntity(scheduledTaskId = "task-99")
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `PracticeLog toDomain maps rating EASY correctly`() {
+        assertEquals(SessionRating.EASY, logEntity(rating = "EASY").toDomain().rating)
+    }
+
+    @Test
+    fun `PracticeLog toDomain maps rating HARD correctly`() {
+        assertEquals(SessionRating.HARD, logEntity(rating = "HARD").toDomain().rating)
+    }
+
+    @Test
+    fun `PracticeLog toDomain maps practiceDate as LocalDate`() {
+        assertEquals(
+            LocalDate.of(2026, 7, 4),
+            logEntity(practiceDate = "2026-07-04").toDomain().practiceDate,
+        )
+    }
+
+    @Test
+    fun `PracticeLog toDomain maps masteryLevelBefore correctly`() {
+        assertEquals(
+            MasteryLevel.LEARNING_SECTIONS,
+            logEntity(masteryLevelBefore = 2).toDomain().masteryLevelBefore,
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // MasteryHistoryEntry
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `MasteryHistoryEntity round-trips through toDomain and toEntity`() {
+        val entity = masteryHistoryEntity()
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `MasteryHistoryEntity without practiceLogId round-trips`() {
+        val entity = masteryHistoryEntity(practiceLogId = null)
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `MasteryHistoryEntry toDomain maps PRACTICE_COMPLETION source correctly`() {
+        assertEquals(
+            MasteryChangeSource.PRACTICE_COMPLETION,
+            masteryHistoryEntity(source = "PRACTICE_COMPLETION").toDomain().source,
+        )
+    }
+
+    @Test
+    fun `MasteryHistoryEntry toDomain maps MANUAL_SONG_DETAIL_CHANGE source correctly`() {
+        assertEquals(
+            MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE,
+            masteryHistoryEntity(source = "MANUAL_SONG_DETAIL_CHANGE").toDomain().source,
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ScheduledTaskSong
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `ScheduledTaskSongEntity round-trips through toDomain and toEntity`() {
+        val entity = ScheduledTaskSongEntity(
+            taskId = "t1", songId = "s1", allocatedMinutes = 15, displayOrder = 0,
+        )
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ScheduledTask (aggregate)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `ScheduledTaskEntity round-trips through toDomain(empty) and toEntity`() {
+        val entity = taskEntity()
+        assertEquals(entity, entity.toDomain(emptyList()).toEntity())
+    }
+
+    @Test
+    fun `ScheduledTask toDomain maps scheduledDate as LocalDate`() {
+        assertEquals(
+            LocalDate.of(2026, 12, 25),
+            taskEntity(scheduledDate = "2026-12-25").toDomain(emptyList()).scheduledDate,
+        )
+    }
+
+    @Test
+    fun `ScheduledTask toDomain maps status COMPLETED correctly`() {
+        assertEquals(
+            ScheduledTaskStatus.COMPLETED,
+            taskEntity(status = "COMPLETED").toDomain(emptyList()).status,
+        )
+    }
+
+    @Test
+    fun `ScheduledTask toDomain maps status DEFERRED correctly`() {
+        assertEquals(
+            ScheduledTaskStatus.DEFERRED,
+            taskEntity(status = "DEFERRED").toDomain(emptyList()).status,
+        )
+    }
+
+    @Test
+    fun `ScheduledTask toDomain includes all provided song rows`() {
+        val songs = listOf(
+            ScheduledTaskSongEntity(taskId = "t1", songId = "s1", allocatedMinutes = 20, displayOrder = 0),
+            ScheduledTaskSongEntity(taskId = "t1", songId = "s2", allocatedMinutes = 10, displayOrder = 1),
+        )
+        val domain = taskEntity().toDomain(songs)
+        assertEquals(2, domain.songs.size)
+        assertEquals("s1", domain.songs[0].songId)
+        assertEquals("s2", domain.songs[1].songId)
+    }
+
+    @Test
+    fun `ScheduledTask toEntity does not include songs`() {
+        // Only the task entity fields round-trip — songs are persisted separately.
+        val entity = taskEntity()
+        val songs = listOf(
+            ScheduledTaskSongEntity(taskId = "t1", songId = "s1", allocatedMinutes = 15, displayOrder = 0),
+        )
+        val roundTripped = entity.toDomain(songs).toEntity()
+        assertEquals(entity, roundTripped)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun songEntity(
+        id: String = "s1",
+        title: String = "Moonlight Sonata",
+        masteryLevel: Int = 3,
+        status: String = "ACTIVE",
+        createdAt: Long = 1_000_000L,
+        retiredAt: Long? = null,
+    ) = SongEntity(
+        id = id, title = title, composerArtist = "Beethoven", instrument = "Piano",
+        difficulty = 5, masteryLevel = masteryLevel, needsMoreFrequentPractice = false,
+        status = status, createdAt = createdAt, updatedAt = 2_000_000L, retiredAt = retiredAt,
+    )
+
+    private fun logEntity(
+        id: String = "l1",
+        practiceDate: String = "2026-06-21",
+        rating: String = "NORMAL",
+        masteryLevelBefore: Int = 2,
+        masteryLevelAfter: Int = 3,
+        scheduledTaskId: String? = null,
+    ) = PracticeLogEntity(
+        id = id, songId = "s1", startedAt = 1_000_000L, completedAt = 1_100_000L,
+        practiceDate = practiceDate, durationMinutes = 25, rating = rating, notes = "Good session",
+        masteryLevelBefore = masteryLevelBefore, masteryLevelAfter = masteryLevelAfter,
+        wasScheduled = true, scheduledTaskId = scheduledTaskId,
+        createdAt = 1_000_000L, updatedAt = 1_000_000L,
+    )
+
+    private fun masteryHistoryEntity(
+        id: String = "mh1",
+        source: String = "PRACTICE_COMPLETION",
+        practiceLogId: String? = "l1",
+    ) = MasteryHistoryEntity(
+        id = id, songId = "s1", changedAt = 1_500_000L,
+        oldLevel = 2, newLevel = 3, source = source, practiceLogId = practiceLogId,
+    )
+
+    private fun taskEntity(
+        id: String = "t1",
+        scheduledDate: String = "2026-06-21",
+        status: String = "SCHEDULED",
+    ) = ScheduledTaskEntity(
+        id = id, scheduledDate = scheduledDate, status = status,
+        isOptionalReview = false, isGrouped = false,
+        createdAt = 1_000_000L, updatedAt = 1_000_000L,
+    )
+}

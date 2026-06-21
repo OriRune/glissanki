@@ -1,0 +1,62 @@
+package com.glissanki.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.glissanki.ui.screens.repertoire.RepertoireScreen
+import com.glissanki.ui.screens.repertoire.SongEditScreen
+import com.glissanki.ui.screens.scheduling.SchedulingScreen
+import com.glissanki.ui.screens.settings.SettingsScreen
+import com.glissanki.ui.screens.stats.StatsScreen
+import com.glissanki.ui.screens.timer.TimerScreen
+import com.glissanki.ui.screens.today.TodayScreen
+
+/**
+ * Root navigation graph.
+ *
+ * Start destination is Today (the home screen).
+ * Secondary destinations (song add/edit, song detail, session completion, etc.) are
+ * declared alongside their parent tab below.
+ */
+@Composable
+fun GlissankiNavHost(
+    navController: NavHostController,
+    modifier: Modifier = Modifier,
+) {
+    NavHost(
+        navController = navController,
+        startDestination = Destinations.TODAY,
+        modifier = modifier,
+    ) {
+        composable(Destinations.TODAY) { TodayScreen() }
+
+        // ── Repertoire tab + secondary screens ────────────────────────────────
+        composable(Destinations.REPERTOIRE) {
+            RepertoireScreen(
+                onAddSong = { navController.navigate(Destinations.songEditRoute()) },
+                onSongClick = { id -> navController.navigate(Destinations.songEditRoute(id)) },
+            )
+        }
+        composable(
+            route = Destinations.SONG_EDIT_ROUTE,
+            arguments = listOf(
+                navArgument(Destinations.SONG_EDIT_ARG) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
+            SongEditScreen(onDone = { navController.popBackStack() })
+        }
+
+        composable(Destinations.SCHEDULING) { SchedulingScreen() }
+        composable(Destinations.STATS) { StatsScreen() }
+        composable(Destinations.TIMER) { TimerScreen() }
+        composable(Destinations.SETTINGS) { SettingsScreen() }
+    }
+}

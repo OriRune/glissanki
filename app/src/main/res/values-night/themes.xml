@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-mode window theme used during cold start before Compose takes over. -->
+    <style name="Theme.Glissanki" parent="android:Theme.Material.NoActionBar" />
+</resources>

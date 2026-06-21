@@ -1,0 +1,274 @@
+package com.glissanki.ui.screens.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.ui.components.NotificationTimeRow
+import com.glissanki.ui.components.PracticeDaysRow
+import com.glissanki.ui.components.StepperRow
+import com.glissanki.ui.components.SwitchRow
+import com.glissanki.ui.components.ThemeModeRow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Settings screen — displays and edits all app settings backed by DataStore.
+ *
+ * Sections:
+ * - Practice: days of week, session length, max sessions per day
+ * - Notifications: enabled toggle + time picker
+ * - Appearance: theme mode (SYSTEM / LIGHT / DARK)
+ * - Vacation: enabled toggle + date range pickers
+ * - Developer: developer mode toggle
+ *
+ * The ViewModel is obtained via [SettingsViewModel.Factory], which reads the
+ * repository from [com.glissanki.GlissankiApplication.container].
+ *
+ * Input controls ([PracticeDaysRow], [StepperRow], [SwitchRow], [NotificationTimeRow],
+ * [ThemeModeRow]) are shared with the onboarding wizard — they live in
+ * [com.glissanki.ui.components].
+ */
+@Composable
+fun SettingsScreen(
+    viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
+    ) {
+        SettingsSectionHeader("Practice")
+        PracticeDaysRow(
+            selected = settings.practiceDays,
+            onToggle = { day ->
+                val updated = if (day in settings.practiceDays) {
+                    settings.practiceDays - day
+                } else {
+                    settings.practiceDays + day
+                }
+                viewModel.setPracticeDays(updated)
+            },
+        )
+        StepperRow(
+            label = "Session length",
+            value = settings.sessionLengthMinutes,
+            unit = "min",
+            min = 5,
+            max = 120,
+            step = 5,
+            onDecrement = { viewModel.setSessionLength(settings.sessionLengthMinutes - 5) },
+            onIncrement = { viewModel.setSessionLength(settings.sessionLengthMinutes + 5) },
+        )
+        StepperRow(
+            label = "Max sessions per day",
+            value = settings.maxSessionsPerDay,
+            unit = null,
+            min = 1,
+            max = 10,
+            step = 1,
+            onDecrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay - 1) },
+            onIncrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay + 1) },
+        )
+
+        SettingsDivider()
+
+        SettingsSectionHeader("Notifications")
+        SwitchRow(
+            label = "Daily reminder",
+            checked = settings.notificationsEnabled,
+            onCheckedChange = { viewModel.setNotificationsEnabled(it) },
+        )
+        if (settings.notificationsEnabled) {
+            NotificationTimeRow(
+                hour = settings.notificationHour,
+                minute = settings.notificationMinute,
+                onTimeSet = { h, m -> viewModel.setNotificationTime(h, m) },
+            )
+        }
+
+        SettingsDivider()
+
+        SettingsSectionHeader("Appearance")
+        ThemeModeRow(
+            current = settings.themeMode,
+            onSelect = { viewModel.setThemeMode(it) },
+        )
+
+        SettingsDivider()
+
+        SettingsSectionHeader("Vacation")
+        SwitchRow(
+            label = "Vacation mode",
+            checked = settings.vacationModeEnabled,
+            onCheckedChange = { viewModel.setVacationMode(it) },
+        )
+        if (settings.vacationModeEnabled) {
+            VacationDatesRow(
+                startDate = settings.vacationStartDate,
+                endDate = settings.vacationEndDate,
+                onDatesChanged = { start, end -> viewModel.setVacationDates(start, end) },
+            )
+        }
+
+        SettingsDivider()
+
+        SettingsSectionHeader("Developer")
+        SwitchRow(
+            label = "Developer mode",
+            checked = settings.developerModeEnabled,
+            onCheckedChange = { viewModel.setDeveloperModeEnabled(it) },
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Section header + divider
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Vacation date pickers (Settings-specific — not reused in onboarding)
+// ─────────────────────────────────────────────────────────────────────────────
+
+private val ISO_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+private fun epochMillisToIso(millis: Long?): String? =
+    millis?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(ISO_DATE_FMT)
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VacationDatesRow(
+    startDate: String?,
+    endDate: String?,
+    onDatesChanged: (String?, String?) -> Unit,
+) {
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+    val startState = rememberDatePickerState()
+    val endState   = rememberDatePickerState()
+
+    // Start date row
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showStartPicker = true }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Start date",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = startDate ?: "Not set",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (startDate != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    // End date row
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showEndPicker = true }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "End date",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = endDate ?: "Not set",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (endDate != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    if (showStartPicker) {
+        DatePickerDialog(
+            onDismissRequest = { showStartPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val iso = epochMillisToIso(startState.selectedDateMillis)
+                    onDatesChanged(iso, endDate)
+                    showStartPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartPicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = startState)
+        }
+    }
+
+    if (showEndPicker) {
+        DatePickerDialog(
+            onDismissRequest = { showEndPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val iso = epochMillisToIso(endState.selectedDateMillis)
+                    onDatesChanged(startDate, iso)
+                    showEndPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndPicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = endState)
+        }
+    }
+}

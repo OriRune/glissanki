@@ -1,0 +1,137 @@
+package com.glissanki.data.repository
+
+import com.glissanki.data.db.dao.ScheduledTaskDao
+import com.glissanki.data.mappers.toDomain
+import com.glissanki.data.mappers.toEntity
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * Provides access to scheduled practice tasks backed by Room.
+ *
+ * ViewModels receive [ScheduledTask] domain aggregates only — Room entities are an
+ * implementation detail confined to this class and the mapper layer.
+ *
+ * Each [ScheduledTask] is an aggregate: its [ScheduledTask.songs] list is loaded alongside
+ * the task row, so callers always get the full picture without additional queries.
+ *
+ * The [now] provider defaults to [Instant.now] so tests can inject a deterministic timestamp.
+ *
+ * Architecture note (spec §ScheduleRepository): converting scheduler forecasts into real tasks
+ * for the current day is M5 (scheduler) logic, not M4 — [insertTask] is the storage primitive
+ * the scheduler will drive.
+ */
+class ScheduleRepository(
+    private val scheduledTaskDao: ScheduledTaskDao,
+    private val now: () -> Instant = Instant::now,
+) {
+
+    // -------------------------------------------------------------------------
+    // Observe — Flow-based streams
+    // -------------------------------------------------------------------------
+
+    /**
+     * Emits all [ScheduledTask] aggregates for [date] whenever the scheduled_tasks table changes.
+     *
+     * Note: changes to a task's song list (scheduled_task_songs table) do not re-trigger this
+     * Flow independently; tasks and their songs are typically written atomically via [insertTask].
+     */
+    fun observeTasksForDate(date: LocalDate): Flow<List<ScheduledTask>> =
+        scheduledTaskDao.observeByDate(date.toString()).map { taskEntities ->
+            taskEntities.map { taskEntity ->
+                val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
+                taskEntity.toDomain(songRows)
+            }
+        }
+
+    // -------------------------------------------------------------------------
+    // Suspend — one-shot reads
+    // -------------------------------------------------------------------------
+
+    /** Returns a snapshot of all [ScheduledTask] aggregates for [date]. */
+    suspend fun getTasksForDate(date: LocalDate): List<ScheduledTask> {
+        val tasks = scheduledTaskDao.getByDate(date.toString())
+        return tasks.map { taskEntity ->
+            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
+            taskEntity.toDomain(songRows)
+        }
+    }
+
+    /**
+     * Returns a one-shot snapshot of ALL stored [ScheduledTask] aggregates (all dates, all
+     * statuses). Used by the scheduler to build [com.glissanki.domain.scheduler.SchedulerInput]
+     * so it can compute per-song missed/deferred counts over the full history.
+     */
+    suspend fun getAllTasks(): List<ScheduledTask> {
+        val tasks = scheduledTaskDao.getAll()
+        return tasks.map { taskEntity ->
+            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
+            taskEntity.toDomain(songRows)
+        }
+    }
+
+    /**
+     * Returns all tasks scheduled on or after [fromDate] (used by the scheduler to
+     * identify which future tasks may need regenerating).
+     */
+    suspend fun getFutureFrom(fromDate: LocalDate): List<ScheduledTask> {
+        val tasks = scheduledTaskDao.getFutureFrom(fromDate.toString())
+        return tasks.map { taskEntity ->
+            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
+            taskEntity.toDomain(songRows)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Suspend — writes
+    // -------------------------------------------------------------------------
+
+    /**
+     * Persists a [ScheduledTask] aggregate (task row + all its song join rows).
+     * The task entity is inserted first to satisfy the foreign key constraint on the join table.
+     */
+    suspend fun insertTask(task: ScheduledTask) {
+        scheduledTaskDao.insertTask(task.toEntity())
+        task.songs.forEach { song ->
+            scheduledTaskDao.insertTaskSong(song.toEntity())
+        }
+    }
+
+    /** Marks a task as [ScheduledTaskStatus.COMPLETED]. */
+    suspend fun markCompleted(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.COMPLETED)
+
+    /** Marks a task as [ScheduledTaskStatus.DEFERRED]. */
+    suspend fun markDeferred(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.DEFERRED)
+
+    /** Marks a task as [ScheduledTaskStatus.MISSED]. */
+    suspend fun markMissed(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.MISSED)
+
+    /** Marks a task as [ScheduledTaskStatus.CANCELLED]. */
+    suspend fun markCancelled(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.CANCELLED)
+
+    /**
+     * Deletes all tasks in [ScheduledTaskStatus.SCHEDULED] state for [date].
+     * Used by the scheduler when regenerating a day's schedule.
+     */
+    suspend fun deletePendingForDate(date: LocalDate) {
+        scheduledTaskDao.deletePendingForDate(date.toString())
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal helpers
+    // -------------------------------------------------------------------------
+
+    private suspend fun updateStatus(taskId: String, status: ScheduledTaskStatus) {
+        val existing = scheduledTaskDao.getTaskById(taskId) ?: return
+        scheduledTaskDao.updateTask(
+            existing.copy(
+                status = status.name,
+                updatedAt = now().toEpochMilli(),
+            )
+        )
+    }
+}

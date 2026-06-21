@@ -1,0 +1,93 @@
+package com.glissanki.domain.usecase
+
+import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SongRepository
+import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskSong
+import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.scheduler.PracticeScheduler
+import com.glissanki.domain.scheduler.SchedulerInput
+import kotlinx.coroutines.flow.first
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * Materialises today's practice schedule into real [ScheduledTask] rows.
+ *
+ * This is the bridge between the pure scheduling engine and the persistence layer. It:
+ * 1. Assembles a [SchedulerInput] snapshot from all four repositories.
+ * 2. Asks [scheduler] for today's session drafts.
+ * 3. Deletes only SCHEDULED (not yet acted-upon) tasks for today, preserving COMPLETED,
+ *    DEFERRED, MISSED, and CANCELLED records.
+ * 4. Persists each draft as a new [ScheduledTask] aggregate.
+ *
+ * The [now], [newId], and [today] providers default to live implementations and can be
+ * overridden in tests for deterministic output.
+ *
+ * Called by [SongRepository], [PracticeLogRepository], and [SettingsRepository] via their
+ * `onDataChanged` hooks whenever data that affects scheduling changes.
+ */
+class RecalculateTodayScheduleUseCase(
+    private val scheduler: PracticeScheduler,
+    private val songRepository: SongRepository,
+    private val practiceLogRepository: PracticeLogRepository,
+    private val scheduleRepository: ScheduleRepository,
+    private val settingsRepository: SettingsRepository,
+    private val now: () -> Instant = Instant::now,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val today: () -> LocalDate = LocalDate::now,
+) {
+
+    /**
+     * Runs a full recalculation for today.
+     *
+     * Idempotent: calling this multiple times is safe — each call clears stale SCHEDULED tasks
+     * before writing fresh ones.
+     */
+    suspend operator fun invoke() {
+        val todayDate = today()
+
+        // ── 1. Assemble input snapshot ────────────────────────────────────────
+        val input = SchedulerInput(
+            activeSongs = songRepository.getActiveSongs(),
+            practiceLogs = practiceLogRepository.getAllLogs(),
+            existingTasks = scheduleRepository.getAllTasks(),
+            settings = settingsRepository.settings.first(),
+            today = todayDate,
+        )
+
+        // ── 2. Generate today's draft sessions ────────────────────────────────
+        val drafts = scheduler.generateTodaySchedule(input)
+
+        // ── 3. Replace pending tasks (preserve completed / deferred / missed) ─
+        scheduleRepository.deletePendingForDate(todayDate)
+
+        // ── 4. Persist each draft as a real ScheduledTask aggregate ───────────
+        for (draft in drafts) {
+            val taskId = newId()
+            val timestamp = now()
+            scheduleRepository.insertTask(
+                ScheduledTask(
+                    id = taskId,
+                    scheduledDate = todayDate,
+                    status = ScheduledTaskStatus.SCHEDULED,
+                    isOptionalReview = draft.isOptionalReview,
+                    isGrouped = draft.isGrouped,
+                    createdAt = timestamp,
+                    updatedAt = timestamp,
+                    songs = draft.songs.map { alloc ->
+                        ScheduledTaskSong(
+                            taskId = taskId,
+                            songId = alloc.songId,
+                            allocatedMinutes = alloc.allocatedMinutes,
+                            displayOrder = alloc.displayOrder,
+                        )
+                    },
+                )
+            )
+        }
+    }
+}

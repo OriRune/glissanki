@@ -1,0 +1,210 @@
+package com.glissanki.data.settings
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.glissanki.domain.model.Settings
+import com.glissanki.domain.model.ThemeMode
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.DayOfWeek
+
+/**
+ * JVM unit tests for [SettingsRepository].
+ *
+ * DataStore Preferences can be instantiated on the JVM using a temp file
+ * via [PreferenceDataStoreFactory.create], so no Android instrumentation is needed.
+ * A fresh [TemporaryFolder] is created for each test to ensure isolation.
+ */
+class SettingsRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+    private val testScope = TestScope(testDispatcher)
+
+    private lateinit var repo: SettingsRepository
+
+    @Before
+    fun setUp() {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = testScope,
+            produceFile = { tempFolder.newFile("test_settings.preferences_pb") },
+        )
+        repo = SettingsRepository(dataStore)
+    }
+
+    @After
+    fun tearDown() {
+        // TemporaryFolder @Rule cleans up automatically; nothing extra needed.
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Defaults
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `empty store emits default Settings`() = testScope.runTest {
+        val settings = repo.settings.first()
+        assertEquals(Settings.DEFAULT, settings)
+    }
+
+    @Test
+    fun `default practice days are all seven days`() = testScope.runTest {
+        val days = repo.settings.first().practiceDays
+        assertEquals(DayOfWeek.entries.toSet(), days)
+    }
+
+    @Test
+    fun `default session length is 25 minutes`() = testScope.runTest {
+        assertEquals(25, repo.settings.first().sessionLengthMinutes)
+    }
+
+    @Test
+    fun `default max sessions per day is 1`() = testScope.runTest {
+        assertEquals(1, repo.settings.first().maxSessionsPerDay)
+    }
+
+    @Test
+    fun `default theme mode is SYSTEM`() = testScope.runTest {
+        assertEquals(ThemeMode.SYSTEM, repo.settings.first().themeMode)
+    }
+
+    @Test
+    fun `default notifications are disabled`() = testScope.runTest {
+        assertEquals(false, repo.settings.first().notificationsEnabled)
+    }
+
+    @Test
+    fun `default vacation start and end dates are null`() = testScope.runTest {
+        val settings = repo.settings.first()
+        assertNull(settings.vacationStartDate)
+        assertNull(settings.vacationEndDate)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Round-trip: each setter persists and is readable back via the Flow
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `setPracticeDays round-trips correctly`() = testScope.runTest {
+        val days = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
+        repo.setPracticeDays(days)
+        assertEquals(days, repo.settings.first().practiceDays)
+    }
+
+    @Test
+    fun `setSessionLength round-trips correctly`() = testScope.runTest {
+        repo.setSessionLength(45)
+        assertEquals(45, repo.settings.first().sessionLengthMinutes)
+    }
+
+    @Test
+    fun `setMaxSessions round-trips correctly`() = testScope.runTest {
+        repo.setMaxSessions(3)
+        assertEquals(3, repo.settings.first().maxSessionsPerDay)
+    }
+
+    @Test
+    fun `setNotificationsEnabled true round-trips`() = testScope.runTest {
+        repo.setNotificationsEnabled(true)
+        assertTrue(repo.settings.first().notificationsEnabled)
+    }
+
+    @Test
+    fun `setNotificationTime round-trips hour and minute`() = testScope.runTest {
+        repo.setNotificationTime(hour = 8, minute = 30)
+        val settings = repo.settings.first()
+        assertEquals(8, settings.notificationHour)
+        assertEquals(30, settings.notificationMinute)
+    }
+
+    @Test
+    fun `setThemeMode DARK round-trips`() = testScope.runTest {
+        repo.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, repo.settings.first().themeMode)
+    }
+
+    @Test
+    fun `setThemeMode LIGHT round-trips`() = testScope.runTest {
+        repo.setThemeMode(ThemeMode.LIGHT)
+        assertEquals(ThemeMode.LIGHT, repo.settings.first().themeMode)
+    }
+
+    @Test
+    fun `setVacationMode true round-trips`() = testScope.runTest {
+        repo.setVacationMode(true)
+        assertTrue(repo.settings.first().vacationModeEnabled)
+    }
+
+    @Test
+    fun `setDeveloperModeEnabled true round-trips`() = testScope.runTest {
+        repo.setDeveloperModeEnabled(true)
+        assertTrue(repo.settings.first().developerModeEnabled)
+    }
+
+    @Test
+    fun `setOnboardingComplete true round-trips`() = testScope.runTest {
+        repo.setOnboardingComplete(true)
+        assertTrue(repo.settings.first().onboardingComplete)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Vacation dates — set and clear
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `setVacationDates persists ISO date strings`() = testScope.runTest {
+        repo.setVacationDates("2026-07-01", "2026-07-14")
+        val settings = repo.settings.first()
+        assertEquals("2026-07-01", settings.vacationStartDate)
+        assertEquals("2026-07-14", settings.vacationEndDate)
+    }
+
+    @Test
+    fun `setVacationDates with null clears dates`() = testScope.runTest {
+        repo.setVacationDates("2026-07-01", "2026-07-14")
+        repo.setVacationDates(null, null)
+        val settings = repo.settings.first()
+        assertNull(settings.vacationStartDate)
+        assertNull(settings.vacationEndDate)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Practice days comma-list parsing edge cases
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `single practice day round-trips correctly`() = testScope.runTest {
+        repo.setPracticeDays(setOf(DayOfWeek.SUNDAY))
+        assertEquals(setOf(DayOfWeek.SUNDAY), repo.settings.first().practiceDays)
+    }
+
+    @Test
+    fun `all seven days round-trip correctly`() = testScope.runTest {
+        repo.setPracticeDays(DayOfWeek.entries.toSet())
+        assertEquals(DayOfWeek.entries.toSet(), repo.settings.first().practiceDays)
+    }
+
+    @Test
+    fun `setting multiple values maintains each independently`() = testScope.runTest {
+        repo.setSessionLength(60)
+        repo.setThemeMode(ThemeMode.DARK)
+        repo.setNotificationsEnabled(true)
+        val settings = repo.settings.first()
+        assertEquals(60, settings.sessionLengthMinutes)
+        assertEquals(ThemeMode.DARK, settings.themeMode)
+        assertTrue(settings.notificationsEnabled)
+        // Unset values remain at their defaults
+        assertEquals(Settings.DEFAULT.maxSessionsPerDay, settings.maxSessionsPerDay)
+    }
+}

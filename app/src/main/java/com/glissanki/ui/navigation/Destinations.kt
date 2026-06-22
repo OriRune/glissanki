@@ -24,6 +24,17 @@ object Destinations {
      */
     val topLevelRoutes: Set<String> = setOf(TODAY, REPERTOIRE, SCHEDULING, STATS, TIMER, SETTINGS)
 
+    // ── Song detail ───────────────────────────────────────────────────────────
+
+    /** Navigation argument key for the song id on the detail screen. */
+    const val SONG_DETAIL_ARG = "songId"
+
+    /** Route template — required path param (detail always has an id). */
+    const val SONG_DETAIL_ROUTE = "song_detail/{songId}"
+
+    /** Constructs a concrete navigation URI for [SONG_DETAIL_ROUTE]. */
+    fun songDetailRoute(songId: String): String = "song_detail/$songId"
+
     // ── Song add / edit ───────────────────────────────────────────────────────
 
     /** Navigation argument key for the song id on the add/edit screen. */

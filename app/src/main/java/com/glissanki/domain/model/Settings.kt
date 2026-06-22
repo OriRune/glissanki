@@ -1,5 +1,6 @@
 package com.glissanki.domain.model
 
+import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import java.time.DayOfWeek
 
 /**
@@ -17,6 +18,9 @@ import java.time.DayOfWeek
  * @param notificationHour   Hour of day for the reminder (24-hour, 0–23). Default 18.
  * @param notificationMinute Minute for the reminder (0–59). Default 0.
  * @param themeMode          App appearance mode. Default [ThemeMode.SYSTEM].
+ * @param paletteId          Id of the active color palette. Default [DEFAULT_PALETTE_ID].
+ * @param dynamicColor       Whether to use Material You wallpaper-derived colors on
+ *                           Android 12+ (overrides [paletteId] when true). Default false.
  * @param vacationModeEnabled Whether vacation mode is active (suppresses scheduling).
  * @param vacationStartDate  ISO date string ("yyyy-MM-dd") or null.
  * @param vacationEndDate    ISO date string ("yyyy-MM-dd") or null.
@@ -31,6 +35,8 @@ data class Settings(
     val notificationHour: Int,
     val notificationMinute: Int,
     val themeMode: ThemeMode,
+    val paletteId: String,
+    val dynamicColor: Boolean,
     val vacationModeEnabled: Boolean,
     val vacationStartDate: String?,
     val vacationEndDate: String?,
@@ -47,6 +53,8 @@ data class Settings(
             notificationHour = 18,
             notificationMinute = 0,
             themeMode = ThemeMode.SYSTEM,
+            paletteId = DEFAULT_PALETTE_ID,
+            dynamicColor = false,
             vacationModeEnabled = false,
             vacationStartDate = null,
             vacationEndDate = null,

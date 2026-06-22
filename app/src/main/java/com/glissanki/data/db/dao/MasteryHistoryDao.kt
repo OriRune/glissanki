@@ -25,4 +25,7 @@ interface MasteryHistoryDao {
 
     @Query("SELECT * FROM mastery_history ORDER BY changed_at DESC")
     fun observeAll(): Flow<List<MasteryHistoryEntity>>
+
+    @Query("SELECT * FROM mastery_history WHERE practice_log_id = :logId")
+    suspend fun getByPracticeLogId(logId: String): List<MasteryHistoryEntity>
 }

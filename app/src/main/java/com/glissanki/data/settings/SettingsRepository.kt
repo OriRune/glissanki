@@ -4,11 +4,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
+import com.glissanki.data.settings.PreferenceKeys.DYNAMIC_COLOR
 import com.glissanki.data.settings.PreferenceKeys.MAX_SESSIONS_PER_DAY
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATIONS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_HOUR
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_MINUTE
 import com.glissanki.data.settings.PreferenceKeys.ONBOARDING_COMPLETE
+import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
 import com.glissanki.data.settings.PreferenceKeys.SESSION_LENGTH_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.THEME_MODE
@@ -17,6 +19,7 @@ import com.glissanki.data.settings.PreferenceKeys.VACATION_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
@@ -71,6 +74,8 @@ class SettingsRepository(
             notificationHour       = prefs[NOTIFICATION_TIME_HOUR]   ?: defaults.notificationHour,
             notificationMinute     = prefs[NOTIFICATION_TIME_MINUTE] ?: defaults.notificationMinute,
             themeMode              = ThemeMode.fromName(prefs[THEME_MODE]),
+            paletteId              = prefs[PALETTE_ID]               ?: DEFAULT_PALETTE_ID,
+            dynamicColor           = prefs[DYNAMIC_COLOR]            ?: defaults.dynamicColor,
             vacationModeEnabled    = prefs[VACATION_MODE_ENABLED]    ?: defaults.vacationModeEnabled,
             vacationStartDate      = prefs[VACATION_START_DATE],
             vacationEndDate        = prefs[VACATION_END_DATE],
@@ -141,5 +146,13 @@ class SettingsRepository(
 
     suspend fun setDeveloperModeEnabled(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[DEVELOPER_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setPaletteId(id: String) {
+        dataStore.edit { prefs -> prefs[PALETTE_ID] = id }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[DYNAMIC_COLOR] = enabled }
     }
 }

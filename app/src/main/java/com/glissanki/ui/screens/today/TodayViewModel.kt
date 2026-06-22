@@ -1,0 +1,328 @@
+package com.glissanki.ui.screens.today
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.glissanki.GlissankiApplication
+import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SongRepository
+import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskSong
+import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.Settings
+import com.glissanki.domain.model.Song
+import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.domain.scheduler.PracticeScheduler
+import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import com.glissanki.domain.scheduler.SchedulerInput
+import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
+import com.glissanki.domain.usecase.StreakCalculator
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * ViewModel for the Today screen.
+ *
+ * Owns three categories of state:
+ * 1. **Global** — streak, active songs lookup map, settings snapshot.
+ * 2. **Per-day** — [tasksFor]/[logsFor] return Flows the UI subscribes to per page;
+ *    [forecastFor] is a suspend function called via `produceState` for future pages.
+ * 3. **Actions** — complete/defer/skip a session, add sessions, log unscheduled practice.
+ *
+ * The [today] field is set at construction time and never changes. If the user keeps the app
+ * open past midnight without relaunching, the ViewModel retains the original date — this is
+ * acceptable for M9; midnight-rollover handling is out of scope.
+ *
+ * All write actions are fire-and-forget via [viewModelScope]; the UI reacts to the updated
+ * Flows rather than waiting on return values.
+ */
+class TodayViewModel(
+    private val scheduleRepository: ScheduleRepository,
+    private val practiceLogRepository: PracticeLogRepository,
+    private val songRepository: SongRepository,
+    private val settingsRepository: SettingsRepository,
+    private val practiceScheduler: PracticeScheduler,
+    private val completePracticeSession: CompletePracticeSessionUseCase,
+) : ViewModel() {
+
+    /** The date this ViewModel was created for — treated as immutable for the VM's lifetime. */
+    val today: LocalDate = LocalDate.now()
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Global state
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Current practice streak — consecutive scheduled practice days (per settings) with ≥1 log.
+     * Non-practice and vacation days are skipped; today unpracticed does not break the streak.
+     */
+    val streak: StateFlow<Int> = combine(
+        practiceLogRepository.observeAllLogs,
+        settingsRepository.settings,
+    ) { logs, settings ->
+        val practicedDates = logs.map { it.practiceDate }.toSet()
+        val vacationStart = settings.vacationStartDate
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val vacationEnd = settings.vacationEndDate
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        StreakCalculator.currentStreak(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = vacationStart,
+            vacationEnd = vacationEnd,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = 0,
+    )
+
+    /**
+     * All active songs — used by the "Add custom song" picker.
+     */
+    val activeSongs: StateFlow<List<Song>> = songRepository.observeActiveSongs.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /**
+     * All songs (active + retired) indexed by id — used for title lookup on tasks and logs,
+     * including retired songs that may appear in historical records.
+     */
+    val songsById: StateFlow<Map<String, Song>> = combine(
+        songRepository.observeActiveSongs,
+        songRepository.observeRetiredSongs,
+    ) { active, retired ->
+        (active + retired).associateBy { it.id }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
+    /**
+     * Live settings snapshot — used by the UI for session length defaults and other display.
+     */
+    val settingsSnapshot: StateFlow<Settings> = settingsRepository.settings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = Settings.DEFAULT,
+    )
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Per-day data
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Scheduled (and historical) tasks for [date].
+     *
+     * For today: SCHEDULED tasks plus any COMPLETED / DEFERRED / MISSED / CANCELLED records.
+     * For past days: only historical records (COMPLETED / DEFERRED / MISSED / CANCELLED) survive,
+     * since [RecalculateTodayScheduleUseCase] only ever writes SCHEDULED tasks for today.
+     */
+    fun tasksFor(date: LocalDate): Flow<List<ScheduledTask>> =
+        scheduleRepository.observeTasksForDate(date)
+
+    /** Practice logs for [date], newest-first. */
+    fun logsFor(date: LocalDate): Flow<List<PracticeLog>> =
+        practiceLogRepository.observeLogsByDate(date)
+
+    /**
+     * Forecasted sessions for a future [date].
+     *
+     * Builds a [SchedulerInput] snapshot and runs [PracticeScheduler.generateForecast] from
+     * [today] to [date], returning the matching [ForecastDay.sessions]. Returns an empty list
+     * on non-practice or vacation days.
+     *
+     * This is a suspend function — callers should invoke it via `produceState` so it doesn't
+     * block the composition.
+     */
+    suspend fun forecastFor(date: LocalDate): List<ScheduledSessionDraft> {
+        val daysBetween = java.time.temporal.ChronoUnit.DAYS.between(today, date).toInt()
+        if (daysBetween <= 0) return emptyList()
+        val input = buildSchedulerInput() ?: return emptyList()
+        val forecast = practiceScheduler.generateForecast(
+            input = input,
+            startDate = today,
+            days = daysBetween + 1,
+        )
+        return forecast.find { it.date == date }?.sessions ?: emptyList()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Actions
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Completes a scheduled session: creates one [PracticeLog] per song slot using each slot's
+     * individual [SongCompletionInput], updates mastery when changed (via [createPracticeLog]'s
+     * side-effect which inserts a [MasteryHistoryEntry] with source PRACTICE_COMPLETION), updates
+     * NMFP when changed (via [SongRepository.updateSong]), then marks the task COMPLETED.
+     *
+     * Ordering is important to avoid a duplicate history entry:
+     * 1. [createPracticeLog] — writes the log, mastery history, and the song's `masteryLevel`.
+     * 2. Re-fetch the song (`getSong`) so its `masteryLevel` is already the new value.
+     * 3. [updateSong] with `needsMoreFrequentPractice` changed — since mastery matches, no
+     *    spurious `MANUAL_SONG_DETAIL_CHANGE` entry is created. Skipped when NMFP is unchanged.
+     */
+    fun completeScheduledSession(task: ScheduledTask, completions: List<SongCompletionInput>) {
+        viewModelScope.launch { completePracticeSession.completeScheduled(task, completions) }
+    }
+
+    /**
+     * Saves edits to an existing practice log. Mastery reconciliation (last-word heuristic)
+     * is handled by [PracticeLogRepository.updatePracticeLog].
+     */
+    fun editPracticeLog(log: PracticeLog) {
+        viewModelScope.launch { practiceLogRepository.updatePracticeLog(log) }
+    }
+
+    /**
+     * Permanently deletes a practice log. Mastery reconciliation (last-word heuristic)
+     * is handled by [PracticeLogRepository.deletePracticeLog].
+     */
+    fun deletePracticeLog(id: String) {
+        viewModelScope.launch { practiceLogRepository.deletePracticeLog(id) }
+    }
+
+    /** Defers a due session (marks DEFERRED; increases missed-due count in future priority). */
+    fun deferSession(taskId: String) {
+        viewModelScope.launch { scheduleRepository.markDeferred(taskId) }
+    }
+
+    /**
+     * Skips an optional review (marks CANCELLED).
+     *
+     * Optional reviews are penalty-free: the scheduler's missedModifier only counts non-optional
+     * MISSED/DEFERRED, so cancelling an optional review does not inflate future priority.
+     */
+    fun skipOptionalReview(taskId: String) {
+        viewModelScope.launch { scheduleRepository.markCancelled(taskId) }
+    }
+
+    /**
+     * Adds the top-priority active song (not already in today's tasks) as a new SCHEDULED task.
+     *
+     * No-ops if every active song is already scheduled today or if there are no active songs.
+     */
+    fun addNextRecommended() {
+        viewModelScope.launch {
+            val input = buildSchedulerInput() ?: return@launch
+            val scores = practiceScheduler.calculatePriorityScores(input, today)
+            val existingSongIds = scheduleRepository.getTasksForDate(today)
+                .flatMap { t -> t.songs.map { it.songId } }
+                .toSet()
+            val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
+            insertManualTask(topSong.songId, input.settings.sessionLengthMinutes)
+        }
+    }
+
+    /**
+     * Adds a manually chosen active [songId] as a new SCHEDULED task for today.
+     */
+    fun addCustomActiveSong(songId: String) {
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            insertManualTask(songId, settings.sessionLengthMinutes)
+        }
+    }
+
+    /**
+     * Logs an unscheduled practice session for [songId] on [date].
+     *
+     * [date] may be today or any past day. Applies the same mastery + NMFP side-effects as
+     * [completeScheduledSession]: mastery history is written by [createPracticeLog] when the
+     * level changes; NMFP is updated via [SongRepository.updateSong] only when changed.
+     */
+    fun logUnscheduledPractice(
+        songId: String,
+        durationMinutes: Int,
+        rating: SessionRating,
+        notes: String,
+        date: LocalDate,
+        masteryLevelAfter: MasteryLevel,
+        needsMoreFrequentPractice: Boolean,
+    ) {
+        viewModelScope.launch {
+            completePracticeSession.logUnscheduled(songId, durationMinutes, rating, notes, date, masteryLevelAfter, needsMoreFrequentPractice)
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Private helpers
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** Builds a [SchedulerInput] snapshot from all four repositories. Returns null on failure. */
+    private suspend fun buildSchedulerInput(): SchedulerInput? = runCatching {
+        SchedulerInput(
+            activeSongs = songRepository.getActiveSongs(),
+            practiceLogs = practiceLogRepository.getAllLogs(),
+            existingTasks = scheduleRepository.getAllTasks(),
+            settings = settingsRepository.settings.first(),
+            today = today,
+        )
+    }.getOrNull()
+
+    /** Persists a single-song SCHEDULED task for today. */
+    private suspend fun insertManualTask(songId: String, allocatedMinutes: Int) {
+        val taskId = UUID.randomUUID().toString()
+        val now = Instant.now()
+        scheduleRepository.insertTask(
+            ScheduledTask(
+                id = taskId,
+                scheduledDate = today,
+                status = ScheduledTaskStatus.SCHEDULED,
+                isOptionalReview = false,
+                isGrouped = false,
+                createdAt = now,
+                updatedAt = now,
+                songs = listOf(
+                    ScheduledTaskSong(
+                        taskId = taskId,
+                        songId = songId,
+                        allocatedMinutes = allocatedMinutes,
+                        displayOrder = 0,
+                    )
+                ),
+            )
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Factory
+    // ─────────────────────────────────────────────────────────────────────────
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[APPLICATION_KEY] as GlissankiApplication
+                TodayViewModel(
+                    scheduleRepository = app.container.scheduleRepository,
+                    practiceLogRepository = app.container.practiceLogRepository,
+                    songRepository = app.container.songRepository,
+                    settingsRepository = app.container.settingsRepository,
+                    practiceScheduler = app.container.practiceScheduler,
+                    completePracticeSession = app.container.completePracticeSession,
+                )
+            }
+        }
+    }
+}

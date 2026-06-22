@@ -22,6 +22,7 @@ import com.glissanki.ui.navigation.GlissankiBottomBar
 import com.glissanki.ui.navigation.GlissankiNavHost
 import com.glissanki.ui.screens.onboarding.OnboardingScreen
 import com.glissanki.ui.theme.GlissankiTheme
+import com.glissanki.ui.theme.paletteById
 import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
@@ -52,8 +53,10 @@ fun GlissankiApp() {
         ThemeMode.LIGHT  -> false
         ThemeMode.DARK   -> true
     }
+    val palette = paletteById(settings?.paletteId ?: "")
+    val dynamicColor = settings?.dynamicColor ?: false
 
-    GlissankiTheme(darkTheme = darkTheme) {
+    GlissankiTheme(darkTheme = darkTheme, palette = palette, dynamicColor = dynamicColor) {
         // Use a local val so Kotlin smart-casts work inside the when branches.
         val currentSettings = settings
         when {

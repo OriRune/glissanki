@@ -1,6 +1,10 @@
 package com.glissanki.ui.screens.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,13 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -25,14 +32,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.components.NotificationTimeRow
 import com.glissanki.ui.components.PracticeDaysRow
+import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.components.ThemeModeRow
+import com.glissanki.ui.theme.GlissankiPalettes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -43,7 +53,7 @@ import java.time.format.DateTimeFormatter
  * Sections:
  * - Practice: days of week, session length, max sessions per day
  * - Notifications: enabled toggle + time picker
- * - Appearance: theme mode (SYSTEM / LIGHT / DARK)
+ * - Appearance: palette picker + Material You toggle + theme mode
  * - Vacation: enabled toggle + date range pickers
  * - Developer: developer mode toggle
  *
@@ -66,7 +76,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
     ) {
-        SettingsSectionHeader("Practice")
+        SectionHeader("Practice")
         PracticeDaysRow(
             selected = settings.practiceDays,
             onToggle = { day ->
@@ -101,7 +111,7 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SettingsSectionHeader("Notifications")
+        SectionHeader("Notifications")
         SwitchRow(
             label = "Daily reminder",
             checked = settings.notificationsEnabled,
@@ -117,15 +127,21 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SettingsSectionHeader("Appearance")
+        SectionHeader("Appearance")
         ThemeModeRow(
             current = settings.themeMode,
             onSelect = { viewModel.setThemeMode(it) },
         )
+        PalettePickerSection(
+            selectedPaletteId = settings.paletteId,
+            dynamicColor = settings.dynamicColor,
+            onSelectPalette = { viewModel.setPaletteId(it) },
+            onSetDynamicColor = { viewModel.setDynamicColor(it) },
+        )
 
         SettingsDivider()
 
-        SettingsSectionHeader("Vacation")
+        SectionHeader("Vacation")
         SwitchRow(
             label = "Vacation mode",
             checked = settings.vacationModeEnabled,
@@ -141,7 +157,7 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SettingsSectionHeader("Developer")
+        SectionHeader("Developer")
         SwitchRow(
             label = "Developer mode",
             checked = settings.developerModeEnabled,
@@ -153,22 +169,99 @@ fun SettingsScreen(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Section header + divider
+// Divider
 // ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
 
 @Composable
 private fun SettingsDivider() {
     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Palette picker
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Palette selection section within the Appearance settings block.
+ *
+ * Shows a radio list of available palettes, each with a three-dot color swatch
+ * (primary / secondary / tertiary from the light scheme). Tapping a row
+ * immediately re-themes the entire app because the selection flows through
+ * Settings → GlissankiTheme.
+ *
+ * The "Material You" switch demotes the selected palette to a fallback — when
+ * active on Android 12+, wallpaper-derived colors take over. A caption explains
+ * this so users aren't confused if their selected palette appears to have no effect.
+ */
+@Composable
+private fun PalettePickerSection(
+    selectedPaletteId: String,
+    dynamicColor: Boolean,
+    onSelectPalette: (String) -> Unit,
+    onSetDynamicColor: (Boolean) -> Unit,
+) {
+    Column {
+        GlissankiPalettes.forEach { palette ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectPalette(palette.id) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = palette.id == selectedPaletteId,
+                    onClick = { onSelectPalette(palette.id) },
+                )
+                Text(
+                    text = palette.displayName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp),
+                )
+                // Three-dot swatch: primary / secondary / tertiary from the light scheme
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    listOf(
+                        palette.light.primary,
+                        palette.light.secondary,
+                        palette.light.tertiary,
+                    ).forEach { color ->
+                        val isSelected = palette.id == selectedPaletteId
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .then(
+                                    if (isSelected) Modifier.border(
+                                        width = 2.dp,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        shape = CircleShape,
+                                    ) else Modifier
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        SwitchRow(
+            label = "Material You (wallpaper colors)",
+            checked = dynamicColor,
+            onCheckedChange = onSetDynamicColor,
+        )
+        Text(
+            text = "On Android 12+, this overrides the palette above with colors from your wallpaper.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

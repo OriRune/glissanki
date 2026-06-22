@@ -206,6 +206,162 @@ class PracticeLogRepositoryTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // deletePracticeLog — mastery reconciliation (M11)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun deletePracticeLog_masteryBumpingLog_ownsLevel_revertsLevelAndRemovesHistory() = runTest {
+        // Create a log that raises mastery from NEW to LEARNING.
+        val logId = createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+
+        repo.deletePracticeLog(logId)
+
+        // Log is gone.
+        assertNull(db.practiceLogDao().getById(logId))
+        // Linked history entry removed.
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+        // Song mastery reverted to the pre-session level.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    @Test
+    fun deletePracticeLog_masteryBumpingLog_notOwner_removesHistoryButLeavesLevel() = runTest {
+        // Log1 raises mastery NEW → LEARNING.
+        val log1Id = createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+        // Log2 raises mastery LEARNING → SLOW (log2 is now the last-word owner).
+        val log2Id = createLog(
+            masteryBefore = MasteryLevel.LEARNING_SECTIONS,
+            masteryAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+        )
+
+        // Delete log1 — it no longer owns the current level (SLOW).
+        repo.deletePracticeLog(log1Id)
+
+        assertNull(db.practiceLogDao().getById(log1Id))
+        assertNotNull(db.practiceLogDao().getById(log2Id))
+        // Song stays at SLOW (unchanged).
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+        // Only log2's history entry remains.
+        val history = db.masteryHistoryDao().getBySong(seedSongId)
+        assertEquals(1, history.size)
+        assertEquals(log2Id, history[0].practiceLogId)
+    }
+
+    @Test
+    fun deletePracticeLog_noMasteryChange_noSongOrHistorySideEffects() = runTest {
+        // Log with no mastery change (default: both NEW_UNFAMILIAR).
+        val logId = createLog()
+
+        repo.deletePracticeLog(logId)
+
+        assertNull(db.practiceLogDao().getById(logId))
+        // No history was created, none should exist.
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+        // Song level untouched.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // updatePracticeLog — mastery reconciliation (M11)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun updatePracticeLog_changeMastery_replacesHistoryWithLogEditAndUpdatesSongLevel() = runTest {
+        val logId = createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val log = repo.observeLogsBySong(seedSongId).first().first()
+
+        // Upgrade mastery further in the edit.
+        repo.updatePracticeLog(log.copy(masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE))
+
+        // Song level updated to the new after-level.
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+        // Old PRACTICE_COMPLETION entry is replaced by a PRACTICE_LOG_EDIT entry.
+        val history = db.masteryHistoryDao().getBySong(seedSongId)
+        assertEquals(1, history.size)
+        assertEquals("PRACTICE_LOG_EDIT", history[0].source)
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, history[0].oldLevel)
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, history[0].newLevel)
+        assertEquals(logId, history[0].practiceLogId)
+    }
+
+    @Test
+    fun updatePracticeLog_resetMasteryToBeforeLevel_removesHistoryAndRevertsLevel() = runTest {
+        createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val log = repo.observeLogsBySong(seedSongId).first().first()
+
+        // User undoes the mastery change: after == before.
+        repo.updatePracticeLog(log.copy(masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR))
+
+        // No history entry (no mastery change).
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+        // Song mastery reverted (log owned the level before the edit).
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    @Test
+    fun updatePracticeLog_ratingAndNotesOnly_preservesMasteryStateWithLogEditSource() = runTest {
+        val logId = createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val log = repo.observeLogsBySong(seedSongId).first().first()
+
+        // Edit only rating and notes — mastery unchanged.
+        repo.updatePracticeLog(log.copy(rating = SessionRating.HARD, notes = "Tough session"))
+
+        // Log row updated.
+        val updated = db.practiceLogDao().getById(logId)!!
+        assertEquals("HARD", updated.rating)
+        assertEquals("Tough session", updated.notes)
+        // Song level preserved (log still owns LEARNING_SECTIONS).
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+        // History entry replaced with PRACTICE_LOG_EDIT (delete-then-reinsert is always applied
+        // when after != before, even for non-mastery edits).
+        val history = db.masteryHistoryDao().getBySong(seedSongId)
+        assertEquals(1, history.size)
+        assertEquals("PRACTICE_LOG_EDIT", history[0].source)
+        assertEquals(logId, history[0].practiceLogId)
+    }
+
+    @Test
+    fun updatePracticeLog_changeSong_rollsBackOldSongAndAppliesNewSong() = runTest {
+        val otherSongId = songRepo.createSong("Other Song", "", "Guitar", 2)
+        val logId = createLog(
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val log = repo.observeLogsBySong(seedSongId).first().first()
+
+        // Move the log to the other song.
+        repo.updatePracticeLog(log.copy(songId = otherSongId))
+
+        // Old song (seedSong): mastery reverted — log owned LEARNING_SECTIONS.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+        // Old song: no history entries linked to it.
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+
+        // New song (otherSong): mastery set to LEARNING_SECTIONS.
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, db.songDao().getById(otherSongId)!!.masteryLevel)
+        // New song: PRACTICE_LOG_EDIT history entry inserted.
+        val newHistory = db.masteryHistoryDao().getBySong(otherSongId)
+        assertEquals(1, newHistory.size)
+        assertEquals("PRACTICE_LOG_EDIT", newHistory[0].source)
+        assertEquals(logId, newHistory[0].practiceLogId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helper
     // ─────────────────────────────────────────────────────────────────────────
 

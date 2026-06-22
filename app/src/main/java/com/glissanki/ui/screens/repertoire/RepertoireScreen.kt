@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.components.SectionHeader
 
 /**
  * Repertoire screen — displays active and retired songs in two alphabetical sections.
@@ -38,8 +39,7 @@ import com.glissanki.domain.model.Song
  *   sorted alphabetically by title. Omitted entirely when empty.
  *
  * [onAddSong] is invoked when the user taps the FAB.
- * [onSongClick] is invoked with the song's id when the user taps a song row. Until
- * Milestone 8 (Song Detail), this navigates directly to the edit form.
+ * [onSongClick] is invoked with the song's id when the user taps a song row.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,16 +100,6 @@ fun RepertoireScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 // Private composables (screen-specific)
 // ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
 
 @Composable
 private fun SongRow(song: Song, onClick: () -> Unit) {

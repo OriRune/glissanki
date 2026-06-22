@@ -18,18 +18,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel for the Add/Edit Song screen.
+ * ViewModel for the Add/Edit Song screen (five metadata fields).
  *
  * Constructed with an optional [songId]:
  * - null → **Add mode**: [isEdit] is false; [song] always emits null.
  * - non-null → **Edit mode**: [isEdit] is true; [song] observes the song reactively.
  *
- * Draft state (the user's in-progress edits) is held in [SongEditScreen] as local Compose
- * state and seeded once the song loads. This VM only persists data when the user taps Save
- * or performs a lifecycle action (Retire/Restore/Delete).
- *
- * Writes are fire-and-forget coroutines; [SongEditScreen] pops the back stack immediately
- * after calling the write method, and the Repertoire Flows re-emit reactively.
+ * Draft state is held in [SongEditScreen] as local Compose state and seeded once the song
+ * loads. This VM only persists data when the user taps Save. Lifecycle actions
+ * (Retire/Restore/Delete) live in [SongDetailViewModel].
  */
 class SongEditViewModel(
     private val repo: SongRepository,
@@ -88,24 +85,6 @@ class SongEditViewModel(
                 )
             }
         }
-    }
-
-    /** Sets the song's status to [com.glissanki.domain.model.SongStatus.RETIRED]. */
-    fun retire() {
-        val id = songId ?: return
-        viewModelScope.launch { repo.retireSong(id) }
-    }
-
-    /** Restores a retired song back to [com.glissanki.domain.model.SongStatus.ACTIVE]. */
-    fun restore() {
-        val id = songId ?: return
-        viewModelScope.launch { repo.restoreSong(id) }
-    }
-
-    /** Permanently deletes the song (cascades to practice logs and mastery history). */
-    fun delete() {
-        val id = songId ?: return
-        viewModelScope.launch { repo.deleteSong(id) }
     }
 
     companion object {

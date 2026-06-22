@@ -58,6 +58,8 @@ class BasicPracticeSchedulerTest {
         notificationHour = 18,
         notificationMinute = 0,
         themeMode = ThemeMode.SYSTEM,
+        paletteId = "deep_purple",
+        dynamicColor = false,
         vacationModeEnabled = false,
         vacationStartDate = null,
         vacationEndDate = null,

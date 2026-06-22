@@ -3,38 +3,30 @@ package com.glissanki.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-)
 
 /**
  * Glissanki Material 3 theme.
  *
- * Supports:
- * - System dark/light mode
- * - Dynamic color on Android 12+ (API 31+)
+ * Color resolution priority:
+ * 1. If [dynamicColor] is true **and** running on Android 12+ (API 31), use
+ *    wallpaper-derived Material You colors — the [palette] parameter is ignored.
+ * 2. Otherwise, use the [palette]'s light or dark [ColorScheme] based on [darkTheme].
  *
- * [darkTheme] and [dynamicColor] can be overridden from Settings in a later milestone.
+ * [dynamicColor] defaults to **false** so the chosen brand palette is always
+ * visible. Users can opt into Material You in Settings ▸ Appearance.
+ *
+ * [palette] defaults to [DEFAULT_PALETTE_ID] resolved from [GlissankiPalettes].
+ * [MainActivity] resolves the persisted palette and passes it in explicitly.
  */
 @Composable
 fun GlissankiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
+    palette: GlissankiPalette = paletteById(DEFAULT_PALETTE_ID),
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -42,13 +34,14 @@ fun GlissankiTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        darkTheme -> palette.dark
+        else      -> palette.light
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+        typography  = Typography,
+        shapes      = GlissankiShapes,
+        content     = content,
     )
 }

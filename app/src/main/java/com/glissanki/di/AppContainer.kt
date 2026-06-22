@@ -9,6 +9,7 @@ import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.data.settings.settingsDataStore
 import com.glissanki.domain.scheduler.BasicPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
+import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
 
 /**
@@ -87,6 +88,14 @@ class AppContainer(private val context: Context) {
     // -------------------------------------------------------------------------
     // Use cases
     // -------------------------------------------------------------------------
+
+    val completePracticeSession: CompletePracticeSessionUseCase by lazy {
+        CompletePracticeSessionUseCase(
+            songRepository = songRepository,
+            practiceLogRepository = practiceLogRepository,
+            scheduleRepository = scheduleRepository,
+        )
+    }
 
     val recalculateTodaySchedule: RecalculateTodayScheduleUseCase by lazy {
         RecalculateTodayScheduleUseCase(

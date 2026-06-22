@@ -10,18 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -39,24 +30,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.MasteryLevel
-import com.glissanki.domain.model.SongStatus
+import com.glissanki.ui.components.MasteryLevelDropdown
 import com.glissanki.ui.components.StepperRow
 
 /**
- * Add / Edit Song screen.
+ * Add / Edit Song screen (five metadata fields: title, composer/artist, instrument,
+ * difficulty, mastery level).
  *
- * In **Add mode** ([SongEditViewModel.isEdit] == false), the form starts blank with
- * default values and creates a new song on Save.
- *
- * In **Edit mode** ([SongEditViewModel.isEdit] == true), the form is seeded once the
- * song loads from Room and updates the song on Save. Additional lifecycle actions
- * (Retire/Restore/Delete) are shown at the bottom of the form.
- *
- * [onDone] is called after any action that should close this screen. It pops the
- * back stack; the Repertoire list updates reactively via its Room Flow.
- *
- * Note: Until Milestone 8 (Song Detail), this screen is also the tap-through
- * destination when the user taps a song row in the Repertoire list.
+ * Reached from [SongDetailScreen] (Edit button) or from the Repertoire FAB (Add).
+ * Lifecycle actions (Retire/Restore/Delete) live on [SongDetailScreen].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,35 +65,6 @@ fun SongEditScreen(
             difficulty     = s.difficulty
             masteryLevel   = s.masteryLevel
         }
-    }
-
-    // ── Delete confirmation dialog ────────────────────────────────────────────
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete this song?") },
-            text = {
-                Text("This permanently removes the song and its entire practice history.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.delete()
-                        showDeleteDialog = false
-                        onDone()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
-            },
-        )
     }
 
     // ── Screen ────────────────────────────────────────────────────────────────
@@ -196,92 +149,9 @@ fun SongEditScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // ── Edit-only lifecycle actions ───────────────────────────────────
-            if (viewModel.isEdit) {
-                val currentSong = song
-                if (currentSong != null) {
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    // Retire / Restore
-                    if (currentSong.status == SongStatus.ACTIVE) {
-                        OutlinedButton(
-                            onClick = { viewModel.retire(); onDone() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Retire")
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { viewModel.restore(); onDone() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Restore to Active")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Delete (destructive, gated by confirmation dialog)
-                    Button(
-                        onClick = { showDeleteDialog = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Delete song")
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Private composables (screen-specific)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MasteryLevelDropdown(
-    selected: MasteryLevel,
-    onSelect: (MasteryLevel) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        modifier = modifier,
-    ) {
-        OutlinedTextField(
-            value = selected.label,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Mastery level") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            MasteryLevel.entries.forEach { level ->
-                DropdownMenuItem(
-                    text = { Text(level.label) },
-                    onClick = {
-                        onSelect(level)
-                        expanded = false
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
-            }
-        }
-    }
-}
+// MasteryLevelDropdown is in ui/components/MasteryLevelDropdown.kt (shared internal component).

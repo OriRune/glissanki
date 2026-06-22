@@ -76,6 +76,14 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setDeveloperModeEnabled(enabled) }
     }
 
+    fun setPaletteId(id: String) {
+        viewModelScope.launch { repo.setPaletteId(id) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { repo.setDynamicColor(enabled) }
+    }
+
     // -------------------------------------------------------------------------
     // Factory
     // -------------------------------------------------------------------------

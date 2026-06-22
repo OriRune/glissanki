@@ -1,10 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Launcher icon foreground — refined eighth-note motif.
+
+    Design notes:
+    - Viewport: 108×108dp. Adaptive safe zone: ~21dp margin → content in [21,87].
+    - All elements stay within the safe zone so nothing is clipped on round launchers.
+    - Note head: filled ellipse rotated −22° via a <group> to give a natural tilt.
+    - Stem: thin filled rectangle along the right edge of the note head.
+    - Flag: a single bezier curve from the stem top, giving the eighth-note character.
+    - Color: white on the deep purple background (4.5:1+ contrast ratio).
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Simple music-note silhouette for the launcher placeholder -->
+
+    <!-- Stem: x=51–54.5, y=26–75 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M68,36 L68,66 C66.2,64.7 64,64 61.8,64 C57,64 53,67.6 53,72 C53,76.4 57,80 61.8,80 C66.6,80 70.6,76.4 70.6,72 L70.6,42 L70.6,42 L76,42 L76,36 Z" />
+        android:pathData="M51,26 L54.5,26 L54.5,75 L51,75 Z" />
+
+    <!-- Note head: axis-aligned ellipse centred at (41,73), rx=13, ry=9;
+         rotated −22° around the ellipse centre for natural tilt -->
+    <group
+        android:rotation="-22"
+        android:pivotX="41"
+        android:pivotY="73">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,73
+                C54,78.97 48.18,83.86 41,83.86
+                C33.82,83.86 28,78.97 28,73
+                C28,67.03 33.82,62.14 41,62.14
+                C48.18,62.14 54,67.03 54,73 Z" />
+    </group>
+
+    <!-- Flag: bezier curve from stem top, arching right then curling down.
+         Starts at stem top-right (54.5, 26), peaks right, returns to stem at y≈47. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54.5,26
+            C72,30 78,48 62,60
+            C74,46 68,32 54.5,42 Z" />
+
 </vector>

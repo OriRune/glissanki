@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.glissanki.ui.screens.repertoire.RepertoireScreen
+import com.glissanki.ui.screens.repertoire.SongDetailScreen
 import com.glissanki.ui.screens.repertoire.SongEditScreen
 import com.glissanki.ui.screens.scheduling.SchedulingScreen
 import com.glissanki.ui.screens.settings.SettingsScreen
@@ -38,7 +39,19 @@ fun GlissankiNavHost(
         composable(Destinations.REPERTOIRE) {
             RepertoireScreen(
                 onAddSong = { navController.navigate(Destinations.songEditRoute()) },
-                onSongClick = { id -> navController.navigate(Destinations.songEditRoute(id)) },
+                onSongClick = { id -> navController.navigate(Destinations.songDetailRoute(id)) },
+            )
+        }
+        composable(
+            route = Destinations.SONG_DETAIL_ROUTE,
+            arguments = listOf(
+                navArgument(Destinations.SONG_DETAIL_ARG) { type = NavType.StringType },
+            ),
+        ) {
+            val songId = it.arguments?.getString(Destinations.SONG_DETAIL_ARG)!!
+            SongDetailScreen(
+                onBack = { navController.popBackStack() },
+                onEdit = { navController.navigate(Destinations.songEditRoute(songId)) },
             )
         }
         composable(

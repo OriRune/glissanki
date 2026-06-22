@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Monochrome launcher icon layer for Android 13+ themed icons.
+
+    This is a purpose-built silhouette version of the eighth-note motif.
+    The system tints it with a single color derived from the user's wallpaper
+    or theme, so all paths must be filled with the same color (here: black,
+    which is replaced at runtime).
+
+    Design is intentionally simpler than the foreground — fewer bezier curves
+    for crisper rendering at small sizes and under system tinting.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Stem -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M51,26 L54.5,26 L54.5,75 L51,75 Z" />
+
+    <!-- Note head (tilted ellipse) -->
+    <group
+        android:rotation="-22"
+        android:pivotX="41"
+        android:pivotY="73">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M54,73
+                C54,78.97 48.18,83.86 41,83.86
+                C33.82,83.86 28,78.97 28,73
+                C28,67.03 33.82,62.14 41,62.14
+                C48.18,62.14 54,67.03 54,73 Z" />
+    </group>
+
+    <!-- Flag -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54.5,26
+            C72,30 78,48 62,60
+            C74,46 68,32 54.5,42 Z" />
+
+</vector>

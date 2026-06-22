@@ -1,27 +1,219 @@
 package com.glissanki.ui.screens.scheduling
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.domain.model.Song
+import com.glissanki.domain.scheduler.ForecastDay
+import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+// ─────────────────────────────────────────────────────────────────────────────
+// File-level helpers (private)
+// ─────────────────────────────────────────────────────────────────────────────
+
+private val dayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d")
+private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
+
+private fun formatMinutes(total: Int): String {
+    if (total == 0) return "0m"
+    val h = total / 60
+    val m = total % 60
+    return when {
+        h == 0 -> "${m}m"
+        m == 0 -> "${h}h"
+        else -> "${h}h ${m}m"
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Root screen
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Scheduling / 4-week forecast screen — Milestone 1 placeholder.
+ * Scheduling screen — 4-week dynamic practice forecast.
  *
- * Full implementation: Milestone 14 (Scheduling Screen).
+ * Shows 28 days of simulated sessions grouped by week. Sessions are derived from
+ * [SchedulingViewModel.forecast], which re-computes whenever songs, logs, or settings change.
+ * A loading indicator is shown until the first forecast arrives.
+ *
+ * Each day row shows:
+ * - Vacation days: "Vacation" (no sessions rendered).
+ * - Non-practice weekdays: "Rest day".
+ * - Practice days: one row per forecasted session with song titles and duration.
+ * - Optional-review sessions are labelled "Review".
+ * - Grouped sessions (two songs, one slot) have titles joined with " + ".
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SchedulingScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+fun SchedulingScreen(
+    viewModel: SchedulingViewModel = viewModel(factory = SchedulingViewModel.Factory),
+) {
+    val forecast by viewModel.forecast.collectAsStateWithLifecycle()
+    val songsById by viewModel.songsById.collectAsStateWithLifecycle()
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Schedule") }) },
+    ) { innerPadding ->
+        if (forecast.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = innerPadding,
+            ) {
+                val weeks = forecast.chunked(7)
+                weeks.forEach { week ->
+                    item(key = "week_${week.first().date}") {
+                        WeekHeader(startDate = week.first().date)
+                    }
+                    items(items = week, key = { it.date.toString() }) { day ->
+                        ForecastDayRow(day = day, songsById = songsById, today = viewModel.today)
+                        HorizontalDivider()
+                    }
+                }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Week header
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun WeekHeader(startDate: LocalDate) {
+    Text(
+        text = "Week of ${startDate.format(weekHeaderFormatter)}",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Day row
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun ForecastDayRow(
+    day: ForecastDay,
+    songsById: Map<String, Song>,
+    today: LocalDate,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val dayLabel = buildString {
+            append(day.date.format(dayFormatter))
+            if (day.date == today) append(" · Today")
+        }
         Text(
-            text = "Schedule",
-            style = MaterialTheme.typography.headlineMedium,
+            text = dayLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (day.date == today)
+                MaterialTheme.colorScheme.primary
+            else
+                MaterialTheme.colorScheme.onSurface,
         )
+
+        when {
+            // Vacation days are labelled regardless of isPracticeDay — a vacation day that falls
+            // on a practice weekday has isPracticeDay=true, isVacationDay=true, sessions=[].
+            day.isVacationDay -> Text(
+                text = "Vacation",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            !day.isPracticeDay -> Text(
+                text = "Rest day",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            day.sessions.isEmpty() -> Text(
+                text = "No sessions forecast",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> day.sessions.forEach { draft ->
+                ForecastSessionRow(draft = draft, songsById = songsById)
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Session row
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun ForecastSessionRow(
+    draft: ScheduledSessionDraft,
+    songsById: Map<String, Song>,
+) {
+    val titles = draft.songs
+        .mapNotNull { s -> songsById[s.songId]?.title }
+        .joinToString(" + ")
+        .ifBlank { "Unknown song" }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, top = 1.dp, bottom = 1.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Text(text = titles, style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = formatMinutes(draft.durationMinutes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (draft.isOptionalReview) {
+                Text(
+                    text = "Review",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

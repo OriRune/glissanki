@@ -21,29 +21,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
@@ -70,6 +58,7 @@ import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.components.UnscheduledLogDialog
 import com.glissanki.ui.components.label
+import com.glissanki.ui.screens.timer.TimerPhase
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -114,13 +103,51 @@ private const val BASE_PAGE = Int.MAX_VALUE / 2
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
-    onStartTimer: (taskId: String) -> Unit = {},
+    onNavigateToTimerTab: () -> Unit = {},
     viewModel: TodayViewModel = viewModel(factory = TodayViewModel.Factory),
 ) {
     val streak by viewModel.streak.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val settings by viewModel.settingsSnapshot.collectAsStateWithLifecycle()
+    val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
+
+    // Holds the taskId the user tapped when a timer was already active. Non-null = show dialog.
+    var pendingTimerTaskId by remember { mutableStateOf<String?>(null) }
+
+    // Warning dialog — shown when user taps a task's Timer button while a session is active.
+    pendingTimerTaskId?.let { taskId ->
+        AlertDialog(
+            onDismissRequest = { pendingTimerTaskId = null },
+            title = { Text("Timer already active") },
+            text = { Text("A practice timer is already running. Cancel it and start a new one?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.cancelActiveTimer()
+                        viewModel.stageTimerTask(taskId)
+                        pendingTimerTaskId = null
+                        onNavigateToTimerTab()
+                    },
+                ) { Text("Cancel timer & start") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTimerTaskId = null }) {
+                    Text("Keep current timer")
+                }
+            },
+        )
+    }
+
+    // Called by ScheduledTaskRow "Timer" buttons. Branches on whether a timer is already active.
+    val onRequestTimer: (String) -> Unit = { taskId ->
+        if (timerPhase != TimerPhase.IDLE) {
+            pendingTimerTaskId = taskId
+        } else {
+            viewModel.stageTimerTask(taskId)
+            onNavigateToTimerTab()
+        }
+    }
 
     val pagerState = rememberPagerState(initialPage = BASE_PAGE, pageCount = { Int.MAX_VALUE })
     val coroutineScope = rememberCoroutineScope()
@@ -176,7 +203,7 @@ fun TodayScreen(
                     activeSongs = activeSongs,
                     sessionLengthMinutes = settings.sessionLengthMinutes,
                     viewModel = viewModel,
-                    onStartTimer = onStartTimer,
+                    onRequestTimer = onRequestTimer,
                 )
             }
         }
@@ -248,7 +275,7 @@ private fun DayPage(
     activeSongs: List<Song>,
     sessionLengthMinutes: Int,
     viewModel: TodayViewModel,
-    onStartTimer: (taskId: String) -> Unit = {},
+    onRequestTimer: (taskId: String) -> Unit = {},
 ) {
     if (date > today) {
         // Future: read-only forecast, computed once per page entry
@@ -326,7 +353,7 @@ private fun DayPage(
             onAddCustomSong = { showAddCustomSong = true },
             onLogUnscheduled = { showLogUnscheduled = true },
             onEditLog = { logToEdit = it },
-            onStartTimer = onStartTimer,
+            onRequestTimer = onRequestTimer,
         )
     }
 }
@@ -387,7 +414,7 @@ private fun PastOrTodayContent(
     onAddCustomSong: () -> Unit,
     onLogUnscheduled: () -> Unit,
     onEditLog: (PracticeLog) -> Unit,
-    onStartTimer: (taskId: String) -> Unit = {},
+    onRequestTimer: (taskId: String) -> Unit = {},
 ) {
     val isToday = date == today
     val scheduledTasks = tasks.filter { it.status == ScheduledTaskStatus.SCHEDULED }
@@ -413,7 +440,7 @@ private fun PastOrTodayContent(
                     onComplete = { onCompleteTask(task) },
                     onDefer = { onDeferTask(task.id) },
                     onSkip = { onSkipOptional(task.id) },
-                    onStartTimer = { onStartTimer(task.id) },
+                    onStartTimer = { onRequestTimer(task.id) },
                 )
                 HorizontalDivider()
             }
@@ -676,134 +703,6 @@ private fun ForecastSessionRow(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Session completion dialog — per-song rating, notes, mastery level, and NMFP toggle.
- *
- * Single-song tasks render one set of fields with a "How did it go?" subheading.
- * Grouped tasks (multiple songs) render a labeled section per song separated by dividers,
- * so each song gets independent feedback before a single "Complete" confirm.
- *
- * State for each song slot is seeded from the song's current mastery level and NMFP value,
- * so leaving the mastery dropdown unchanged records `masteryLevelAfter == masteryLevelBefore`
- * (no history entry created) — matching the "Mastery level: unchanged" default in the roadmap.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CompletionDialog(
-    task: ScheduledTask,
-    songsById: Map<String, Song>,
-    onConfirm: (List<SongCompletionInput>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // Per-song mutable state, seeded from current song values
-    val ratings = remember {
-        mutableStateMapOf<String, SessionRating>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = SessionRating.NORMAL }
-        }
-    }
-    val notesBySlot = remember {
-        mutableStateMapOf<String, String>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = "" }
-        }
-    }
-    val masteries = remember {
-        mutableStateMapOf<String, MasteryLevel>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR
-            }
-        }
-    }
-    val nmfpBySlot = remember {
-        mutableStateMapOf<String, Boolean>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.needsMoreFrequentPractice ?: false
-            }
-        }
-    }
-
-    val songTitles = task.songs
-        .mapNotNull { songsById[it.songId]?.title }
-        .joinToString(", ")
-        .ifBlank { "Unknown song" }
-    val isGrouped = task.songs.size > 1
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Complete: $songTitles") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!isGrouped) {
-                    Text(text = "How did it go?", style = MaterialTheme.typography.bodyMedium)
-                }
-                task.songs.forEachIndexed { index, slot ->
-                    if (isGrouped) {
-                        if (index > 0) HorizontalDivider()
-                        Text(
-                            text = songsById[slot.songId]?.title ?: "Unknown song",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                    MasteryLevelDropdown(
-                        selected = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                        onSelect = { masteries[slot.songId] = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val slotRating = ratings[slot.songId] ?: SessionRating.NORMAL
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SessionRating.entries.forEachIndexed { i, r ->
-                            SegmentedButton(
-                                selected = slotRating == r,
-                                onClick = { ratings[slot.songId] = r },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = i,
-                                    count = SessionRating.entries.size,
-                                ),
-                                label = { Text(r.label()) },
-                            )
-                        }
-                    }
-                    SwitchRow(
-                        label = "Needs more frequent practice",
-                        checked = nmfpBySlot[slot.songId] ?: false,
-                        onCheckedChange = { nmfpBySlot[slot.songId] = it },
-                    )
-                    OutlinedTextField(
-                        value = notesBySlot[slot.songId] ?: "",
-                        onValueChange = { notesBySlot[slot.songId] = it },
-                        label = { Text("Notes") },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val completions = task.songs.map { slot ->
-                        SongCompletionInput(
-                            songId = slot.songId,
-                            rating = ratings[slot.songId] ?: SessionRating.NORMAL,
-                            notes = notesBySlot[slot.songId] ?: "",
-                            masteryLevelAfter = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                            needsMoreFrequentPractice = nmfpBySlot[slot.songId] ?: false,
-                        )
-                    }
-                    onConfirm(completions)
-                }
-            ) { Text("Complete") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-/**
  * Song picker dialog for "Add custom song" action.
  * Shows a scrollable list of active songs; tapping one inserts it as a new scheduled session.
  */
@@ -840,156 +739,6 @@ private fun SongPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-/**
- * Log unscheduled practice dialog.
- *
- * Fields: song (dropdown over active songs), duration ([StepperRow], default = session length),
- * rating (segmented button, default = Normal), mastery level (dropdown, default = current),
- * NMFP toggle (default = current), notes (optional text field).
- *
- * Mastery and NMFP reset to the selected song's current values whenever the song changes.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UnscheduledLogDialog(
-    songs: List<Song>,
-    defaultDurationMinutes: Int,
-    onConfirm: (songId: String, durationMinutes: Int, rating: SessionRating, notes: String, masteryLevelAfter: MasteryLevel, needsMoreFrequentPractice: Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var selectedSong by remember { mutableStateOf(songs.firstOrNull()) }
-    var duration by remember { mutableIntStateOf(defaultDurationMinutes) }
-    var rating by remember { mutableStateOf(SessionRating.NORMAL) }
-    var notes by remember { mutableStateOf("") }
-    var mastery by remember { mutableStateOf(songs.firstOrNull()?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR) }
-    var nmfp by remember { mutableStateOf(songs.firstOrNull()?.needsMoreFrequentPractice ?: false) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
-
-    // Reset mastery and NMFP to the newly selected song's current values.
-    LaunchedEffect(selectedSong?.id) {
-        selectedSong?.let {
-            mastery = it.masteryLevel
-            nmfp = it.needsMoreFrequentPractice
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log practice") },
-        text = {
-            if (songs.isEmpty()) {
-                Text(
-                    text = "No active songs available.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-
-                    // Song dropdown
-                    ExposedDropdownMenuBox(
-                        expanded = dropdownExpanded,
-                        onExpandedChange = { dropdownExpanded = it },
-                    ) {
-                        OutlinedTextField(
-                            value = selectedSong?.title ?: "Select song",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Song") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
-                            },
-                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false },
-                        ) {
-                            songs.forEach { song ->
-                                DropdownMenuItem(
-                                    text = { Text(song.title) },
-                                    onClick = {
-                                        selectedSong = song
-                                        dropdownExpanded = false
-                                    },
-                                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                                )
-                            }
-                        }
-                    }
-
-                    // Duration stepper (5-min steps, 5–180 min)
-                    StepperRow(
-                        label = "Duration",
-                        value = duration,
-                        unit = "min",
-                        min = 5,
-                        max = 180,
-                        step = 5,
-                        onDecrement = { duration -= 5 },
-                        onIncrement = { duration += 5 },
-                    )
-
-                    // Mastery level
-                    MasteryLevelDropdown(
-                        selected = mastery,
-                        onSelect = { mastery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    // NMFP toggle
-                    SwitchRow(
-                        label = "Needs more frequent practice",
-                        checked = nmfp,
-                        onCheckedChange = { nmfp = it },
-                    )
-
-                    // Rating
-                    Text(text = "Rating", style = MaterialTheme.typography.bodyMedium)
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SessionRating.entries.forEachIndexed { index, r ->
-                            SegmentedButton(
-                                selected = rating == r,
-                                onClick = { rating = r },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = SessionRating.entries.size,
-                                ),
-                                label = { Text(r.label()) },
-                            )
-                        }
-                    }
-
-                    // Notes
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Notes") },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    selectedSong?.let { onConfirm(it.id, duration, rating, notes, mastery, nmfp) }
-                },
-                enabled = selectedSong != null && songs.isNotEmpty(),
-            ) {
-                Text("Log")
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )

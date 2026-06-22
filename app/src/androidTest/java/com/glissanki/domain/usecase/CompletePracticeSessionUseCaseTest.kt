@@ -1,0 +1,292 @@
+package com.glissanki.domain.usecase
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.glissanki.data.db.GlissankiDatabase
+import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SongRepository
+import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskSong
+import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.SongCompletionInput
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * Instrumented tests for [CompletePracticeSessionUseCase].
+ *
+ * Verifies that the extraction of completion logic from [com.glissanki.ui.screens.today.TodayViewModel]
+ * preserves the exact same mastery-history, NMFP, and task-marking behaviour, guarding against
+ * regressions to the M9/M10 verified contract.
+ *
+ * Uses an in-memory Room database with fixed clock / id providers for determinism.
+ */
+@RunWith(AndroidJUnit4::class)
+class CompletePracticeSessionUseCaseTest {
+
+    private lateinit var db: GlissankiDatabase
+    private lateinit var songRepo: SongRepository
+    private lateinit var practiceLogRepo: PracticeLogRepository
+    private lateinit var scheduleRepo: ScheduleRepository
+    private lateinit var useCase: CompletePracticeSessionUseCase
+
+    private val fixedNow = Instant.ofEpochMilli(1_000_000L)
+    private var idCounter = 0
+    private lateinit var seedSongId: String
+
+    @Before
+    fun setUp() = runTest {
+        db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            GlissankiDatabase::class.java,
+        ).allowMainThreadQueries().build()
+
+        idCounter = 0
+        val sharedNewId: () -> String = { "id-${++idCounter}" }
+
+        songRepo = SongRepository(
+            songDao = db.songDao(),
+            masteryHistoryDao = db.masteryHistoryDao(),
+            now = { fixedNow },
+            newId = sharedNewId,
+        )
+        practiceLogRepo = PracticeLogRepository(
+            practiceLogDao = db.practiceLogDao(),
+            songDao = db.songDao(),
+            masteryHistoryDao = db.masteryHistoryDao(),
+            now = { fixedNow },
+            newId = sharedNewId,
+        )
+        scheduleRepo = ScheduleRepository(
+            scheduledTaskDao = db.scheduledTaskDao(),
+            now = { fixedNow },
+        )
+        useCase = CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+        )
+
+        seedSongId = songRepo.createSong("Moonlight Sonata", "Beethoven", "Piano", 5)
+    }
+
+    @After
+    fun tearDown() { db.close() }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // completeScheduled — basic log creation
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_writesOnePracticeLogPerSongSlot() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.EASY,
+                    notes = "Went well",
+                    masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                    needsMoreFrequentPractice = false,
+                )
+            ),
+        )
+
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(1, logs.size)
+        assertEquals(25, logs[0].durationMinutes)
+        assertEquals(SessionRating.EASY, logs[0].rating)
+        assertEquals("Went well", logs[0].notes)
+        assertTrue(logs[0].wasScheduled)
+        assertEquals(task.id, logs[0].scheduledTaskId)
+    }
+
+    @Test
+    fun completeScheduled_marksTaskCompleted() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        val tasks = scheduleRepo.getTasksForDate(LocalDate.now())
+        val completed = tasks.firstOrNull { it.id == task.id }
+        assertNotNull("Task must still be present after completion", completed)
+        assertEquals(ScheduledTaskStatus.COMPLETED, completed!!.status)
+    }
+
+    @Test
+    fun completeScheduled_masteryChange_writesHistoryAndUpdatesSong() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS,
+                    needsMoreFrequentPractice = false,
+                )
+            ),
+        )
+
+        // Mastery history written.
+        val history = db.masteryHistoryDao().getBySong(seedSongId)
+        assertEquals(1, history.size)
+        assertEquals("PRACTICE_COMPLETION", history[0].source)
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, history[0].oldLevel)
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, history[0].newLevel)
+
+        // Song mastery updated.
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    @Test
+    fun completeScheduled_nmfpChanged_updatesSong() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                    needsMoreFrequentPractice = true,
+                )
+            ),
+        )
+
+        assertTrue(db.songDao().getById(seedSongId)!!.needsMoreFrequentPractice)
+    }
+
+    @Test
+    fun completeScheduled_nmfpUnchanged_doesNotWriteExtraHistory() = runTest {
+        // Seed song has NMFP = false (default). Complete with NMFP = false → no spurious MANUAL entry.
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        // No mastery-history entries (no mastery change, no NMFP manual-change entry).
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // logUnscheduled
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun logUnscheduled_writesUnscheduledLog() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 30,
+            rating = SessionRating.HARD,
+            notes = "Difficult",
+            date = LocalDate.of(2026, 6, 22),
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+        )
+
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(1, logs.size)
+        assertEquals(30, logs[0].durationMinutes)
+        assertEquals(SessionRating.HARD, logs[0].rating)
+        assertEquals("Difficult", logs[0].notes)
+        assertFalse(logs[0].wasScheduled)
+    }
+
+    @Test
+    fun logUnscheduled_masteryChange_writesHistoryAndUpdatesSong() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+        )
+
+        val history = db.masteryHistoryDao().getBySong(seedSongId)
+        assertEquals(1, history.size)
+        assertEquals("PRACTICE_COMPLETION", history[0].source)
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, history[0].newLevel)
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    @Test
+    fun logUnscheduled_nmfpChanged_updatesSong() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = true,
+        )
+
+        assertTrue(db.songDao().getById(seedSongId)!!.needsMoreFrequentPractice)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun buildTask(songId: String, allocatedMinutes: Int): ScheduledTask {
+        val taskId = "task-${++idCounter}"
+        return ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(
+                    taskId = taskId,
+                    songId = songId,
+                    allocatedMinutes = allocatedMinutes,
+                    displayOrder = 0,
+                )
+            ),
+        )
+    }
+
+    private fun defaultCompletion(songId: String) = SongCompletionInput(
+        songId = songId,
+        rating = SessionRating.NORMAL,
+        notes = "",
+        masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+        needsMoreFrequentPractice = false,
+    )
+}

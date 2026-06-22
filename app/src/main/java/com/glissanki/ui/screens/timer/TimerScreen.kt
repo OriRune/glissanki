@@ -1,27 +1,327 @@
 package com.glissanki.ui.screens.timer
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Song
+import com.glissanki.ui.components.CompletionDialog
+import com.glissanki.ui.components.StepperRow
+import com.glissanki.ui.components.UnscheduledLogDialog
 
 /**
- * Timer screen — Milestone 1 placeholder.
+ * Timer screen — M12 implementation.
  *
- * Full implementation: Milestones 12–13 (Timer + Background Timer).
+ * Renders based on [TimerViewModel.phase]:
+ * - **IDLE**: setup view. Task loaded → shows task summary + Start. Standalone → shows
+ *   optional song picker + duration stepper + Start.
+ * - **PREP**: "Get ready" + 15-second countdown + Cancel.
+ * - **RUNNING**: large mm:ss countdown + Pause + Cancel.
+ * - **PAUSED**: frozen mm:ss + Resume + Cancel.
+ * - **COMPLETED**: task mode → [CompletionDialog]; standalone mode → [UnscheduledLogDialog] with
+ *   duration pre-filled from the timer. Confirm → logs + resets; Dismiss/Cancel → no log.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimerScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+fun TimerScreen(
+    viewModel: TimerViewModel = viewModel(factory = TimerViewModel.Factory),
+) {
+    val phase by viewModel.phase.collectAsStateWithLifecycle()
+    val remainingSeconds by viewModel.remainingSeconds.collectAsStateWithLifecycle()
+    val task by viewModel.task.collectAsStateWithLifecycle()
+    val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
+    val songsById by viewModel.songsById.collectAsStateWithLifecycle()
+    val selectedSongId by viewModel.selectedSongId.collectAsStateWithLifecycle()
+    val selectedDurationMinutes by viewModel.selectedDurationMinutes.collectAsStateWithLifecycle()
+
+    // Completion dialogs — shown while phase == COMPLETED.
+    if (phase == TimerPhase.COMPLETED) {
+        val loadedTask = task
+        if (loadedTask != null) {
+            // Scheduled completion: same CompletionDialog used by TodayScreen.
+            CompletionDialog(
+                task = loadedTask,
+                songsById = songsById,
+                onConfirm = { completions -> viewModel.completeScheduled(completions) },
+                onDismiss = { viewModel.dismissCompletion() },
+            )
+        } else {
+            // Standalone completion: UnscheduledLogDialog with duration pre-filled.
+            // Reorder songs so the pre-selected one (if any) appears first.
+            val songsForDialog = if (selectedSongId != null) {
+                val selected = activeSongs.firstOrNull { it.id == selectedSongId }
+                listOfNotNull(selected) + activeSongs.filter { it.id != selectedSongId }
+            } else {
+                activeSongs
+            }
+            UnscheduledLogDialog(
+                songs = songsForDialog,
+                defaultDurationMinutes = selectedDurationMinutes,
+                initialSongId = selectedSongId,
+                onConfirm = { songId, durationMinutes, rating, notes, masteryLevelAfter, nmfp ->
+                    viewModel.logUnscheduled(songId, durationMinutes, rating, notes, masteryLevelAfter, nmfp)
+                },
+                onDismiss = { viewModel.dismissCompletion() },
+            )
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Timer") })
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (phase) {
+                TimerPhase.IDLE -> IdleContent(
+                    task = task,
+                    activeSongs = activeSongs,
+                    selectedSongId = selectedSongId,
+                    selectedDurationMinutes = selectedDurationMinutes,
+                    onSelectSong = { viewModel.selectSong(it) },
+                    onSetDuration = { viewModel.setDuration(it) },
+                    onStart = { viewModel.start() },
+                )
+                TimerPhase.PREP -> CountdownContent(
+                    label = "Get ready",
+                    displayText = remainingSeconds.toString(),
+                    isPaused = false,
+                    canPause = false,
+                    onPause = {},
+                    onResume = {},
+                    onCancel = { viewModel.cancel() },
+                )
+                TimerPhase.RUNNING -> CountdownContent(
+                    label = "Practicing",
+                    displayText = formatCountdown(remainingSeconds),
+                    isPaused = false,
+                    canPause = true,
+                    onPause = { viewModel.pause() },
+                    onResume = {},
+                    onCancel = { viewModel.cancel() },
+                )
+                TimerPhase.PAUSED -> CountdownContent(
+                    label = "Paused",
+                    displayText = formatCountdown(remainingSeconds),
+                    isPaused = true,
+                    canPause = false,
+                    onPause = {},
+                    onResume = { viewModel.resume() },
+                    onCancel = { viewModel.cancel() },
+                )
+                TimerPhase.COMPLETED -> CompletedContent()
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase composables
+// ─────────────────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IdleContent(
+    task: ScheduledTask?,
+    activeSongs: List<Song>,
+    selectedSongId: String?,
+    selectedDurationMinutes: Int,
+    onSelectSong: (String?) -> Unit,
+    onSetDuration: (Int) -> Unit,
+    onStart: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (task != null) {
+            // Scheduled mode: show task summary.
+            val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
+            Text(
+                text = "Scheduled session",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = formatCountdown(totalMinutes * 60),
+                style = MaterialTheme.typography.displayMedium,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Start") }
+        } else {
+            // Standalone mode: song picker + duration stepper.
+            Text(
+                text = "Practice Timer",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+
+            // Optional song dropdown.
+            var songDropdownExpanded by remember { mutableStateOf(false) }
+            val selectedSong = activeSongs.firstOrNull { it.id == selectedSongId }
+            ExposedDropdownMenuBox(
+                expanded = songDropdownExpanded,
+                onExpandedChange = { songDropdownExpanded = it },
+            ) {
+                OutlinedTextField(
+                    value = selectedSong?.title ?: "No song pre-selected",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Song (optional)") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
+                    },
+                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(
+                    expanded = songDropdownExpanded,
+                    onDismissRequest = { songDropdownExpanded = false },
+                ) {
+                    // "None" option.
+                    DropdownMenuItem(
+                        text = { Text("No song pre-selected") },
+                        onClick = {
+                            onSelectSong(null)
+                            songDropdownExpanded = false
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                    )
+                    activeSongs.forEach { song ->
+                        DropdownMenuItem(
+                            text = { Text(song.title) },
+                            onClick = {
+                                onSelectSong(song.id)
+                                songDropdownExpanded = false
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                        )
+                    }
+                }
+            }
+
+            // Duration stepper (5-min steps, 5–180 min).
+            StepperRow(
+                label = "Duration",
+                value = selectedDurationMinutes,
+                unit = "min",
+                min = 5,
+                max = 180,
+                step = 5,
+                onDecrement = { onSetDuration(selectedDurationMinutes - 5) },
+                onIncrement = { onSetDuration(selectedDurationMinutes + 5) },
+            )
+
+            Button(
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Start") }
+        }
+    }
+}
+
+@Composable
+private fun CountdownContent(
+    label: String,
+    displayText: String,
+    isPaused: Boolean,
+    canPause: Boolean,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Timer",
-            style = MaterialTheme.typography.headlineMedium,
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = displayText,
+            style = MaterialTheme.typography.displayLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        ) {
+            if (canPause) {
+                OutlinedButton(onClick = onPause) { Text("Pause") }
+            }
+            if (isPaused) {
+                Button(onClick = onResume) { Text("Resume") }
+            }
+            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+@Composable
+private fun CompletedContent() {
+    // The completion dialog is rendered as an overlay above the Scaffold.
+    // This content is shown behind the dialog while it is open.
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "00:00",
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "Session complete!",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }

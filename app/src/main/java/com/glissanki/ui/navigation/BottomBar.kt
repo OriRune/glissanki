@@ -93,7 +93,7 @@ fun GlissankiBottomBar(navController: NavHostController) {
                 selected = selected,
                 onClick = {
                     navController.navigate(item.route) {
-                        // Pop to the start destination to keep back-stack shallow.
+                        // Pop to the start destination to keep the back-stack shallow.
                         popUpTo(navController.graph.startDestinationId) {
                             saveState = true
                         }

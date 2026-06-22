@@ -11,6 +11,7 @@ import com.glissanki.domain.scheduler.BasicPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
+import com.glissanki.ui.screens.timer.TimerController
 
 /**
  * Manual dependency injection container.
@@ -94,6 +95,15 @@ class AppContainer(private val context: Context) {
             songRepository = songRepository,
             practiceLogRepository = practiceLogRepository,
             scheduleRepository = scheduleRepository,
+        )
+    }
+
+    val timerController: TimerController by lazy {
+        TimerController(
+            scheduleRepository = scheduleRepository,
+            songRepository = songRepository,
+            settingsRepository = settingsRepository,
+            completePracticeSession = completePracticeSession,
         )
     }
 

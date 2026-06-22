@@ -33,7 +33,17 @@ fun GlissankiNavHost(
         startDestination = Destinations.TODAY,
         modifier = modifier,
     ) {
-        composable(Destinations.TODAY) { TodayScreen() }
+        composable(Destinations.TODAY) {
+            TodayScreen(
+                onNavigateToTimerTab = {
+                    navController.navigate(Destinations.TIMER) {
+                        popUpTo(navController.graph.startDestinationId) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+            )
+        }
 
         // ── Repertoire tab + secondary screens ────────────────────────────────
         composable(Destinations.REPERTOIRE) {

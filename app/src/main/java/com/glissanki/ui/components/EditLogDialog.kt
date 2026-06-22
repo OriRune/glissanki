@@ -219,5 +219,3 @@ private fun formatMinutes(total: Int): String {
         else -> "${h}h ${m}m"
     }
 }
-
-private fun SessionRating.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }

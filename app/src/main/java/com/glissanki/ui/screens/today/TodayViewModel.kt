@@ -11,6 +11,7 @@ import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
@@ -24,6 +25,8 @@ import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
+import com.glissanki.ui.screens.timer.TimerController
+import com.glissanki.ui.screens.timer.TimerPhase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +61,7 @@ class TodayViewModel(
     private val settingsRepository: SettingsRepository,
     private val practiceScheduler: PracticeScheduler,
     private val completePracticeSession: CompletePracticeSessionUseCase,
+    private val timerController: TimerController,
 ) : ViewModel() {
 
     /** The date this ViewModel was created for — treated as immutable for the VM's lifetime. */
@@ -126,6 +130,26 @@ class TodayViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = Settings.DEFAULT,
     )
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Timer bridge — delegates to the app-scoped TimerController singleton
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Current timer phase — collected by TodayScreen to decide whether to show a warning
+     * dialog when the user tries to start a new timer while one is already active.
+     */
+    val timerPhase: StateFlow<TimerPhase> get() = timerController.phase
+
+    /**
+     * Stages a scheduled task in the controller so the Timer screen can immediately display
+     * its song list and duration when the user navigates to that tab.
+     * No-op if a timer is already running (IDLE guard is in the controller).
+     */
+    fun stageTimerTask(taskId: String) = timerController.stageTask(taskId)
+
+    /** Cancels the active timer without writing a log. Called before staging a new task. */
+    fun cancelActiveTimer() = timerController.cancel()
 
     // ─────────────────────────────────────────────────────────────────────────
     // Per-day data
@@ -321,6 +345,7 @@ class TodayViewModel(
                     settingsRepository = app.container.settingsRepository,
                     practiceScheduler = app.container.practiceScheduler,
                     completePracticeSession = app.container.completePracticeSession,
+                    timerController = app.container.timerController,
                 )
             }
         }

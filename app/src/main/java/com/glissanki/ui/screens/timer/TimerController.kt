@@ -9,6 +9,9 @@ import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.domain.timer.NoOpTimerStatePersistence
+import com.glissanki.domain.timer.SavedTimerState
+import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,14 +61,24 @@ private const val TICK_INTERVAL_MS = 250L
  * Uses a target wall-clock epoch ([endAtMillis]) so pause/resume is accurate regardless of
  * how long the screen is hidden. [clock] is injected for testability.
  *
- * This is the natural M13 foundation: a foreground service will call the same
- * start/pause/resume actions on this controller.
+ * ## Persistence
+ * [persistence] is saved on every significant transition and cleared on [resetToIdle].
+ * On [init], any previously saved snapshot is restored — so if the app process is recreated
+ * (e.g. after extreme memory pressure despite the foreground service), the active timer
+ * resumes from where it left off. Defaults to [NoOpTimerStatePersistence] for JVM tests.
+ *
+ * ## M13 foreground service
+ * [PracticeTimerService] observes [phase] and [remainingSeconds] to drive an ongoing
+ * countdown notification. It calls [start]/[pause]/[resume]/[cancel] from notification
+ * action PendingIntents.
  */
 class TimerController(
     private val scheduleRepository: ScheduleRepository,
     private val songRepository: SongRepository,
     private val settingsRepository: SettingsRepository,
     private val completePracticeSession: CompletePracticeSessionUseCase,
+    /** Persistence for cross-process survival. No-op in JVM tests. */
+    private val persistence: TimerStatePersistence = NoOpTimerStatePersistence,
     /** Injectable wall-clock supplier (ms since epoch). Defaults to System.currentTimeMillis. */
     internal val clock: () -> Long = { System.currentTimeMillis() },
     /** Coroutine scope for the ticker and init work. Defaults to an app-lifetime scope. */
@@ -130,12 +143,13 @@ class TimerController(
     val selectedDurationMinutes: StateFlow<Int> = _selectedDurationMinutes.asStateFlow()
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Init — seed duration from settings (once, at first lazy creation)
+    // Init — seed duration from settings; restore any persisted timer state
     // ─────────────────────────────────────────────────────────────────────────
 
     init {
         scope.launch {
             _selectedDurationMinutes.value = settingsRepository.settings.first().sessionLengthMinutes
+            restorePersistedState()
         }
     }
 
@@ -168,10 +182,13 @@ class TimerController(
                 val mainSeconds = mainDurationSeconds()
                 _phase.value = TimerPhase.RUNNING
                 startTicking(mainSeconds)
+                saveSnapshot()
             }
             TimerPhase.RUNNING -> {
                 _remainingSeconds.value = 0
                 _phase.value = TimerPhase.COMPLETED
+                // No snapshot on completion — clear it so restoration doesn't re-enter COMPLETED.
+                scope.launch { persistence.clear() }
             }
             else -> { /* no-op */ }
         }
@@ -215,6 +232,7 @@ class TimerController(
         _remainingSeconds.value = PREP_SECONDS
         _phase.value = TimerPhase.PREP
         startTicking(PREP_SECONDS)
+        saveSnapshot()
     }
 
     /** Pauses the main countdown. No-op if not RUNNING. */
@@ -223,6 +241,7 @@ class TimerController(
         tickJob?.cancel()
         _phase.value = TimerPhase.PAUSED
         // _remainingSeconds retains its last-ticked value while paused.
+        saveSnapshot()
     }
 
     /** Resumes from PAUSED. No-op if not PAUSED. */
@@ -231,6 +250,7 @@ class TimerController(
         val remaining = _remainingSeconds.value
         _phase.value = TimerPhase.RUNNING
         startTicking(remaining)
+        saveSnapshot()
     }
 
     /** Cancels the timer and resets to IDLE. No practice log is written. */
@@ -307,5 +327,85 @@ class TimerController(
         _remainingSeconds.value = 0
         _task.value = null          // return to standalone mode
         _selectedSongId.value = null
+        scope.launch { persistence.clear() }
+    }
+
+    /** Saves the current timer state for cross-process restoration. Fire-and-forget. */
+    private fun saveSnapshot() {
+        scope.launch {
+            persistence.save(
+                SavedTimerState(
+                    phaseName = _phase.value.name,
+                    endAtMillis = endAtMillis,
+                    remainingSeconds = _remainingSeconds.value,
+                    taskId = _task.value?.id,
+                    selectedSongId = _selectedSongId.value,
+                    selectedDurationMinutes = _selectedDurationMinutes.value,
+                )
+            )
+        }
+    }
+
+    /**
+     * Restores a previously persisted timer state. Called from [init].
+     *
+     * For RUNNING/PREP: recomputes remaining from [SavedTimerState.endAtMillis] vs current
+     * wall clock. If the target time has already passed, immediately enters COMPLETED
+     * (the session ran out while the process was dead).
+     *
+     * For PAUSED: restores [SavedTimerState.remainingSeconds] directly (endAtMillis is stale).
+     */
+    private suspend fun restorePersistedState() {
+        val saved = persistence.load() ?: return
+        val restoredPhase = runCatching { TimerPhase.valueOf(saved.phaseName) }
+            .getOrDefault(TimerPhase.IDLE)
+
+        // Restore standalone configuration regardless of phase.
+        _selectedSongId.value = saved.selectedSongId
+        _selectedDurationMinutes.value = saved.selectedDurationMinutes
+
+        // Restore staged task if any.
+        val taskId = saved.taskId
+        if (taskId != null) {
+            _task.value = scheduleRepository.getTasksForDate(LocalDate.now())
+                .firstOrNull { it.id == taskId }
+        }
+
+        when (restoredPhase) {
+            TimerPhase.RUNNING, TimerPhase.PREP -> {
+                val remaining = computeRemainingSeconds(saved.endAtMillis, clock())
+                if (remaining <= 0) {
+                    // The session expired while the process was dead → complete immediately.
+                    _remainingSeconds.value = 0
+                    _phase.value = TimerPhase.COMPLETED
+                    persistence.clear()
+                } else {
+                    _remainingSeconds.value = remaining
+                    _phase.value = restoredPhase
+                    endAtMillis = saved.endAtMillis
+                    tickJob?.cancel()
+                    tickJob = scope.launch {
+                        while (isActive) {
+                            val rem = computeRemainingSeconds(endAtMillis, clock())
+                            _remainingSeconds.value = rem
+                            if (rem == 0) {
+                                onCountdownReachedZero()
+                                break
+                            }
+                            delay(TICK_INTERVAL_MS)
+                        }
+                    }
+                }
+            }
+            TimerPhase.PAUSED -> {
+                _remainingSeconds.value = saved.remainingSeconds
+                _phase.value = TimerPhase.PAUSED
+            }
+            TimerPhase.IDLE, TimerPhase.COMPLETED -> {
+                // IDLE/COMPLETED snapshots should not exist (persistence is cleared on these
+                // transitions), but if found, clear them and stay IDLE.
+                persistence.clear()
+            }
+        }
     }
 }

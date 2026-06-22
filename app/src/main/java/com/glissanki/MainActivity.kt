@@ -1,5 +1,9 @@
 package com.glissanki
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,14 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.ui.navigation.Destinations
 import com.glissanki.ui.navigation.GlissankiBottomBar
 import com.glissanki.ui.navigation.GlissankiNavHost
 import com.glissanki.ui.screens.onboarding.OnboardingScreen
@@ -26,17 +34,56 @@ import com.glissanki.ui.theme.paletteById
 import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        /** Intent extra key for navigating to a specific tab on launch. */
+        const val EXTRA_NAV_TARGET = "nav_target"
+
+        /** Value for [EXTRA_NAV_TARGET] that opens the Timer tab. */
+        const val NAV_TARGET_TIMER = "timer"
+    }
+
+    /**
+     * Compose-observable nav target set from intent extras.
+     * Updated in [onNewIntent] so a tap on the completion notification while the app
+     * is already running also navigates to the Timer tab.
+     */
+    private var pendingNavTarget by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            GlissankiApp()
+
+        // Request POST_NOTIFICATIONS permission on API 33+. If denied, the app still works
+        // — NotificationManagerCompat.notify() silently no-ops without the permission.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+            }
         }
+
+        pendingNavTarget = intent?.getStringExtra(EXTRA_NAV_TARGET)
+
+        setContent {
+            GlissankiApp(
+                pendingNavTarget = pendingNavTarget,
+                onNavTargetConsumed = { pendingNavTarget = null },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingNavTarget = intent.getStringExtra(EXTRA_NAV_TARGET)
     }
 }
 
 @Composable
-fun GlissankiApp() {
+fun GlissankiApp(
+    pendingNavTarget: String? = null,
+    onNavTargetConsumed: () -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as GlissankiApplication
 
     // Collect as Settings? (nullable) so null represents "DataStore hasn't emitted yet".
@@ -75,6 +122,19 @@ fun GlissankiApp() {
             // Normal app shell.
             else -> {
                 val navController = rememberNavController()
+
+                // Navigate to the Timer tab when the completion notification is tapped.
+                LaunchedEffect(pendingNavTarget) {
+                    if (pendingNavTarget == MainActivity.NAV_TARGET_TIMER) {
+                        navController.navigate(Destinations.TIMER) {
+                            popUpTo(navController.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        onNavTargetConsumed()
+                    }
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     bottomBar = {

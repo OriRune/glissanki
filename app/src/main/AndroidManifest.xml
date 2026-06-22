@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- M13: runtime notification permission (API 33+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- M13: foreground service for live timer countdown -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- M13: required on API 34+ for specialUse foreground service type -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <application
         android:name=".GlissankiApplication"
         android:allowBackup="true"
@@ -18,6 +25,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -25,6 +33,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            M13: Foreground service that drives the live-countdown notification while a
+            practice timer is active. Declared with foregroundServiceType="specialUse"
+            because no standard type (mediaPlayback, dataSync, etc.) fits a 25-min
+            practice countdown. A Play Console declaration is required if the app is
+            ever published; fine for personal sideload.
+        -->
+        <service
+            android:name=".service.PracticeTimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="practice_timer" />
+        </service>
 
     </application>
 

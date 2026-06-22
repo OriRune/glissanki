@@ -13,8 +13,12 @@ package com.glissanki.ui.screens.timer
 internal fun computeRemainingSeconds(endAtEpochMillis: Long, nowMillis: Long): Int =
     maxOf(0, ((endAtEpochMillis - nowMillis + 999) / 1000).toInt())
 
-/** Formats an elapsed/remaining seconds value as "m:ss" or "mm:ss", e.g. "5:03" or "25:00". */
-internal fun formatCountdown(totalSeconds: Int): String {
+/**
+ * Formats an elapsed/remaining seconds value as "m:ss" or "mm:ss", e.g. "5:03" or "25:00".
+ *
+ * Public so it can be used by the timer foreground service notification builder.
+ */
+fun formatCountdown(totalSeconds: Int): String {
     val m = totalSeconds / 60
     val s = totalSeconds % 60
     return "$m:${s.toString().padStart(2, '0')}"

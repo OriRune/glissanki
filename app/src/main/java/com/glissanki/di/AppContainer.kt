@@ -7,11 +7,16 @@ import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.data.settings.settingsDataStore
+import com.glissanki.data.timer.DataStoreTimerStatePersistence
 import com.glissanki.domain.scheduler.BasicPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
 import com.glissanki.ui.screens.timer.TimerController
+import com.glissanki.work.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual dependency injection container.
@@ -35,8 +40,21 @@ import com.glissanki.ui.screens.timer.TimerController
  *
  * [scheduleRepository]'s own writes ([insertTask], [deletePendingForDate]) are driven
  * BY the use case, not the other way around, so no hook is needed there.
+ *
+ * ## M13 additions
+ * [applicationScope] — a process-lifetime coroutine scope on [Dispatchers.Default]
+ * used by [GlissankiApplication.onCreate] for the foreground-service phase observer
+ * and by [reminderScheduler] for the settings Flow collector.
+ * [timerStatePersistence] — DataStore-backed persistence for the active timer snapshot.
+ * [reminderScheduler] — observes settings, keeps the WorkManager daily reminder in sync.
  */
-class AppContainer(private val context: Context) {
+class AppContainer(val context: Context) {
+
+    // -------------------------------------------------------------------------
+    // App-lifetime coroutine scope (shared by GlissankiApplication callbacks)
+    // -------------------------------------------------------------------------
+
+    val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // -------------------------------------------------------------------------
     // Database
@@ -98,14 +116,37 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    // -------------------------------------------------------------------------
+    // Timer infrastructure (M13)
+    // -------------------------------------------------------------------------
+
+    /** DataStore-backed persistence for the active timer state snapshot. */
+    val timerStatePersistence: DataStoreTimerStatePersistence by lazy {
+        DataStoreTimerStatePersistence(context)
+    }
+
     val timerController: TimerController by lazy {
         TimerController(
             scheduleRepository = scheduleRepository,
             songRepository = songRepository,
             settingsRepository = settingsRepository,
             completePracticeSession = completePracticeSession,
+            persistence = timerStatePersistence,
         )
     }
+
+    /** Observes settings; keeps WorkManager daily reminder job in sync. */
+    val reminderScheduler: ReminderScheduler by lazy {
+        ReminderScheduler(
+            context = context,
+            settingsRepository = settingsRepository,
+            scope = applicationScope,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Recalculation use case
+    // -------------------------------------------------------------------------
 
     val recalculateTodaySchedule: RecalculateTodayScheduleUseCase by lazy {
         RecalculateTodayScheduleUseCase(

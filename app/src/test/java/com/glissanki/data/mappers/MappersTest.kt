@@ -42,6 +42,14 @@ class MappersTest {
     }
 
     @Test
+    fun `SongEntity with non-blank arranger round-trips`() {
+        val entity = songEntity(arranger = "Leopold Mozart")
+        val domain = entity.toDomain()
+        assertEquals("Leopold Mozart", domain.arranger)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
     fun `Song toDomain maps masteryLevel enum correctly`() {
         assertEquals(
             MasteryLevel.PERFORMANCE_READY,
@@ -223,14 +231,16 @@ class MappersTest {
     private fun songEntity(
         id: String = "s1",
         title: String = "Moonlight Sonata",
+        arranger: String = "",
         masteryLevel: Int = 3,
         status: String = "ACTIVE",
         createdAt: Long = 1_000_000L,
         retiredAt: Long? = null,
     ) = SongEntity(
-        id = id, title = title, composerArtist = "Beethoven", instrument = "Piano",
-        difficulty = 5, masteryLevel = masteryLevel, needsMoreFrequentPractice = false,
-        status = status, createdAt = createdAt, updatedAt = 2_000_000L, retiredAt = retiredAt,
+        id = id, title = title, composerArtist = "Beethoven", arranger = arranger,
+        instrument = "Piano", difficulty = 5, masteryLevel = masteryLevel,
+        needsMoreFrequentPractice = false, status = status,
+        createdAt = createdAt, updatedAt = 2_000_000L, retiredAt = retiredAt,
     )
 
     private fun logEntity(

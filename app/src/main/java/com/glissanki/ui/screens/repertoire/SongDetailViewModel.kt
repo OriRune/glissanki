@@ -13,6 +13,8 @@ import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.common.SnackbarEvents
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -32,6 +34,11 @@ class SongDetailViewModel(
     private val practiceLogRepository: PracticeLogRepository,
     private val songId: String,
 ) : ViewModel() {
+
+    private val snackbar = SnackbarEvents()
+
+    /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
+    val events: Flow<String> get() = snackbar.events
 
     /** All active songs — used to populate the song dropdown in the log-edit dialog. */
     val activeSongs: StateFlow<List<Song>> = songRepository.observeActiveSongs.stateIn(
@@ -65,7 +72,13 @@ class SongDetailViewModel(
      * is handled by [PracticeLogRepository.updatePracticeLog].
      */
     fun editPracticeLog(log: PracticeLog) {
-        viewModelScope.launch { practiceLogRepository.updatePracticeLog(log) }
+        viewModelScope.launch {
+            try {
+                practiceLogRepository.updatePracticeLog(log)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't save log changes")
+            }
+        }
     }
 
     /**
@@ -73,23 +86,48 @@ class SongDetailViewModel(
      * is handled by [PracticeLogRepository.deletePracticeLog].
      */
     fun deletePracticeLog(id: String) {
-        viewModelScope.launch { practiceLogRepository.deletePracticeLog(id) }
+        viewModelScope.launch {
+            try {
+                practiceLogRepository.deletePracticeLog(id)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't delete log")
+            }
+        }
     }
 
     fun toggleNeedsMoreFrequentPractice() {
         val current = song.value ?: return
         viewModelScope.launch {
-            songRepository.updateSong(
-                current.copy(needsMoreFrequentPractice = !current.needsMoreFrequentPractice)
-            )
+            try {
+                songRepository.updateSong(
+                    current.copy(needsMoreFrequentPractice = !current.needsMoreFrequentPractice)
+                )
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't update song")
+            }
         }
     }
 
-    fun retire() { viewModelScope.launch { songRepository.retireSong(songId) } }
+    fun retire() {
+        viewModelScope.launch {
+            try { songRepository.retireSong(songId) }
+            catch (e: Exception) { snackbar.tryEmit("Couldn't retire song") }
+        }
+    }
 
-    fun restore() { viewModelScope.launch { songRepository.restoreSong(songId) } }
+    fun restore() {
+        viewModelScope.launch {
+            try { songRepository.restoreSong(songId) }
+            catch (e: Exception) { snackbar.tryEmit("Couldn't restore song") }
+        }
+    }
 
-    fun delete() { viewModelScope.launch { songRepository.deleteSong(songId) } }
+    fun delete() {
+        viewModelScope.launch {
+            try { songRepository.deleteSong(songId) }
+            catch (e: Exception) { snackbar.tryEmit("Couldn't delete song") }
+        }
+    }
 
     companion object {
         private const val ARG_SONG_ID = "songId"

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.glissanki.ui.theme.Spacing
 
 /**
  * Reusable empty-state composable.
@@ -52,7 +53,7 @@ internal fun EmptyState(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
+            modifier = Modifier.padding(horizontal = Spacing.xxl),
         ) {
             if (icon != null) {
                 Icon(
@@ -61,7 +62,7 @@ internal fun EmptyState(
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Spacing.l))
             }
 
             Text(
@@ -72,7 +73,7 @@ internal fun EmptyState(
             )
 
             if (body != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Spacing.s))
                 Text(
                     text = body,
                     style = MaterialTheme.typography.bodyMedium,
@@ -82,7 +83,7 @@ internal fun EmptyState(
             }
 
             if (actionLabel != null && onAction != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Spacing.l))
                 TextButton(onClick = onAction) {
                     Text(actionLabel)
                 }

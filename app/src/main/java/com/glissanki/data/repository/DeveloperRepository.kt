@@ -313,14 +313,15 @@ class DeveloperRepository(
         if (scores.isEmpty()) {
             sb.appendLine("(no active songs)")
         } else {
-            sb.appendLine("%-30s %6s %5s %3s/%3s  base  diff  nmfp  rate  miss  due".format(
+            sb.appendLine("%-30s %6s %5s %3s/%3s  base  diff  nmfp  rate  miss missN  due".format(
                 "Song ID", "Score", "Days", "Int", "Tgt"))
             scores.forEach { s ->
-                sb.appendLine("%-30s %6.3f %5d %3d/%3d  %.2f  %.2f  %.2f  %.2f  %.2f  %s".format(
+                sb.appendLine("%-30s %6.3f %5d %3d/%3d  %.2f  %.2f  %.2f  %.2f  %.2f  %4d  %s".format(
                     s.songId.take(30), s.score, s.daysSincePractice,
                     s.daysSincePractice, s.targetInterval,
                     s.baseUrgency, s.difficultyModifier, s.needsMorePracticeModifier,
-                    s.ratingModifier, s.missedModifier, if (s.isDue) "DUE" else "opt"))
+                    s.ratingModifier, s.missedModifier, s.missedDueCount,
+                    if (s.isDue) "DUE" else "opt"))
             }
         }
         return sb.toString()

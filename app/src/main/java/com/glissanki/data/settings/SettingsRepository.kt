@@ -13,11 +13,15 @@ import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_MINUTE
 import com.glissanki.data.settings.PreferenceKeys.ONBOARDING_COMPLETE
 import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
+import com.glissanki.data.settings.PreferenceKeys.MASTERY_INDICATOR_STYLE
+import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
 import com.glissanki.data.settings.PreferenceKeys.SESSION_LENGTH_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.THEME_MODE
 import com.glissanki.data.settings.PreferenceKeys.VACATION_END_DATE
 import com.glissanki.data.settings.PreferenceKeys.VACATION_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
+import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
@@ -83,6 +87,8 @@ class SettingsRepository(
             onboardingComplete     = prefs[ONBOARDING_COMPLETE]      ?: defaults.onboardingComplete,
             developerModeEnabled   = prefs[DEVELOPER_MODE_ENABLED]   ?: defaults.developerModeEnabled,
             debugLoggingEnabled    = prefs[DEBUG_LOGGING_ENABLED]    ?: defaults.debugLoggingEnabled,
+            repertoireSortMode     = RepertoireSortMode.fromName(prefs[REPERTOIRE_SORT_MODE]),
+            masteryIndicatorStyle  = MasteryIndicatorStyle.fromName(prefs[MASTERY_INDICATOR_STYLE]),
         )
     }
 
@@ -160,5 +166,15 @@ class SettingsRepository(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setRepertoireSortMode(mode: RepertoireSortMode) {
+        dataStore.edit { prefs -> prefs[REPERTOIRE_SORT_MODE] = mode.name }
+        // No onDataChanged() — sort mode does not affect scheduling.
+    }
+
+    suspend fun setMasteryIndicatorStyle(style: MasteryIndicatorStyle) {
+        dataStore.edit { prefs -> prefs[MASTERY_INDICATOR_STYLE] = style.name }
+        // No onDataChanged() — display-only setting.
     }
 }

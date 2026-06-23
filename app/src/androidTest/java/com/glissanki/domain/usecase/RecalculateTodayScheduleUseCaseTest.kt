@@ -247,6 +247,78 @@ class RecalculateTodayScheduleUseCaseTest {
     // Practiced song falls to optional review
     // ─────────────────────────────────────────────────────────────────────────
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Retired songs
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun retiredSong_isExcludedFromSchedule() = runTest {
+        val songId = songRepo.createSong("Test Song", "C", "Piano", 3)
+        songRepo.retireSong(songId)
+        useCase()
+        assertTrue(scheduleRepo.getTasksForDate(fixedToday).isEmpty())
+    }
+
+    @Test
+    fun retiringSong_afterScheduling_removesItFromNextRecalculation() = runTest {
+        songRepo.createSong("Song A", "C", "Piano", 3)
+        useCase()
+        assertEquals(1, scheduleRepo.getTasksForDate(fixedToday).size)
+
+        // Now add a second song and immediately retire it.
+        val songBId = songRepo.createSong("Song B", "C", "Guitar", 4)
+        songRepo.retireSong(songBId)
+        settingsRepo.setMaxSessions(2)
+        useCase()
+
+        // Only Song A (still active) should be scheduled.
+        val tasks = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(1, tasks.size)
+        assertEquals("Song A", tasks[0].songs[0].let { slot ->
+            songRepo.getSong(slot.songId)!!.title
+        })
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Settings hook
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun settingsHook_maxSessionsChange_triggersRecalculation() = runTest {
+        songRepo.createSong("Song A", "C", "Piano", 3)
+        songRepo.createSong("Song B", "C", "Guitar", 4)
+
+        // Wire a SettingsRepository whose writes invoke useCase.
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = testScope,
+            produceFile = { tmpFolder.newFile("settings_hook_${System.nanoTime()}.preferences_pb") },
+        )
+        val wiredSettingsRepo = SettingsRepository(dataStore, onDataChanged = { useCase() })
+        // Replace the useCase so it reads from wiredSettingsRepo.
+        useCase = RecalculateTodayScheduleUseCase(
+            scheduler = BasicPracticeScheduler(),
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            settingsRepository = wiredSettingsRepo,
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+            today = { fixedToday },
+        )
+
+        // Default maxSessions = 1 → one task.
+        useCase()
+        assertEquals(1, scheduleRepo.getTasksForDate(fixedToday).size)
+
+        // Bumping to 2 via the hook should schedule both songs automatically.
+        wiredSettingsRepo.setMaxSessions(2)
+        assertEquals(2, scheduleRepo.getTasksForDate(fixedToday).size)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Practiced song falls to optional review
+    // ─────────────────────────────────────────────────────────────────────────
+
     @Test
     fun practicedSong_appearsAsOptionalReview_whenSecondSlotAvailable() = runTest {
         settingsRepo.setMaxSessions(2)

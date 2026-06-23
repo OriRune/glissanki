@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "exportedAt": "2026-06-23T08:00:00Z",
+  "settings": {
+    "practiceDays": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+    "sessionLengthMinutes": 30,
+    "maxSessionsPerDay": 2,
+    "notificationsEnabled": true,
+    "notificationHour": 19,
+    "notificationMinute": 0,
+    "themeMode": "SYSTEM",
+    "paletteId": "glissanki",
+    "dynamicColor": false,
+    "vacationModeEnabled": false,
+    "vacationStartDate": null,
+    "vacationEndDate": null,
+    "developerModeEnabled": false
+  },
+  "songs": [
+    {
+      "id": "song-001",
+      "title": "Clair de Lune",
+      "composerArtist": "Debussy",
+      "instrument": "Piano",
+      "difficulty": 5,
+      "masteryLevel": "FROM_MEMORY",
+      "needsMoreFrequentPractice": false,
+      "status": "ACTIVE",
+      "createdAt": "2026-01-05T10:00:00Z",
+      "updatedAt": "2026-06-10T18:30:00Z",
+      "retiredAt": null
+    },
+    {
+      "id": "song-002",
+      "title": "Gymnopédie No. 1",
+      "composerArtist": "Satie",
+      "instrument": "Piano",
+      "difficulty": 3,
+      "masteryLevel": "PERFORMANCE_READY",
+      "needsMoreFrequentPractice": false,
+      "status": "ACTIVE",
+      "createdAt": "2026-01-05T10:05:00Z",
+      "updatedAt": "2026-05-20T19:00:00Z",
+      "retiredAt": null
+    },
+    {
+      "id": "song-003",
+      "title": "Asturias",
+      "composerArtist": "Albéniz",
+      "instrument": "Guitar",
+      "difficulty": 6,
+      "masteryLevel": "SLOW_WITH_REFERENCE",
+      "needsMoreFrequentPractice": true,
+      "status": "ACTIVE",
+      "createdAt": "2026-02-14T09:00:00Z",
+      "updatedAt": "2026-06-20T20:15:00Z",
+      "retiredAt": null
+    },
+    {
+      "id": "song-004",
+      "title": "Recuerdos de la Alhambra",
+      "composerArtist": "Tárrega",
+      "instrument": "Guitar",
+      "difficulty": 7,
+      "masteryLevel": "LEARNING_SECTIONS",
+      "needsMoreFrequentPractice": false,
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T11:00:00Z",
+      "updatedAt": "2026-06-18T21:00:00Z",
+      "retiredAt": null
+    },
+    {
+      "id": "song-005",
+      "title": "Moonlight Sonata (1st mvt)",
+      "composerArtist": "Beethoven",
+      "instrument": "Piano",
+      "difficulty": 4,
+      "masteryLevel": "MAINTENANCE_ONLY",
+      "needsMoreFrequentPractice": false,
+      "status": "RETIRED",
+      "createdAt": "2025-09-01T08:00:00Z",
+      "updatedAt": "2026-04-01T12:00:00Z",
+      "retiredAt": "2026-04-01T12:00:00Z"
+    }
+  ],
+  "practiceLogs": [
+    {
+      "id": "log-001",
+      "songId": "song-001",
+      "startedAt": "2026-06-02T18:00:00Z",
+      "completedAt": "2026-06-02T18:30:00Z",
+      "practiceDate": "2026-06-02",
+      "durationMinutes": 30,
+      "rating": "NORMAL",
+      "notes": "Worked on the middle section transitions.",
+      "masteryLevelBefore": "AT_TEMPO_WITH_REFERENCE",
+      "masteryLevelAfter": "FROM_MEMORY",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-001",
+      "createdAt": "2026-06-02T18:30:00Z",
+      "updatedAt": "2026-06-02T18:30:00Z"
+    },
+    {
+      "id": "log-002",
+      "songId": "song-002",
+      "startedAt": "2026-06-02T18:30:00Z",
+      "completedAt": "2026-06-02T19:00:00Z",
+      "practiceDate": "2026-06-02",
+      "durationMinutes": 30,
+      "rating": "EASY",
+      "notes": "",
+      "masteryLevelBefore": "PERFORMANCE_READY",
+      "masteryLevelAfter": "PERFORMANCE_READY",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-001",
+      "createdAt": "2026-06-02T19:00:00Z",
+      "updatedAt": "2026-06-02T19:00:00Z"
+    },
+    {
+      "id": "log-003",
+      "songId": "song-003",
+      "startedAt": "2026-06-03T19:00:00Z",
+      "completedAt": "2026-06-03T19:30:00Z",
+      "practiceDate": "2026-06-03",
+      "durationMinutes": 30,
+      "rating": "HARD",
+      "notes": "Tremolo picking still not clean at tempo.",
+      "masteryLevelBefore": "SLOW_WITH_REFERENCE",
+      "masteryLevelAfter": "SLOW_WITH_REFERENCE",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-002",
+      "createdAt": "2026-06-03T19:30:00Z",
+      "updatedAt": "2026-06-03T19:30:00Z"
+    },
+    {
+      "id": "log-004",
+      "songId": "song-001",
+      "startedAt": "2026-06-04T18:00:00Z",
+      "completedAt": "2026-06-04T18:30:00Z",
+      "practiceDate": "2026-06-04",
+      "durationMinutes": 30,
+      "rating": "NORMAL",
+      "notes": "",
+      "masteryLevelBefore": "FROM_MEMORY",
+      "masteryLevelAfter": "FROM_MEMORY",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-003",
+      "createdAt": "2026-06-04T18:30:00Z",
+      "updatedAt": "2026-06-04T18:30:00Z"
+    },
+    {
+      "id": "log-005",
+      "songId": "song-004",
+      "startedAt": "2026-06-04T18:30:00Z",
+      "completedAt": "2026-06-04T19:00:00Z",
+      "practiceDate": "2026-06-04",
+      "durationMinutes": 30,
+      "rating": "HARD",
+      "notes": "Tremolo is the whole piece — need more slow practice.",
+      "masteryLevelBefore": "NEW_UNFAMILIAR",
+      "masteryLevelAfter": "LEARNING_SECTIONS",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-003",
+      "createdAt": "2026-06-04T19:00:00Z",
+      "updatedAt": "2026-06-04T19:00:00Z"
+    },
+    {
+      "id": "log-006",
+      "songId": "song-003",
+      "startedAt": "2026-06-05T19:00:00Z",
+      "completedAt": "2026-06-05T19:30:00Z",
+      "practiceDate": "2026-06-05",
+      "durationMinutes": 30,
+      "rating": "NORMAL",
+      "notes": "",
+      "masteryLevelBefore": "SLOW_WITH_REFERENCE",
+      "masteryLevelAfter": "SLOW_WITH_REFERENCE",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-004",
+      "createdAt": "2026-06-05T19:30:00Z",
+      "updatedAt": "2026-06-05T19:30:00Z"
+    },
+    {
+      "id": "log-007",
+      "songId": "song-001",
+      "startedAt": "2026-06-09T18:00:00Z",
+      "completedAt": "2026-06-09T18:30:00Z",
+      "practiceDate": "2026-06-09",
+      "durationMinutes": 30,
+      "rating": "EASY",
+      "notes": "Run-through felt solid.",
+      "masteryLevelBefore": "FROM_MEMORY",
+      "masteryLevelAfter": "FROM_MEMORY",
+      "wasScheduled": false,
+      "scheduledTaskId": null,
+      "createdAt": "2026-06-09T18:30:00Z",
+      "updatedAt": "2026-06-09T18:30:00Z"
+    },
+    {
+      "id": "log-008",
+      "songId": "song-005",
+      "startedAt": "2026-03-15T17:00:00Z",
+      "completedAt": "2026-03-15T17:30:00Z",
+      "practiceDate": "2026-03-15",
+      "durationMinutes": 30,
+      "rating": "EASY",
+      "notes": "Final run-through before retiring this one.",
+      "masteryLevelBefore": "MAINTENANCE_ONLY",
+      "masteryLevelAfter": "MAINTENANCE_ONLY",
+      "wasScheduled": true,
+      "scheduledTaskId": "task-005",
+      "createdAt": "2026-03-15T17:30:00Z",
+      "updatedAt": "2026-03-15T17:30:00Z"
+    }
+  ],
+  "masteryHistory": [
+    {
+      "id": "hist-001",
+      "songId": "song-001",
+      "changedAt": "2026-02-10T18:30:00Z",
+      "oldLevel": "NEW_UNFAMILIAR",
+      "newLevel": "LEARNING_SECTIONS",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": null
+    },
+    {
+      "id": "hist-002",
+      "songId": "song-001",
+      "changedAt": "2026-03-05T19:00:00Z",
+      "oldLevel": "LEARNING_SECTIONS",
+      "newLevel": "SLOW_WITH_REFERENCE",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": null
+    },
+    {
+      "id": "hist-003",
+      "songId": "song-001",
+      "changedAt": "2026-04-20T18:30:00Z",
+      "oldLevel": "SLOW_WITH_REFERENCE",
+      "newLevel": "AT_TEMPO_WITH_REFERENCE",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": null
+    },
+    {
+      "id": "hist-004",
+      "songId": "song-001",
+      "changedAt": "2026-06-02T18:30:00Z",
+      "oldLevel": "AT_TEMPO_WITH_REFERENCE",
+      "newLevel": "FROM_MEMORY",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": "log-001"
+    },
+    {
+      "id": "hist-005",
+      "songId": "song-002",
+      "changedAt": "2026-01-20T19:00:00Z",
+      "oldLevel": "NEW_UNFAMILIAR",
+      "newLevel": "SLOW_WITH_REFERENCE",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": null
+    },
+    {
+      "id": "hist-006",
+      "songId": "song-002",
+      "changedAt": "2026-03-10T19:00:00Z",
+      "oldLevel": "SLOW_WITH_REFERENCE",
+      "newLevel": "PERFORMANCE_READY",
+      "source": "MANUAL_SONG_DETAIL_CHANGE",
+      "practiceLogId": null
+    },
+    {
+      "id": "hist-007",
+      "songId": "song-004",
+      "changedAt": "2026-06-04T19:00:00Z",
+      "oldLevel": "NEW_UNFAMILIAR",
+      "newLevel": "LEARNING_SECTIONS",
+      "source": "PRACTICE_COMPLETION",
+      "practiceLogId": "log-005"
+    },
+    {
+      "id": "hist-008",
+      "songId": "song-005",
+      "changedAt": "2025-11-01T17:00:00Z",
+      "oldLevel": "FROM_MEMORY",
+      "newLevel": "MAINTENANCE_ONLY",
+      "source": "MANUAL_SONG_DETAIL_CHANGE",
+      "practiceLogId": null
+    }
+  ],
+  "scheduledTasks": [
+    {
+      "id": "task-001",
+      "scheduledDate": "2026-06-02",
+      "status": "COMPLETED",
+      "isOptionalReview": false,
+      "isGrouped": true,
+      "createdAt": "2026-06-01T00:00:00Z",
+      "updatedAt": "2026-06-02T19:00:00Z",
+      "songs": [
+        {
+          "taskId": "task-001",
+          "songId": "song-001",
+          "allocatedMinutes": 30,
+          "displayOrder": 0
+        },
+        {
+          "taskId": "task-001",
+          "songId": "song-002",
+          "allocatedMinutes": 30,
+          "displayOrder": 1
+        }
+      ]
+    },
+    {
+      "id": "task-002",
+      "scheduledDate": "2026-06-03",
+      "status": "COMPLETED",
+      "isOptionalReview": false,
+      "isGrouped": false,
+      "createdAt": "2026-06-01T00:00:00Z",
+      "updatedAt": "2026-06-03T19:30:00Z",
+      "songs": [
+        {
+          "taskId": "task-002",
+          "songId": "song-003",
+          "allocatedMinutes": 30,
+          "displayOrder": 0
+        }
+      ]
+    },
+    {
+      "id": "task-003",
+      "scheduledDate": "2026-06-04",
+      "status": "COMPLETED",
+      "isOptionalReview": false,
+      "isGrouped": true,
+      "createdAt": "2026-06-01T00:00:00Z",
+      "updatedAt": "2026-06-04T19:00:00Z",
+      "songs": [
+        {
+          "taskId": "task-003",
+          "songId": "song-001",
+          "allocatedMinutes": 30,
+          "displayOrder": 0
+        },
+        {
+          "taskId": "task-003",
+          "songId": "song-004",
+          "allocatedMinutes": 30,
+          "displayOrder": 1
+        }
+      ]
+    },
+    {
+      "id": "task-004",
+      "scheduledDate": "2026-06-05",
+      "status": "COMPLETED",
+      "isOptionalReview": false,
+      "isGrouped": false,
+      "createdAt": "2026-06-01T00:00:00Z",
+      "updatedAt": "2026-06-05T19:30:00Z",
+      "songs": [
+        {
+          "taskId": "task-004",
+          "songId": "song-003",
+          "allocatedMinutes": 30,
+          "displayOrder": 0
+        }
+      ]
+    },
+    {
+      "id": "task-005",
+      "scheduledDate": "2026-03-15",
+      "status": "COMPLETED",
+      "isOptionalReview": true,
+      "isGrouped": false,
+      "createdAt": "2026-03-14T00:00:00Z",
+      "updatedAt": "2026-03-15T17:30:00Z",
+      "songs": [
+        {
+          "taskId": "task-005",
+          "songId": "song-005",
+          "allocatedMinutes": 30,
+          "displayOrder": 0
+        }
+      ]
+    }
+  ]
+}

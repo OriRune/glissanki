@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,13 +30,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.components.ConfirmDialog
+import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.SwitchRow
+import com.glissanki.ui.theme.Spacing
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 
 /**
@@ -121,7 +125,7 @@ fun DeveloperToolsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(innerPadding)
-                .padding(vertical = 8.dp),
+                .padding(vertical = Spacing.s),
         ) {
             // ── Schedule ─────────────────────────────────────────────────────
             SectionHeader("Schedule")
@@ -190,7 +194,7 @@ fun DeveloperToolsScreen(
             SectionHeader("Database counts")
             if (dbCounts == null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(Spacing.l),
                     horizontalArrangement = Arrangement.Center,
                 ) { CircularProgressIndicator() }
             } else {
@@ -206,7 +210,7 @@ fun DeveloperToolsScreen(
             SectionHeader("Priority scores — today")
             if (priorityScores == null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(Spacing.l),
                     horizontalArrangement = Arrangement.Center,
                 ) { CircularProgressIndicator() }
             } else if (priorityScores!!.isEmpty()) {
@@ -214,12 +218,47 @@ fun DeveloperToolsScreen(
                     text = "No active songs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
                 )
             } else {
                 priorityScores!!.forEach { score ->
                     val title = songTitles[score.songId] ?: score.songId
                     PriorityScoreRow(title = title, score = score)
+                }
+            }
+
+            DevDivider()
+
+            // ── Mastery indicator style ───────────────────────────────────────
+            SectionHeader("Mastery indicator style")
+            MasteryIndicatorStyle.entries.forEach { style ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = settings.masteryIndicatorStyle == style,
+                        onClick = { viewModel.setMasteryIndicatorStyle(style) },
+                    )
+                    Text(
+                        text = style.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            // Live preview row — all 7 levels side by side in the active style
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MasteryLevel.entries.forEach { level ->
+                    MasteryLevelDot(level = level)
                 }
             }
 
@@ -240,7 +279,7 @@ fun DeveloperToolsScreen(
                 onClick = { debugExportLauncher.launch("glissanki-debug-$today.txt") },
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(Spacing.xl))
         }
     }
 }
@@ -251,7 +290,7 @@ fun DeveloperToolsScreen(
 
 @Composable
 private fun DevDivider() {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = Spacing.xs))
 }
 
 @Composable
@@ -265,7 +304,7 @@ private fun DevActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -285,7 +324,7 @@ private fun DevStatRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium)
@@ -305,7 +344,7 @@ private fun PriorityScoreRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -326,9 +365,10 @@ private fun PriorityScoreRow(
         }
         Text(
             text = "days ${score.daysSincePractice}/${score.targetInterval}  " +
-                "base=%.2f  diff=%.2f  nmfp=%.2f  rate=%.2f  miss=%.2f".format(
+                "base=%.2f  diff=%.2f  nmfp=%.2f  rate=%.2f  miss=%.2f  missN=%d".format(
                     score.baseUrgency, score.difficultyModifier,
                     score.needsMorePracticeModifier, score.ratingModifier, score.missedModifier,
+                    score.missedDueCount,
                 ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

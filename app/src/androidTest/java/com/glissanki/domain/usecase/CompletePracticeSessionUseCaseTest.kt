@@ -258,16 +258,77 @@ class CompletePracticeSessionUseCaseTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Optional review completion (M20)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_optionalReview_marksCompletedAndWritesLog() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25, isOptionalReview = true)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        // Task marked COMPLETED.
+        val tasks = scheduleRepo.getTasksForDate(LocalDate.now())
+        val completed = tasks.firstOrNull { it.id == task.id }
+        assertNotNull(completed)
+        assertEquals(ScheduledTaskStatus.COMPLETED, completed!!.status)
+
+        // Practice log written.
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(1, logs.size)
+        assertTrue(logs[0].wasScheduled)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Multiple same-day sessions (M20)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_multipleSameDaySessions_writesSeparateLogs() = runTest {
+        val songBId = songRepo.createSong("Song B", "Composer", "Guitar", 3)
+
+        val task1 = buildTask(seedSongId, allocatedMinutes = 25)
+        val task2 = buildTask(songBId, allocatedMinutes = 20)
+        scheduleRepo.insertTask(task1)
+        scheduleRepo.insertTask(task2)
+
+        useCase.completeScheduled(task = task1, completions = listOf(defaultCompletion(seedSongId)))
+        useCase.completeScheduled(task = task2, completions = listOf(defaultCompletion(songBId)))
+
+        // Two separate logs written — one per song.
+        val logs1 = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        val logs2 = practiceLogRepo.observeLogsBySong(songBId).first()
+        assertEquals(1, logs1.size)
+        assertEquals(1, logs2.size)
+        assertEquals(25, logs1[0].durationMinutes)
+        assertEquals(20, logs2[0].durationMinutes)
+
+        // Both tasks marked COMPLETED.
+        val tasks = scheduleRepo.getTasksForDate(LocalDate.now())
+        val completedIds = tasks.filter { it.status == ScheduledTaskStatus.COMPLETED }.map { it.id }
+        assertTrue(task1.id in completedIds)
+        assertTrue(task2.id in completedIds)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun buildTask(songId: String, allocatedMinutes: Int): ScheduledTask {
+    private fun buildTask(
+        songId: String,
+        allocatedMinutes: Int,
+        isOptionalReview: Boolean = false,
+    ): ScheduledTask {
         val taskId = "task-${++idCounter}"
         return ScheduledTask(
             id = taskId,
             scheduledDate = LocalDate.now(),
             status = ScheduledTaskStatus.SCHEDULED,
-            isOptionalReview = false,
+            isOptionalReview = isOptionalReview,
             isGrouped = false,
             createdAt = fixedNow,
             updatedAt = fixedNow,

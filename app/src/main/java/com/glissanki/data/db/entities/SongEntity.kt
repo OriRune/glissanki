@@ -25,6 +25,9 @@ data class SongEntity(
     @ColumnInfo(name = "composer_artist")
     val composerArtist: String,
 
+    @ColumnInfo(name = "arranger")
+    val arranger: String = "",
+
     @ColumnInfo(name = "instrument")
     val instrument: String,
 

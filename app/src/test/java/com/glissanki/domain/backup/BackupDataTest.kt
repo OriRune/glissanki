@@ -189,4 +189,130 @@ class BackupDataTest {
         assertEquals(1, result.version)
         assertEquals(listOf("TUESDAY"), result.settings.practiceDays)
     }
+
+    @Test
+    fun `v1 backup without arranger field deserializes arranger to empty string`() {
+        // Simulates a backup created before the arranger field was added.
+        val oldJson = """
+            {
+                "version": 1,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "deep_purple",
+                    "dynamicColor": false,
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [
+                    {
+                        "id": "song-1",
+                        "title": "Clair de Lune",
+                        "composerArtist": "Debussy",
+                        "instrument": "Piano",
+                        "difficulty": 4,
+                        "masteryLevel": "FROM_MEMORY",
+                        "needsMoreFrequentPractice": false,
+                        "status": "ACTIVE",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z",
+                        "retiredAt": null
+                    }
+                ],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(oldJson)
+        assertEquals("", result.songs[0].arranger)
+    }
+
+    @Test
+    fun `v1 backup without repertoireSortMode deserializes to ALPHABETICAL default`() {
+        val oldJson = """
+            {
+                "version": 1,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "deep_purple",
+                    "dynamicColor": false,
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(oldJson)
+        assertEquals("ALPHABETICAL", result.settings.repertoireSortMode)
+    }
+
+    @Test
+    fun `backup with arranger and repertoireSortMode round-trips`() {
+        val song = BackupSong(
+            id = "s1",
+            title = "Clair de Lune",
+            composerArtist = "Debussy",
+            arranger = "John Williams",
+            instrument = "Piano",
+            difficulty = 4,
+            masteryLevel = "FROM_MEMORY",
+            needsMoreFrequentPractice = false,
+            status = "ACTIVE",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            retiredAt = null,
+        )
+        val settings = BackupSettings(
+            practiceDays = listOf("MONDAY"),
+            sessionLengthMinutes = 25,
+            maxSessionsPerDay = 1,
+            notificationsEnabled = false,
+            notificationHour = 18,
+            notificationMinute = 0,
+            themeMode = "SYSTEM",
+            paletteId = "deep_purple",
+            dynamicColor = false,
+            vacationModeEnabled = false,
+            vacationStartDate = null,
+            vacationEndDate = null,
+            developerModeEnabled = false,
+            repertoireSortMode = "BY_MASTERY",
+        )
+        val backup = GlissankiBackup(
+            version = 1,
+            exportedAt = "2026-06-23T00:00:00Z",
+            settings = settings,
+            songs = listOf(song),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+        )
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+        assertEquals("John Williams", deserialized.songs[0].arranger)
+        assertEquals("BY_MASTERY", deserialized.settings.repertoireSortMode)
+    }
 }

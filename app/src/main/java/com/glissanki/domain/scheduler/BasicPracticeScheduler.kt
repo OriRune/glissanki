@@ -13,17 +13,28 @@ import java.time.temporal.ChronoUnit
 /**
  * First implementation of [PracticeScheduler].
  *
- * Implements the spaced-repetition priority algorithm exactly as specified in the Technical
- * Architecture Specification §"Priority Formula":
+ * Implements the spaced-repetition priority algorithm (v1.1) as specified in the Scheduling
+ * Algorithm Improvement Report §"Proposed v1.1 Algorithm":
  *
  * ```
  * baseUrgency             = daysSinceLastPractice / targetInterval
- * difficultyModifier      = 1 + ((difficulty - 3) × 0.10)
+ * difficultyModifier      = 1 + ((difficulty.coerceIn(1,5) - 3) × 0.10)
  * needsMorePracticeModifier = if needsMoreFrequentPractice then 1.35 else 1.0
  * ratingModifier          = HARD 1.25 | NORMAL 1.0 | EASY 0.85
- * missedModifier          = 1 + (missedDueCount × 0.15)
+ * missedModifier          = min(1.60, 1 + (missedDueCountSinceLastPractice × 0.15))
  * score = baseUrgency × difficultyModifier × needsMorePracticeModifier × ratingModifier × missedModifier
+ * isDue = score >= 1.0
  * ```
+ *
+ * Key improvements over v1.0:
+ * - Difficulty is coerced to 1–5, matching the UI stepper range.
+ * - isDue is determined by the final [score] (>= 1.0), not just baseUrgency. This means
+ *   difficult, flagged, or recently-hard songs can become due before their base interval expires.
+ * - missedModifier is capped at 1.60 to prevent repeated misses from distorting the schedule.
+ * - missedDueCount only counts MISSED/DEFERRED tasks scheduled AFTER the song's last practice
+ *   date, so completing a song resets its accumulated miss penalty.
+ * - Grouping eligibility requires stability: level 6/7 songs are only paired when they are not
+ *   flagged, not recently rated HARD, and not urgently overdue (score < 1.25).
  *
  * Design constraints:
  * - Pure domain logic: no Android, Room, or Compose imports.
@@ -58,9 +69,16 @@ class BasicPracticeScheduler : PracticeScheduler {
 
         // ── 2. Freeze missedDueCount at real values for the whole horizon ──────
         // Rationale: the forecast models the ideal future where the user follows the plan,
-        // so no new misses can accrue. Freezing also keeps the simulation deterministic.
+        // so no new misses can accrue. We seed from the real last-practiced date so that
+        // pre-practice misses are already excluded (consistent with calculatePriorityScores).
+        // We do NOT re-filter against the advancing simLastPracticed cursor — doing so would
+        // zero the catch-up boost the instant the sim practices the song, erasing the very
+        // urgency the forecast is meant to communicate.
         val frozenMissedCounts = input.activeSongs.associate { song ->
-            song.id to missedDueCountFor(song.id, input.existingTasks)
+            song.id to missedDueCountFor(
+                song.id, input.existingTasks,
+                since = lastPracticedDate(song.id, input.practiceLogs),
+            )
         }
 
         // ── 3. Freeze session ratings from real logs ───────────────────────────
@@ -131,11 +149,12 @@ class BasicPracticeScheduler : PracticeScheduler {
         date: LocalDate,
     ): List<SongPriorityScore> {
         return input.activeSongs.map { song ->
+            val last = lastPracticedDate(song.id, input.practiceLogs)
             scoreFromSimState(
                 song = song,
                 date = date,
-                lastPracticed = lastPracticedDate(song.id, input.practiceLogs),
-                missedDueCount = missedDueCountFor(song.id, input.existingTasks),
+                lastPracticed = last,
+                missedDueCount = missedDueCountFor(song.id, input.existingTasks, since = last),
                 rating = mostRecentRating(song.id, input.practiceLogs),
             )
         }.sortedWith(scoreComparator)
@@ -165,14 +184,14 @@ class BasicPracticeScheduler : PracticeScheduler {
             ChronoUnit.DAYS.between(lastPracticed, date).toInt()
         }
         val baseUrgency = daysSince.toDouble() / targetInterval
-        val diffMod = 1.0 + ((song.difficulty - 3) * 0.10)
+        val diffMod = 1.0 + ((song.difficulty.coerceIn(1, 5) - 3) * 0.10)
         val needsMod = if (song.needsMoreFrequentPractice) 1.35 else 1.0
         val ratingMod = when (rating) {
             SessionRating.HARD -> 1.25
             SessionRating.NORMAL -> 1.0
             SessionRating.EASY -> 0.85
         }
-        val missedMod = 1.0 + (missedDueCount * 0.15)
+        val missedMod = minOf(1.60, 1.0 + (missedDueCount * 0.15))
         val score = baseUrgency * diffMod * needsMod * ratingMod * missedMod
         return SongPriorityScore(
             songId = song.id,
@@ -185,7 +204,7 @@ class BasicPracticeScheduler : PracticeScheduler {
             ratingModifier = ratingMod,
             missedModifier = missedMod,
             missedDueCount = missedDueCount,
-            isDue = baseUrgency >= 1.0,
+            isDue = score >= 1.0,
         )
     }
 
@@ -197,7 +216,7 @@ class BasicPracticeScheduler : PracticeScheduler {
      * Builds the session drafts for a single practice day.
      *
      * Selection order:
-     * 1. Due songs (baseUrgency >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay] slots.
+     * 1. Due songs (score >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay] slots.
      * 2. Remaining slots filled with not-due songs as optional reviews.
      *
      * Grouping: Level-6/7 songs are paired greedily. A grouped pair consumes one slot.
@@ -260,9 +279,13 @@ class BasicPracticeScheduler : PracticeScheduler {
     /**
      * Emits either a solo draft or a grouped draft for [primary].
      *
-     * If [primarySong] is Level 6 or 7, the method looks ahead in [queue] for the next
-     * Level-6/7 song and pairs them into a single grouped draft (consuming both from the queue).
-     * Otherwise emits a solo draft.
+     * If [primary] is groupable (Level 6/7, stable, not flagged, not recently HARD, score < 1.25),
+     * the method looks ahead in [queue] for the first other groupable song and pairs them into a
+     * single grouped draft (consuming both from the queue). Otherwise emits a solo draft.
+     *
+     * A song must be stable to group: urgent, unstable, or flagged maintenance songs receive
+     * their own full session rather than being paired. This prevents a struggling piece from
+     * being short-changed by sharing time with a more stable one.
      */
     private fun maybeGroup(
         primary: SongPriorityScore,
@@ -273,9 +296,10 @@ class BasicPracticeScheduler : PracticeScheduler {
         settings: Settings,
         isOptionalReview: Boolean,
     ): ScheduledSessionDraft {
-        if (primarySong.masteryLevel.level >= 6) {
+        if (isGroupable(primary, primarySong)) {
             val partnerIdx = queue.indexOfFirst { candidate ->
-                songById[candidate.songId]?.masteryLevel?.level?.let { it >= 6 } == true
+                val candidateSong = songById[candidate.songId]
+                candidateSong != null && isGroupable(candidate, candidateSong)
             }
             if (partnerIdx >= 0) {
                 val partner = queue.removeAt(partnerIdx)
@@ -284,6 +308,19 @@ class BasicPracticeScheduler : PracticeScheduler {
         }
         return makeSoloDraft(date, primary, settings, isOptionalReview)
     }
+
+    /**
+     * Returns true when a song is eligible for pairing into a grouped two-song session.
+     *
+     * Grouping requires stability: the song must be at a high mastery level AND currently
+     * not signalling instability via rating, the needs-more-frequent-practice flag, or a
+     * high urgency score.
+     */
+    private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
+        song.masteryLevel.level >= 6 &&
+            !song.needsMoreFrequentPractice &&
+            score.ratingModifier < 1.25 &&   // mostRecentRating != HARD
+            score.score < 1.25
 
     private fun makeSoloDraft(
         date: LocalDate,
@@ -380,16 +417,26 @@ class BasicPracticeScheduler : PracticeScheduler {
     }
 
     /**
-     * Counts the number of times [songId] appears in a MISSED or DEFERRED non-optional task.
+     * Counts the number of times [songId] appears in a MISSED or DEFERRED non-optional task,
+     * filtering to tasks scheduled strictly AFTER [since] (the song's last practiced date).
+     *
+     * When [since] is null (song has never been practiced), all matching tasks count.
+     * When [since] is non-null, misses that predate or coincide with the last practice date
+     * are excluded — completing a session resets the accumulated missed penalty.
      *
      * Spec: "Optional reviews have no missed penalty." The defensive `!isOptionalReview` guard
      * ensures that even if a caller marks an optional-review task MISSED/DEFERRED (which should
      * not happen per the caller contract), it does not inflate the penalty count.
      */
-    private fun missedDueCountFor(songId: String, tasks: List<ScheduledTask>): Int =
+    private fun missedDueCountFor(
+        songId: String,
+        tasks: List<ScheduledTask>,
+        since: LocalDate?,
+    ): Int =
         tasks.count { task ->
             !task.isOptionalReview &&
                 task.status in setOf(ScheduledTaskStatus.MISSED, ScheduledTaskStatus.DEFERRED) &&
+                (since == null || task.scheduledDate.isAfter(since)) &&
                 task.songs.any { it.songId == songId }
         }
 

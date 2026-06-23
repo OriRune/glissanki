@@ -96,6 +96,7 @@ class SongRepository(
         instrument: String,
         difficulty: Int,
         masteryLevel: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
+        arranger: String = "",
     ): String {
         val id = newId()
         val timestamp = now()
@@ -104,6 +105,7 @@ class SongRepository(
                 id = id,
                 title = title,
                 composerArtist = composerArtist,
+                arranger = arranger,
                 instrument = instrument,
                 difficulty = difficulty,
                 masteryLevel = masteryLevel,

@@ -84,7 +84,7 @@ data class SongPriorityScore(
     val ratingModifier: Double,
     val missedModifier: Double,
     val missedDueCount: Int,
-    /** True when [baseUrgency] >= 1.0 (eligible as a real "due" session, not optional review). */
+    /** True when [score] >= 1.0 (eligible as a real "due" session, not optional review). */
     val isDue: Boolean,
 ) {
     companion object {
@@ -123,7 +123,7 @@ interface PracticeScheduler {
     /**
      * Returns the session drafts to schedule for [SchedulerInput.today].
      *
-     * Due songs (baseUrgency >= 1.0) are selected first, up to [Settings.maxSessionsPerDay].
+     * Due songs (score >= 1.0) are selected first, up to [Settings.maxSessionsPerDay].
      * Remaining capacity is filled with optional-review drafts from not-yet-due songs.
      * Returns an empty list for non-practice days and vacation days.
      */

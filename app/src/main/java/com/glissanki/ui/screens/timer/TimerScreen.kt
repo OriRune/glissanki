@@ -29,8 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.glissanki.ui.theme.Spacing
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.Song
@@ -167,9 +167,9 @@ private fun IdleContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.l),
     ) {
         if (task != null) {
             // Scheduled mode: show task summary.
@@ -183,7 +183,7 @@ private fun IdleContent(
                 text = formatCountdown(totalMinutes * 60),
                 style = MaterialTheme.typography.displayMedium,
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
             Button(
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
@@ -275,9 +275,9 @@ private fun CountdownContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.l),
     ) {
         Text(
             text = label,
@@ -289,10 +289,10 @@ private fun CountdownContent(
             style = MaterialTheme.typography.displayLarge,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(Spacing.s))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
         ) {
             if (canPause) {
                 OutlinedButton(onClick = onPause) { Text("Pause") }
@@ -311,7 +311,7 @@ private fun CompletedContent() {
     // This content is shown behind the dialog while it is open.
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
         Text(
             text = "00:00",

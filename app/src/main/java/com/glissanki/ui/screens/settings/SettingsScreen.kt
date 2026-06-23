@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.components.ConfirmDialog
+import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.components.NotificationTimeRow
 import com.glissanki.ui.components.PracticeDaysRow
 import com.glissanki.ui.components.SectionHeader
@@ -91,22 +92,15 @@ fun SettingsScreen(
     // Backup state dialogs
     when (val state = backupState) {
         is BackupViewModel.State.AwaitingConfirmation -> {
-            AlertDialog(
-                onDismissRequest = { backupViewModel.dismiss() },
-                title = { Text("Replace all data?") },
-                text = {
-                    Text(
-                        "This will permanently delete all current data and replace it " +
-                            "with ${state.songCount} song(s) and ${state.logCount} " +
-                            "practice log(s) from the backup file. This cannot be undone."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { backupViewModel.confirmImport() }) { Text("Import") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("Cancel") }
-                },
+            ConfirmDialog(
+                title = "Replace all data?",
+                body = "This will permanently delete all current data and replace it " +
+                    "with ${state.songCount} song(s) and ${state.logCount} " +
+                    "practice log(s) from the backup file. This cannot be undone.",
+                confirmLabel = "Import",
+                destructive = true,
+                onConfirm = { backupViewModel.confirmImport() },
+                onDismiss = { backupViewModel.dismiss() },
             )
         }
         is BackupViewModel.State.Success -> {
@@ -148,7 +142,7 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
+            .padding(vertical = Spacing.s),
     ) {
         SectionHeader("Practice")
         PracticeDaysRow(
@@ -286,7 +280,7 @@ fun SettingsScreen(
             onClick = { backupViewModel.requestDataAction(DataAction.DELETE_ALL) },
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(Spacing.xl))
     }
 }
 
@@ -296,7 +290,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsDivider() {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    HorizontalDivider(modifier = Modifier.padding(vertical = Spacing.xs))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -314,7 +308,7 @@ private fun DataActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -358,7 +352,7 @@ private fun PalettePickerSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectPalette(palette.id) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = Spacing.s, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(
@@ -370,12 +364,12 @@ private fun PalettePickerSection(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 4.dp),
+                        .padding(start = Spacing.xs),
                 )
                 // Three-dot swatch: primary / secondary / tertiary from the light scheme
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    modifier = Modifier.padding(end = Spacing.s),
                 ) {
                     listOf(
                         palette.light.primary,
@@ -410,9 +404,9 @@ private fun PalettePickerSection(
             text = "On Android 12+, this overrides the palette above with colors from your wallpaper.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(Spacing.xs))
     }
 }
 
@@ -444,7 +438,7 @@ private fun VacationDatesRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { showStartPicker = true }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -465,7 +459,7 @@ private fun VacationDatesRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { showEndPicker = true }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

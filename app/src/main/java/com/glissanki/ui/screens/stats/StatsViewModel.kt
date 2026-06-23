@@ -47,6 +47,8 @@ data class StatsUiState(
     val mastery: List<MasterySparkline>,
     val retiredSongs: List<Song>,
     val hasLogs: Boolean,
+    /** True while the first Flow emission is still in flight — show spinner instead of empty state. */
+    val isLoading: Boolean,
 ) {
     companion object {
         /** Initial value while the first Flow emission is pending. */
@@ -63,6 +65,7 @@ data class StatsUiState(
             mastery = emptyList(),
             retiredSongs = emptyList(),
             hasLogs = false,
+            isLoading = true,
         )
     }
 }
@@ -137,6 +140,7 @@ class StatsViewModel(
             mastery = StatsAggregator.masterySparklines(masteryHistory, songs),
             retiredSongs = songs.filter { it.status == SongStatus.RETIRED },
             hasLogs = logs.isNotEmpty(),
+            isLoading = false,
         )
     }.stateIn(
         scope = viewModelScope,

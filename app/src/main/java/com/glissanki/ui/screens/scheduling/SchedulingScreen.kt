@@ -1,8 +1,8 @@
 package com.glissanki.ui.screens.scheduling
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import com.glissanki.ui.components.LoadingState
+import com.glissanki.ui.theme.Spacing
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -59,7 +59,7 @@ private fun formatMinutes(total: Int): String {
  *
  * Shows 28 days of simulated sessions grouped by week. Sessions are derived from
  * [SchedulingViewModel.forecast], which re-computes whenever songs, logs, or settings change.
- * A loading indicator is shown until the first forecast arrives.
+ * A loading indicator is shown until the first forecast arrives (forecast == null).
  *
  * Each day row shows:
  * - Vacation days: "Vacation" (no sessions rendered).
@@ -79,31 +79,32 @@ fun SchedulingScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("Schedule") }) },
     ) { innerPadding ->
-        if (forecast.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = innerPadding,
-            ) {
-                val weeks = forecast.chunked(7)
-                weeks.forEach { week ->
-                    item(key = "week_${week.first().date}") {
-                        WeekHeader(startDate = week.first().date)
+        // Phase B — null = loading (true tri-state; no false-empty flash)
+        // Phase F — Crossfade between loading and content
+        Crossfade(
+            targetState = forecast != null,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            label = "scheduling_content",
+        ) { hasData ->
+            if (!hasData) {
+                LoadingState()
+            } else {
+                val days = forecast!!
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    val weeks = days.chunked(7)
+                    weeks.forEach { week ->
+                        item(key = "week_${week.first().date}") {
+                            WeekHeader(startDate = week.first().date)
+                        }
+                        items(items = week, key = { it.date.toString() }) { day ->
+                            ForecastDayRow(day = day, songsById = songsById, today = viewModel.today)
+                            HorizontalDivider()
+                        }
                     }
-                    items(items = week, key = { it.date.toString() }) { day ->
-                        ForecastDayRow(day = day, songsById = songsById, today = viewModel.today)
-                        HorizontalDivider()
-                    }
+                    item { Spacer(modifier = Modifier.height(Spacing.xl)) }
                 }
-                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
@@ -122,7 +123,7 @@ private fun WeekHeader(startDate: LocalDate) {
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs + Spacing.xs),
     )
 }
 
@@ -139,8 +140,8 @@ private fun ForecastDayRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m - Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         val dayLabel = buildString {
             append(day.date.format(dayFormatter))
@@ -197,11 +198,11 @@ private fun ForecastSessionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, top = 1.dp, bottom = 1.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+            .padding(start = Spacing.s, top = Spacing.xs, bottom = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Text(text = titles, style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Text(
                 text = formatMinutes(draft.durationMinutes),
                 style = MaterialTheme.typography.bodySmall,

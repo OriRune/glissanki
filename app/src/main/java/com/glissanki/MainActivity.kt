@@ -12,19 +12,25 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
+import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.ui.components.LocalMasteryIndicatorStyle
 import com.glissanki.ui.navigation.Destinations
 import com.glissanki.ui.navigation.GlissankiBottomBar
 import com.glissanki.ui.navigation.GlissankiNavHost
@@ -104,6 +110,10 @@ fun GlissankiApp(
     val dynamicColor = settings?.dynamicColor ?: false
 
     GlissankiTheme(darkTheme = darkTheme, palette = palette, dynamicColor = dynamicColor) {
+        CompositionLocalProvider(
+            LocalMasteryIndicatorStyle provides
+                (settings?.masteryIndicatorStyle ?: MasteryIndicatorStyle.GRADUATED_OPACITY),
+        ) {
         // Use a local val so Kotlin smart-casts work inside the when branches.
         val currentSettings = settings
         when {
@@ -122,6 +132,7 @@ fun GlissankiApp(
             // Normal app shell.
             else -> {
                 val navController = rememberNavController()
+                val snackbarHostState = remember { SnackbarHostState() }
 
                 // Navigate to the Timer tab when the completion notification is tapped.
                 LaunchedEffect(pendingNavTarget) {
@@ -139,14 +150,21 @@ fun GlissankiApp(
                     modifier = Modifier.fillMaxSize(),
                     bottomBar = {
                         GlissankiBottomBar(navController = navController)
-                    }
+                    },
+                    snackbarHost = {
+                        SnackbarHost(snackbarHostState) { data ->
+                            Snackbar(snackbarData = data)
+                        }
+                    },
                 ) { innerPadding ->
                     GlissankiNavHost(
                         navController = navController,
+                        snackbarHostState = snackbarHostState,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
             }
         }
+        } // CompositionLocalProvider
     }
 }

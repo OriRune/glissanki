@@ -27,6 +27,8 @@ import java.time.DayOfWeek
  * @param onboardingComplete Whether the user has completed the onboarding flow.
  * @param developerModeEnabled Whether developer tools are accessible.
  * @param debugLoggingEnabled  Whether verbose debug logging is emitted to Logcat.
+ * @param repertoireSortMode      How the active-songs list is organised on the Repertoire screen.
+ * @param masteryIndicatorStyle   Visual style of mastery-level indicators (developer comparison).
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -44,6 +46,8 @@ data class Settings(
     val onboardingComplete: Boolean,
     val developerModeEnabled: Boolean,
     val debugLoggingEnabled: Boolean,
+    val repertoireSortMode: RepertoireSortMode,
+    val masteryIndicatorStyle: MasteryIndicatorStyle,
 ) {
     companion object {
         /** Sentinel used as the initial / placeholder value before DataStore emits. */
@@ -63,6 +67,8 @@ data class Settings(
             onboardingComplete = false,
             developerModeEnabled = false,
             debugLoggingEnabled = false,
+            repertoireSortMode = RepertoireSortMode.ALPHABETICAL,
+            masteryIndicatorStyle = MasteryIndicatorStyle.GRADUATED_OPACITY,
         )
     }
 }

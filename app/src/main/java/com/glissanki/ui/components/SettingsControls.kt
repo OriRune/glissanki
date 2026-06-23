@@ -26,8 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.ui.theme.Spacing
 import java.time.DayOfWeek
 
 /**
@@ -74,7 +76,7 @@ internal fun PracticeDaysRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.s, vertical = Spacing.rowVertical),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         DAY_ORDER.forEach { day ->
@@ -105,7 +107,7 @@ internal fun StepperRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -113,15 +115,23 @@ internal fun StepperRow(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onDecrement, enabled = value - step >= min) {
+        IconButton(
+            onClick = onDecrement,
+            enabled = value - step >= min,
+            modifier = Modifier.semantics { contentDescription = "Decrease $label" },
+        ) {
             Text("−", style = MaterialTheme.typography.titleLarge)
         }
         Text(
             text = if (unit != null) "$value $unit" else value.toString(),
             style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.width(72.dp),
+            modifier = Modifier.width(Spacing.controlWidth),
         )
-        IconButton(onClick = onIncrement, enabled = value + step <= max) {
+        IconButton(
+            onClick = onIncrement,
+            enabled = value + step <= max,
+            modifier = Modifier.semantics { contentDescription = "Increase $label" },
+        ) {
             Text("+", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -140,7 +150,7 @@ internal fun SwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -170,7 +180,7 @@ internal fun NotificationTimeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { showPicker = true }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -216,7 +226,7 @@ internal fun ThemeModeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

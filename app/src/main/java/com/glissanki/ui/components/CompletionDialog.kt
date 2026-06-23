@@ -20,8 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
@@ -84,7 +84,7 @@ internal fun CompletionDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 if (!isGrouped) {
                     Text(text = "How did it go?", style = MaterialTheme.typography.bodyMedium)
@@ -96,7 +96,7 @@ internal fun CompletionDialog(
                             text = songsById[slot.songId]?.title ?: "Unknown song",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 4.dp),
+                            modifier = Modifier.padding(vertical = Spacing.xs),
                         )
                     }
                     MasteryLevelDropdown(

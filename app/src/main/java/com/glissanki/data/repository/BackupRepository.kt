@@ -20,6 +20,8 @@ import com.glissanki.domain.backup.BackupSettings
 import com.glissanki.domain.backup.BackupSong
 import com.glissanki.domain.backup.GlissankiBackup
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -196,6 +198,8 @@ class BackupRepository(
         settingsRepository.setVacationDates(s.vacationStartDate, s.vacationEndDate)
         settingsRepository.setDeveloperModeEnabled(s.developerModeEnabled)
         settingsRepository.setDebugLoggingEnabled(s.debugLoggingEnabled)
+        settingsRepository.setRepertoireSortMode(RepertoireSortMode.fromName(s.repertoireSortMode))
+        settingsRepository.setMasteryIndicatorStyle(MasteryIndicatorStyle.fromName(s.masteryIndicatorStyle))
     }
 }
 
@@ -218,12 +222,15 @@ private fun Settings.toBackup() = BackupSettings(
     vacationEndDate = vacationEndDate,
     developerModeEnabled = developerModeEnabled,
     debugLoggingEnabled = debugLoggingEnabled,
+    repertoireSortMode = repertoireSortMode.name,
+    masteryIndicatorStyle = masteryIndicatorStyle.name,
 )
 
 private fun SongEntity.toBackup() = BackupSong(
     id = id,
     title = title,
     composerArtist = composerArtist,
+    arranger = arranger,
     instrument = instrument,
     difficulty = difficulty,
     masteryLevel = runCatching { MasteryLevel.fromLevel(masteryLevel).name }
@@ -274,6 +281,7 @@ private fun BackupSong.toEntity() = SongEntity(
     id = id,
     title = title,
     composerArtist = composerArtist,
+    arranger = arranger,
     instrument = instrument,
     difficulty = difficulty,
     masteryLevel = runCatching { MasteryLevel.valueOf(masteryLevel).level }

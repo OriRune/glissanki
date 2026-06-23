@@ -2,7 +2,6 @@ package com.glissanki.ui.screens.today
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,11 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -28,10 +26,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,24 +41,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
-import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.ui.components.CompletionDialog
+import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.EditLogDialog
-import com.glissanki.ui.components.MasteryLevelDropdown
+import com.glissanki.ui.components.EmptyState
+import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.SectionHeader
-import com.glissanki.ui.components.StepperRow
-import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.components.UnscheduledLogDialog
+import com.glissanki.ui.components.aggregateMasteryLevel
 import com.glissanki.ui.components.label
 import com.glissanki.ui.screens.timer.TimerPhase
+import com.glissanki.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -103,6 +103,7 @@ private const val BASE_PAGE = Int.MAX_VALUE / 2
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateToTimerTab: () -> Unit = {},
     viewModel: TodayViewModel = viewModel(factory = TodayViewModel.Factory),
 ) {
@@ -112,30 +113,28 @@ fun TodayScreen(
     val settings by viewModel.settingsSnapshot.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
 
+    // Phase A — collect VM error events → snackbar
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+
     // Holds the taskId the user tapped when a timer was already active. Non-null = show dialog.
     var pendingTimerTaskId by remember { mutableStateOf<String?>(null) }
 
-    // Warning dialog — shown when user taps a task's Timer button while a session is active.
+    // Phase D — replace raw AlertDialog with ConfirmDialog for timer-already-active warning
     pendingTimerTaskId?.let { taskId ->
-        AlertDialog(
-            onDismissRequest = { pendingTimerTaskId = null },
-            title = { Text("Timer already active") },
-            text = { Text("A practice timer is already running. Cancel it and start a new one?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.cancelActiveTimer()
-                        viewModel.stageTimerTask(taskId)
-                        pendingTimerTaskId = null
-                        onNavigateToTimerTab()
-                    },
-                ) { Text("Cancel timer & start") }
+        ConfirmDialog(
+            title = "Timer already active",
+            body = "A practice timer is already running. Cancel it and start a new one?",
+            confirmLabel = "Cancel timer & start",
+            dismissLabel = "Keep current timer",
+            onConfirm = {
+                viewModel.cancelActiveTimer()
+                viewModel.stageTimerTask(taskId)
+                pendingTimerTaskId = null
+                onNavigateToTimerTab()
             },
-            dismissButton = {
-                TextButton(onClick = { pendingTimerTaskId = null }) {
-                    Text("Keep current timer")
-                }
-            },
+            onDismiss = { pendingTimerTaskId = null },
         )
     }
 
@@ -162,7 +161,7 @@ fun TodayScreen(
                         Text(
                             text = "🔥 $streak",
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(end = 16.dp),
+                            modifier = Modifier.padding(end = Spacing.screenHorizontal),
                         )
                     }
                 },
@@ -225,7 +224,7 @@ private fun DateNavigationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = Spacing.rowVertical, vertical = Spacing.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onPrevious) {
@@ -250,7 +249,7 @@ private fun DateNavigationRow(
         if (date != today) {
             TextButton(onClick = onToday) { Text("Today") }
         } else {
-            Spacer(modifier = Modifier.width(72.dp))
+            Spacer(modifier = Modifier.width(Spacing.controlWidth))
         }
 
         IconButton(onClick = onNext) {
@@ -368,19 +367,11 @@ private fun FutureDayContent(
     songsById: Map<String, Song>,
 ) {
     if (forecast.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "No sessions forecast for this day.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+        // Phase C — EmptyState with calendar icon
+        EmptyState(
+            icon = Icons.Outlined.CalendarToday,
+            title = "No sessions forecast for this day",
+        )
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             item { SectionHeader("Forecast") }
@@ -388,10 +379,11 @@ private fun FutureDayContent(
                 items = forecast,
                 key = { draft -> draft.date.toString() + draft.songs.joinToString { it.songId } },
             ) { draft ->
-                ForecastSessionRow(draft = draft, songsById = songsById)
+                ForecastSessionRow(draft = draft, songsById = songsById,
+                    modifier = Modifier.animateItem())
                 HorizontalDivider()
             }
-            item { Spacer(modifier = Modifier.height(24.dp)) }
+            item { Spacer(modifier = Modifier.height(Spacing.xl)) }
         }
     }
 }
@@ -441,6 +433,7 @@ private fun PastOrTodayContent(
                     onDefer = { onDeferTask(task.id) },
                     onSkip = { onSkipOptional(task.id) },
                     onStartTimer = { onRequestTimer(task.id) },
+                    modifier = Modifier.animateItem(),
                 )
                 HorizontalDivider()
             }
@@ -450,7 +443,8 @@ private fun PastOrTodayContent(
         if (logs.isNotEmpty()) {
             item { SectionHeader("Completed") }
             items(logs, key = { it.id }) { log ->
-                LogRow(log = log, songsById = songsById, onClick = { onEditLog(log) })
+                LogRow(log = log, songsById = songsById, onClick = { onEditLog(log) },
+                    modifier = Modifier.animateItem())
                 HorizontalDivider()
             }
         }
@@ -459,31 +453,24 @@ private fun PastOrTodayContent(
         if (inactiveTasks.isNotEmpty()) {
             item { SectionHeader("Other") }
             items(inactiveTasks, key = { it.id }) { task ->
-                InactiveTaskRow(task = task, songsById = songsById)
+                InactiveTaskRow(task = task, songsById = songsById,
+                    modifier = Modifier.animateItem())
                 HorizontalDivider()
             }
         }
 
-        // Empty state
+        // Phase C — EmptyState with icon instead of inline Text
         if (!hasContent) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isToday) "Nothing scheduled yet." else "No sessions on this day.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Outlined.CalendarToday,
+                    title = if (isToday) "Nothing scheduled yet" else "No sessions on this day",
+                    modifier = Modifier.padding(vertical = Spacing.l),
+                )
             }
         }
 
-        item { Spacer(modifier = Modifier.height(8.dp)) }
+        item { Spacer(modifier = Modifier.height(Spacing.s)) }
 
         // Day actions
         if (isToday) {
@@ -491,8 +478,8 @@ private fun PastOrTodayContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s),
                 ) {
                     OutlinedButton(
                         onClick = onAddNextRecommended,
@@ -515,12 +502,12 @@ private fun PastOrTodayContent(
                     onClick = onLogUnscheduled,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = Spacing.screenHorizontal),
                 ) { Text("Log practice") }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+        item { Spacer(modifier = Modifier.height(Spacing.xl)) }
     }
 }
 
@@ -537,25 +524,36 @@ private fun ScheduledTaskRow(
     onDefer: () -> Unit,
     onSkip: () -> Unit,
     onStartTimer: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    val songTitles = task.songs
-        .mapNotNull { s -> songsById[s.songId]?.title }
+    val taskSongs = task.songs.mapNotNull { s -> songsById[s.songId] }
+    val songTitles = taskSongs
+        .map { it.title }
+        .ifEmpty { listOf("Unknown song") }
         .joinToString(", ")
-        .ifBlank { "Unknown song" }
+    val aggregateLevel = taskSongs.aggregateMasteryLevel()
     val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = Spacing.screenHorizontal, end = Spacing.rowVertical, top = Spacing.m, bottom = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            Text(text = songTitles, style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (aggregateLevel != null) {
+                    MasteryLevelDot(level = aggregateLevel)
+                }
+                Text(text = songTitles, style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Text(
                     text = formatMinutes(totalMinutes),
                     style = MaterialTheme.typography.bodySmall,
@@ -588,17 +586,27 @@ private fun LogRow(
     log: PracticeLog,
     songsById: Map<String, Song>,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val title = songsById[log.songId]?.title ?: "Unknown song"
+    val song = songsById[log.songId]
+    val title = song?.title ?: "Unknown song"
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text(text = title, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (song != null) {
+                MasteryLevelDot(level = song.masteryLevel)
+            }
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Text(
                 text = formatMinutes(log.durationMinutes),
                 style = MaterialTheme.typography.bodySmall,
@@ -631,11 +639,14 @@ private fun LogRow(
 private fun InactiveTaskRow(
     task: ScheduledTask,
     songsById: Map<String, Song>,
+    modifier: Modifier = Modifier,
 ) {
-    val songTitles = task.songs
-        .mapNotNull { s -> songsById[s.songId]?.title }
+    val taskSongs = task.songs.mapNotNull { s -> songsById[s.songId] }
+    val songTitles = taskSongs
+        .map { it.title }
+        .ifEmpty { listOf("Unknown song") }
         .joinToString(", ")
-        .ifBlank { "Unknown song" }
+    val aggregateLevel = taskSongs.aggregateMasteryLevel()
     val statusLabel = when (task.status) {
         ScheduledTaskStatus.DEFERRED -> "Deferred"
         ScheduledTaskStatus.MISSED -> "Missed"
@@ -643,17 +654,25 @@ private fun InactiveTaskRow(
         else -> ""
     }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = songTitles,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (aggregateLevel != null) {
+                MasteryLevelDot(level = aggregateLevel)
+            }
+            Text(
+                text = songTitles,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (statusLabel.isNotEmpty()) {
             Text(
                 text = statusLabel,
@@ -668,19 +687,30 @@ private fun InactiveTaskRow(
 private fun ForecastSessionRow(
     draft: ScheduledSessionDraft,
     songsById: Map<String, Song>,
+    modifier: Modifier = Modifier,
 ) {
-    val titles = draft.songs
-        .mapNotNull { s -> songsById[s.songId]?.title }
+    val draftSongs = draft.songs.mapNotNull { s -> songsById[s.songId] }
+    val titles = draftSongs
+        .map { it.title }
+        .ifEmpty { listOf("Unknown song") }
         .joinToString(", ")
-        .ifBlank { "Unknown song" }
+    val aggregateLevel = draftSongs.aggregateMasteryLevel()
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text(text = titles, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (aggregateLevel != null) {
+                MasteryLevelDot(level = aggregateLevel)
+            }
+            Text(text = titles, style = MaterialTheme.typography.bodyLarge)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Text(
                 text = formatMinutes(draft.durationMinutes),
                 style = MaterialTheme.typography.bodySmall,
@@ -731,7 +761,7 @@ private fun SongPickerDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelect(song.id) }
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = Spacing.m),
                         )
                         HorizontalDivider()
                     }

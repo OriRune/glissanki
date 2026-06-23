@@ -27,8 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.glissanki.domain.model.PracticeLog
+import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import java.time.format.DateTimeFormatter
@@ -92,7 +92,7 @@ internal fun EditLogDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 // Date + duration — read-only context line
                 Text(
@@ -192,7 +192,7 @@ internal fun EditLogDialog(
                     ),
                 ) { Text("Delete") }
                 TextButton(
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = Spacing.xs),
                     onClick = onDismiss,
                 ) { Text("Cancel") }
             }

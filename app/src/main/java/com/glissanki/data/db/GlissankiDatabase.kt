@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
@@ -22,7 +24,7 @@ import com.glissanki.data.db.entities.SongEntity
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -35,6 +37,13 @@ abstract class GlissankiDatabase : RoomDatabase() {
     companion object {
         private const val DATABASE_NAME = "glissanki.db"
 
+        /** Adds the [arranger] column to the songs table (empty string default). */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN arranger TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -44,7 +53,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

@@ -12,7 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,16 +23,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.MasteryChangeSource
@@ -39,9 +44,14 @@ import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
+import com.glissanki.ui.components.ConfirmDialog
+import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.EditLogDialog
+import com.glissanki.ui.components.EmptyState
+import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.SwitchRow
+import com.glissanki.ui.theme.Spacing
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -49,6 +59,7 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SongDetailScreen(
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit = {},
     onEdit: (String) -> Unit = {},
     viewModel: SongDetailViewModel = viewModel(factory = SongDetailViewModel.Factory),
@@ -57,6 +68,11 @@ fun SongDetailScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val practiceLogs by viewModel.practiceLogs.collectAsStateWithLifecycle()
     val masteryHistory by viewModel.masteryHistory.collectAsStateWithLifecycle()
+
+    // Phase A — collect VM error events → snackbar
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var logToEdit by remember { mutableStateOf<PracticeLog?>(null) }
@@ -74,28 +90,19 @@ fun SongDetailScreen(
         )
     }
 
+    // Phase D — replace raw AlertDialog with ConfirmDialog(destructive = true)
     if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete this song?") },
-            text = {
-                Text("This permanently removes the song and its entire practice history.")
+        ConfirmDialog(
+            title = "Delete this song?",
+            body = "This permanently removes the song and its entire practice history.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                viewModel.delete()
+                showDeleteDialog = false
+                onBack()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.delete()
-                        showDeleteDialog = false
-                        onBack()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
-            },
+            onDismiss = { showDeleteDialog = false },
         )
     }
 
@@ -119,7 +126,7 @@ fun SongDetailScreen(
                         Icon(
                             imageVector = Icons.Filled.Edit,
                             contentDescription = null,
-                            modifier = Modifier.padding(end = 4.dp),
+                            modifier = Modifier.padding(end = Spacing.xs),
                         )
                         Text("Edit")
                     }
@@ -127,12 +134,18 @@ fun SongDetailScreen(
             )
         },
     ) { innerPadding ->
+        // Phase B — loading state while song hasn't emitted yet
+        if (song == null && practiceLogs.isEmpty() && masteryHistory.isEmpty()) {
+            LoadingState(modifier = Modifier.padding(innerPadding))
+            return@Scaffold
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(innerPadding)
-                .padding(vertical = 8.dp),
+                .padding(vertical = Spacing.s),
         ) {
             // ── Metadata ──────────────────────────────────────────────────────
             val currentSong = song
@@ -144,13 +157,38 @@ fun SongDetailScreen(
                 if (currentSong.composerArtist.isNotBlank()) {
                     DetailRow(label = "Composer / artist", value = currentSong.composerArtist)
                 }
+                if (currentSong.arranger.isNotBlank()) {
+                    DetailRow(label = "Arranger", value = currentSong.arranger)
+                }
                 if (currentSong.instrument.isNotBlank()) {
                     DetailRow(label = "Instrument", value = currentSong.instrument)
                 }
                 DetailRow(label = "Difficulty", value = currentSong.difficulty.toString())
-                DetailRow(label = "Mastery level", value = currentSong.masteryLevel.label)
+                // Mastery level row with graduated dot indicator
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = Spacing.screenHorizontal,
+                        vertical = Spacing.rowVertical,
+                    ),
+                ) {
+                    Text(
+                        text = "Mastery level",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        MasteryLevelDot(level = currentSong.masteryLevel)
+                        Text(
+                            text = currentSong.masteryLevel.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Spacing.s))
 
                 // ── NMFP toggle ───────────────────────────────────────────────
                 SwitchRow(
@@ -160,9 +198,9 @@ fun SongDetailScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
             HorizontalDivider()
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
 
             // ── Stats ─────────────────────────────────────────────────────────
             SectionHeader("Stats")
@@ -170,59 +208,73 @@ fun SongDetailScreen(
             DetailRow(label = "Sessions", value = practiceLogs.size.toString())
             DetailRow(label = "Total practice time", value = formatMinutes(totalMinutes))
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
             HorizontalDivider()
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
 
             // ── Practice history ──────────────────────────────────────────────
             SectionHeader("Practice history")
+            // Phase C — EmptyState with icon instead of inline Text
             if (practiceLogs.isEmpty()) {
-                DetailEmptyState("No practice sessions yet.")
+                EmptyState(
+                    icon = Icons.Outlined.MusicNote,
+                    title = "No practice sessions yet",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Spacing.l),
+                )
             } else {
                 practiceLogs.forEach { log ->
                     PracticeLogRow(log = log, onClick = { logToEdit = log })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
             HorizontalDivider()
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.s))
 
             // ── Mastery history ───────────────────────────────────────────────
             SectionHeader("Mastery history")
+            // Phase C — EmptyState with icon instead of inline Text
             if (masteryHistory.isEmpty()) {
-                DetailEmptyState("No mastery changes yet.")
+                EmptyState(
+                    icon = Icons.Outlined.History,
+                    title = "No mastery changes yet",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Spacing.l),
+                )
             } else {
                 masteryHistory.forEach { entry ->
                     MasteryHistoryRow(entry)
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
                 }
             }
 
             // ── Actions ───────────────────────────────────────────────────────
             if (currentSong != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Spacing.l))
                 HorizontalDivider()
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Spacing.l))
 
                 if (currentSong.status == SongStatus.ACTIVE) {
                     OutlinedButton(
                         onClick = { viewModel.retire(); onBack() },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = Spacing.screenHorizontal),
                     ) { Text("Retire") }
                 } else {
                     OutlinedButton(
                         onClick = { viewModel.restore(); onBack() },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = Spacing.screenHorizontal),
                     ) { Text("Restore to Active") }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Spacing.s))
 
                 Button(
                     onClick = { showDeleteDialog = true },
@@ -232,10 +284,10 @@ fun SongDetailScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = Spacing.screenHorizontal),
                 ) { Text("Delete song") }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(Spacing.xl))
             }
         }
     }
@@ -247,21 +299,11 @@ fun SongDetailScreen(
 
 @Composable
 private fun DetailRow(label: String, value: String) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+    Column(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical)) {
         Text(text = label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
-}
-
-@Composable
-private fun DetailEmptyState(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    )
 }
 
 @Composable
@@ -270,7 +312,7 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
     ) {
         Text(
             text = "${formatDate(log.practiceDate.toString())}  ·  ${formatMinutes(log.durationMinutes)}  ·  ${log.rating.name.lowercase().replaceFirstChar { it.uppercase() }}",
@@ -288,7 +330,7 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
 
 @Composable
 private fun MasteryHistoryRow(entry: MasteryHistoryEntry) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s)) {
         Text(
             text = "${entry.oldLevel.label} → ${entry.newLevel.label}",
             style = MaterialTheme.typography.bodyMedium,

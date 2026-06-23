@@ -39,6 +39,10 @@ data class BackupSettings(
     val vacationEndDate: String?,
     val developerModeEnabled: Boolean,
     val debugLoggingEnabled: Boolean = false,
+    /** Defaulted so v1 backups (which lack this field) still deserialize. */
+    val repertoireSortMode: String = "ALPHABETICAL",
+    /** Defaulted so older backups (which lack this field) still deserialize. */
+    val masteryIndicatorStyle: String = "GRADUATED_OPACITY",
 )
 
 @Serializable
@@ -46,6 +50,8 @@ data class BackupSong(
     val id: String,
     val title: String,
     val composerArtist: String,
+    /** Defaulted to "" so v1 backups (which lack this field) still deserialize. */
+    val arranger: String = "",
     val instrument: String,
     val difficulty: Int,
     val masteryLevel: String,

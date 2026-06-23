@@ -11,9 +11,12 @@ import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.common.SnackbarEvents
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -33,6 +36,11 @@ class SongEditViewModel(
     private val songId: String?,
 ) : ViewModel() {
 
+    private val snackbar = SnackbarEvents()
+
+    /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
+    val events: Flow<String> get() = snackbar.events
+
     /** True when editing an existing song; false when adding a new one. */
     val isEdit: Boolean = songId != null
 
@@ -50,6 +58,33 @@ class SongEditViewModel(
         MutableStateFlow(null)
     }
 
+    // ── Autocomplete suggestions ───────────────────────────────────────────────
+    // Derived from observeAllSongs so no extra DAO queries are needed. The lists
+    // are small (single-user repertoire), so in-memory distinct/sort is fine.
+
+    /** Distinct non-blank composer strings, sorted alphabetically. */
+    val distinctComposers: StateFlow<List<String>> = repo.observeAllSongs
+        .map { songs -> songs.map { it.composerArtist }.filter { it.isNotBlank() }.toSortedDistinctList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Distinct non-blank arranger strings, sorted alphabetically. */
+    val distinctArrangers: StateFlow<List<String>> = repo.observeAllSongs
+        .map { songs -> songs.map { it.arranger }.filter { it.isNotBlank() }.toSortedDistinctList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Distinct non-blank instrument strings, sorted alphabetically. */
+    val distinctInstruments: StateFlow<List<String>> = repo.observeAllSongs
+        .map { songs -> songs.map { it.instrument }.filter { it.isNotBlank() }.toSortedDistinctList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * The instrument of the most recently created song, or empty string if none.
+     * Used to pre-fill the Instrument field when adding a new song.
+     */
+    val mostRecentInstrument: StateFlow<String> = repo.observeAllSongs
+        .map { songs -> songs.maxByOrNull { it.createdAt }?.instrument ?: "" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
     /**
      * Persists the form data.
      * - Add mode: creates a new song via [SongRepository.createSong].
@@ -59,30 +94,37 @@ class SongEditViewModel(
     fun save(
         title: String,
         composerArtist: String,
+        arranger: String,
         instrument: String,
         difficulty: Int,
         masteryLevel: MasteryLevel,
     ) {
         viewModelScope.launch {
-            if (!isEdit) {
-                repo.createSong(
-                    title = title,
-                    composerArtist = composerArtist,
-                    instrument = instrument,
-                    difficulty = difficulty,
-                    masteryLevel = masteryLevel,
-                )
-            } else {
-                val current = song.value ?: return@launch
-                repo.updateSong(
-                    current.copy(
+            try {
+                if (!isEdit) {
+                    repo.createSong(
                         title = title,
                         composerArtist = composerArtist,
                         instrument = instrument,
                         difficulty = difficulty,
                         masteryLevel = masteryLevel,
+                        arranger = arranger,
                     )
-                )
+                } else {
+                    val current = song.value ?: return@launch
+                    repo.updateSong(
+                        current.copy(
+                            title = title,
+                            composerArtist = composerArtist,
+                            arranger = arranger,
+                            instrument = instrument,
+                            difficulty = difficulty,
+                            masteryLevel = masteryLevel,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't save song")
             }
         }
     }
@@ -90,6 +132,7 @@ class SongEditViewModel(
     companion object {
         /** Must match [com.glissanki.ui.navigation.Destinations.SONG_EDIT_ARG]. */
         private const val ARG_SONG_ID = "songId"
+
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -102,3 +145,11 @@ class SongEditViewModel(
         }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Private helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Returns a deduplicated, case-insensitively sorted list from this iterable of strings. */
+private fun List<String>.toSortedDistinctList(): List<String> =
+    distinctBy { it.lowercase() }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })

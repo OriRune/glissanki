@@ -12,8 +12,10 @@ data class Song(
     val id: String,
     val title: String,
     val composerArtist: String,
+    /** Optional arranger, separate from the composer / artist. Empty string when not set. */
+    val arranger: String = "",
     val instrument: String,
-    /** Difficulty rating 1–10 (user-assigned). */
+    /** Difficulty rating 1–5 (user-assigned via the song edit stepper). */
     val difficulty: Int,
     val masteryLevel: MasteryLevel,
     /** Set by the user to flag a song as needing extra repetitions. */

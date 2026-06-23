@@ -24,8 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 
@@ -81,7 +81,7 @@ internal fun UnscheduledLogDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
 
                     // Song dropdown
                     ExposedDropdownMenuBox(

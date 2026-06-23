@@ -115,9 +115,10 @@ class BasicPracticeSchedulerTest {
         songId: String = "s1",
         status: ScheduledTaskStatus = ScheduledTaskStatus.MISSED,
         isOptionalReview: Boolean = false,
+        scheduledDate: LocalDate = TODAY.minusDays(1),
     ) = ScheduledTask(
         id = id,
-        scheduledDate = TODAY.minusDays(1),
+        scheduledDate = scheduledDate,
         status = status,
         isOptionalReview = isOptionalReview,
         isGrouped = false,
@@ -148,10 +149,11 @@ class BasicPracticeSchedulerTest {
 
     @Test
     fun `calculatePriorityScores returns scores sorted descending`() = runTest {
-        // s-low: L1 diff=3 → score = 1.0 * 1.0 * 1.0 * 1.0 * 1.0 = 1.0
-        // s-high: L5 diff=8 → diffMod=1.5 → score = 1.0 * 1.5 = 1.5
+        // s-low: L1 diff=3 → score = 1.0 * 1.0 = 1.0
+        // s-high: L5 diff=5 → diffMod=1.20 → score = 1.0 * 1.20 = 1.20
+        // (difficulty is coerced to 1-5; using diff=5 to get the max modifier of 1.20)
         val low = song(id = "s-low", masteryLevel = MasteryLevel.NEW_UNFAMILIAR, difficulty = 3)
-        val high = song(id = "s-high", masteryLevel = MasteryLevel.FROM_MEMORY, difficulty = 8)
+        val high = song(id = "s-high", masteryLevel = MasteryLevel.FROM_MEMORY, difficulty = 5)
         val scores = scheduler.calculatePriorityScores(input(songs = listOf(low, high)), TODAY)
         assertEquals(2, scores.size)
         assertEquals("s-high", scores[0].songId)
@@ -200,13 +202,13 @@ class BasicPracticeSchedulerTest {
 
     @Test
     fun `higher difficulty yields higher score for otherwise identical songs`() = runTest {
-        val hard = song(id = "hard", difficulty = 8)   // diffMod = 1 + (8-3)*0.10 = 1.5
-        val easy = song(id = "easy", difficulty = 2)   // diffMod = 1 + (2-3)*0.10 = 0.9
+        val hard = song(id = "hard", difficulty = 5)   // diffMod = 1 + (5-3)*0.10 = 1.20
+        val easy = song(id = "easy", difficulty = 2)   // diffMod = 1 + (2-3)*0.10 = 0.90
         val scores = scheduler.calculatePriorityScores(input(songs = listOf(hard, easy)), TODAY)
         val hardScore = scores.first { it.songId == "hard" }
         val easyScore = scores.first { it.songId == "easy" }
-        assertEquals(1.5, hardScore.difficultyModifier, 0.001)
-        assertEquals(0.9, easyScore.difficultyModifier, 0.001)
+        assertEquals(1.20, hardScore.difficultyModifier, 0.001)
+        assertEquals(0.90, easyScore.difficultyModifier, 0.001)
         assertTrue(hardScore.score > easyScore.score)
     }
 
@@ -638,5 +640,241 @@ class BasicPracticeSchedulerTest {
         // (L1 = 1-day interval is expected to be due every day)
         // This verifies the simulation didn't get stuck; just check it still has a session
         assertTrue(forecast[1].sessions.isNotEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Difficulty scale (v1.1: coerced to 1–5)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `difficulty 1 gives modifier 0_80`() = runTest {
+        val s = song(difficulty = 1)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertEquals(0.80, scores[0].difficultyModifier, 0.001)
+    }
+
+    @Test
+    fun `difficulty 3 gives neutral modifier 1_00`() = runTest {
+        val s = song(difficulty = 3)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertEquals(1.00, scores[0].difficultyModifier, 0.001)
+    }
+
+    @Test
+    fun `difficulty 5 gives modifier 1_20`() = runTest {
+        val s = song(difficulty = 5)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertEquals(1.20, scores[0].difficultyModifier, 0.001)
+    }
+
+    @Test
+    fun `difficulty above 5 is coerced to 1_20`() = runTest {
+        // Difficulty 8 is outside the 1-5 UI range; it should be coerced to 5 → 1.20
+        val s = song(difficulty = 8)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertEquals(1.20, scores[0].difficultyModifier, 0.001)
+    }
+
+    @Test
+    fun `difficulty below 1 is coerced to 0_80`() = runTest {
+        // Difficulty 0 is outside the 1-5 UI range; it should be coerced to 1 → 0.80
+        val s = song(difficulty = 0)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertEquals(0.80, scores[0].difficultyModifier, 0.001)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Score-based due classification (v1.1)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `flagged not-yet-due song becomes due via final score`() = runTest {
+        // L7 (targetInterval=12), practiced 9 days ago → baseUrgency = 9/12 = 0.75 < 1.0
+        // With needsMoreFrequentPractice: score = 0.75 * 1.35 = 1.0125 >= 1.0 → isDue = true
+        val s = song(
+            masteryLevel = MasteryLevel.MAINTENANCE_ONLY,
+            needsMoreFrequentPractice = true,
+        )
+        val logs = listOf(log(practiceDate = TODAY.minusDays(9)))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        val ps = scores[0]
+        assertEquals(0.75, ps.baseUrgency, 0.001)
+        assertTrue("Expected isDue=true via score, not baseUrgency", ps.isDue)
+        assertTrue("Expected score >= 1.0", ps.score >= 1.0)
+    }
+
+    @Test
+    fun `flagged not-yet-due song appears as due in today schedule`() = runTest {
+        // Same setup as above: baseUrgency < 1.0 but score >= 1.0 → should appear as non-optional
+        val s = song(
+            masteryLevel = MasteryLevel.MAINTENANCE_ONLY,
+            needsMoreFrequentPractice = true,
+        )
+        val logs = listOf(log(practiceDate = TODAY.minusDays(9)))
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), logs = logs))
+        assertEquals(1, drafts.size)
+        assertFalse("Expected non-optional (due) draft", drafts[0].isOptionalReview)
+    }
+
+    @Test
+    fun `easy recent song stays as optional review`() = runTest {
+        // L7, practiced 9 days ago, EASY rating → score = (9/12) * 0.85 = 0.6375 < 1.0 → optional
+        val s = song(masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(9), rating = SessionRating.EASY))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        val ps = scores[0]
+        assertEquals(0.75, ps.baseUrgency, 0.001)
+        assertFalse("Expected isDue=false for easy, not-yet-due song", ps.isDue)
+    }
+
+    @Test
+    fun `isDue uses final score not baseUrgency alone`() = runTest {
+        // L7, practiced 10 days ago → baseUrgency = 10/12 ≈ 0.833
+        // HARD rating (1.25) and difficulty 5 (1.20): score = 0.833 * 1.25 * 1.20 ≈ 1.25 >= 1.0
+        val s = song(masteryLevel = MasteryLevel.MAINTENANCE_ONLY, difficulty = 5)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(10), rating = SessionRating.HARD))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        val ps = scores[0]
+        assertTrue("baseUrgency should be < 1.0", ps.baseUrgency < 1.0)
+        assertTrue("score should be >= 1.0 via modifiers", ps.score >= 1.0)
+        assertTrue("isDue should be true because score >= 1.0", ps.isDue)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Missed modifier — cap and reset (v1.1)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `missedModifier caps at 1_60 regardless of missed count`() = runTest {
+        // 5 missed tasks → 1 + (5 * 0.15) = 1.75, but capped at 1.60
+        val s = song()
+        val tasks = (1..5).map { missedTask(id = "t$it") }
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), tasks = tasks), TODAY)
+        assertEquals(5, scores[0].missedDueCount)
+        assertEquals(1.60, scores[0].missedModifier, 0.001)
+    }
+
+    @Test
+    fun `missed tasks before lastPracticedDate do not count`() = runTest {
+        // Song practiced yesterday (TODAY-1). A missed task from 2 days ago (TODAY-2) should
+        // not count — it predates the last practice. A missed task from today should count.
+        val s = song()
+        val logs = listOf(log(practiceDate = TODAY.minusDays(1)))
+        val tasks = listOf(
+            missedTask(id = "t-old", scheduledDate = TODAY.minusDays(2)), // before practice — ignored
+            missedTask(id = "t-new", scheduledDate = TODAY),               // after practice — counts
+        )
+        val scores = scheduler.calculatePriorityScores(
+            input(songs = listOf(s), logs = logs, tasks = tasks), TODAY
+        )
+        assertEquals("Only the post-practice miss should count", 1, scores[0].missedDueCount)
+        assertEquals(1.15, scores[0].missedModifier, 0.001) // 1 + (1 * 0.15)
+    }
+
+    @Test
+    fun `missed task on same day as practice does not count`() = runTest {
+        // A miss scheduled on the exact same day as the last practice is not counted
+        // (strict isAfter, not isAfterOrEqual)
+        val s = song()
+        val logs = listOf(log(practiceDate = TODAY.minusDays(1)))
+        val tasks = listOf(missedTask(id = "t-same", scheduledDate = TODAY.minusDays(1)))
+        val scores = scheduler.calculatePriorityScores(
+            input(songs = listOf(s), logs = logs, tasks = tasks), TODAY
+        )
+        assertEquals(0, scores[0].missedDueCount)
+        assertEquals(1.0, scores[0].missedModifier, 0.001)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tightened grouping eligibility (v1.1)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `level 7 HARD rated song is not grouped`() = runTest {
+        // L7 new song (score=1.0) with HARD rating → ratingModifier=1.25 → not groupable
+        // Two L7 songs: sH (HARD) and sN (NORMAL). sH cannot group; sN has no groupable partner.
+        // Result: two solo sessions (requires maxSessionsPerDay=2).
+        val sH = song(id = "sH", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val sN = song(id = "sN", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(
+            // sH: practiced 12 days ago → due; HARD rating
+            log(id = "lH", songId = "sH", practiceDate = TODAY.minusDays(12), rating = SessionRating.HARD),
+            // sN: no logs → new, due, NORMAL rating
+        )
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(sH, sN), logs = logs, settings = settings)
+        )
+        assertTrue("Expected all solo drafts (no grouping)", drafts.all { !it.isGrouped })
+        assertEquals(2, drafts.size)
+    }
+
+    @Test
+    fun `level 7 needsMoreFrequentPractice song is not grouped`() = runTest {
+        val sF = song(id = "sF", masteryLevel = MasteryLevel.MAINTENANCE_ONLY, needsMoreFrequentPractice = true)
+        val sN = song(id = "sN", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(sF, sN), settings = settings)
+        )
+        assertTrue("Expected all solo drafts (flagged song cannot group)", drafts.all { !it.isGrouped })
+        assertEquals(2, drafts.size)
+    }
+
+    @Test
+    fun `level 7 song with score at or above 1_25 is not grouped`() = runTest {
+        // L7, practiced 13 days ago (overdue), difficulty=5 → baseUrgency=13/12≈1.083,
+        // diffMod=1.20 → score ≈ 1.30 >= 1.25 → not groupable (paired with a stable L7)
+        val sOverdue = song(id = "sO", masteryLevel = MasteryLevel.MAINTENANCE_ONLY, difficulty = 5)
+        val sStable = song(id = "sS", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(log(songId = "sO", practiceDate = TODAY.minusDays(13)))
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(sOverdue, sStable), logs = logs, settings = settings)
+        )
+        assertTrue("Expected all solo drafts (overdue song score >= 1.25)", drafts.all { !it.isGrouped })
+        assertEquals(2, drafts.size)
+    }
+
+    @Test
+    fun `stable level 7 song groups with another stable level 7 song`() = runTest {
+        // Two new L7 songs: score=1.0 < 1.25, NORMAL, nmfp=false → both groupable
+        val s1 = song(id = "s1", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val s2 = song(id = "s2", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s1, s2)))
+        assertEquals(1, drafts.size)
+        assertTrue(drafts[0].isGrouped)
+        assertEquals(2, drafts[0].songs.size)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Forecast — optional reviews do not advance simulated date
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `optional reviews in forecast do not advance simulated practice date`() = runTest {
+        // L7 (targetInterval=12). Practiced 11 days ago → baseUrgency=11/12≈0.917 < 1.0 → optional.
+        // If the optional review advanced simLastPracticed, the song would reset and never become due.
+        // If it does NOT advance, the song should become due on day 1 (12 days since last practice).
+        val s = song(id = "s1", masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(11)))
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2) // extra slot allows optional review
+        val forecast = scheduler.generateForecast(
+            input(songs = listOf(s), logs = logs, settings = settings),
+            startDate = TODAY,
+            days = 2,
+        )
+        // Day 0: song is not yet due → appears as optional review
+        val day0 = forecast[0]
+        assertTrue(
+            "Day 0: expected optional review (baseUrgency < 1.0)",
+            day0.sessions.any { it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } }
+        )
+        // Day 1: 12 days since last practice → due (simLastPracticed should not have advanced)
+        val day1 = forecast[1]
+        assertTrue(
+            "Day 1: expected due session (simLastPracticed should not have advanced from optional review)",
+            day1.sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } }
+        )
     }
 }

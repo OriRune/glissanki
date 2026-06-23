@@ -1,5 +1,10 @@
 package com.glissanki.ui.navigation
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -23,19 +28,35 @@ import com.glissanki.ui.screens.today.TodayScreen
  * Start destination is Today (the home screen).
  * Secondary destinations (song add/edit, song detail, session completion, etc.) are
  * declared alongside their parent tab below.
+ *
+ * All transitions use a slide+fade pair so pushes and pops feel intentional.
  */
 @Composable
 fun GlissankiNavHost(
     navController: NavHostController,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
     NavHost(
         navController = navController,
         startDestination = Destinations.TODAY,
         modifier = modifier,
+        enterTransition = {
+            slideInHorizontally(initialOffsetX = { it / 4 }) + fadeIn()
+        },
+        exitTransition = {
+            slideOutHorizontally(targetOffsetX = { -it / 4 }) + fadeOut()
+        },
+        popEnterTransition = {
+            slideInHorizontally(initialOffsetX = { -it / 4 }) + fadeIn()
+        },
+        popExitTransition = {
+            slideOutHorizontally(targetOffsetX = { it / 4 }) + fadeOut()
+        },
     ) {
         composable(Destinations.TODAY) {
             TodayScreen(
+                snackbarHostState = snackbarHostState,
                 onNavigateToTimerTab = {
                     navController.navigate(Destinations.TIMER) {
                         popUpTo(navController.graph.startDestinationId) { saveState = true }
@@ -61,6 +82,7 @@ fun GlissankiNavHost(
         ) {
             val songId = it.arguments?.getString(Destinations.SONG_DETAIL_ARG)!!
             SongDetailScreen(
+                snackbarHostState = snackbarHostState,
                 onBack = { navController.popBackStack() },
                 onEdit = { navController.navigate(Destinations.songEditRoute(songId)) },
             )
@@ -75,7 +97,10 @@ fun GlissankiNavHost(
                 },
             ),
         ) {
-            SongEditScreen(onDone = { navController.popBackStack() })
+            SongEditScreen(
+                snackbarHostState = snackbarHostState,
+                onDone = { navController.popBackStack() },
+            )
         }
 
         composable(Destinations.SCHEDULING) { SchedulingScreen() }

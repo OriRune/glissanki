@@ -61,10 +61,11 @@ class SchedulingViewModel(
     /**
      * 28-day forecast starting from [today].
      *
-     * Re-computed whenever active songs, practice logs, or settings change. Starts as an empty
-     * list (loading) and transitions to 28 [ForecastDay] items once the first emission arrives.
+     * Re-computed whenever active songs, practice logs, or settings change. Starts as `null`
+     * (loading) and transitions to 28 [ForecastDay] items once the first emission arrives.
+     * An empty list here would mean 0 practice/vacation days, which the scheduler won't emit.
      */
-    val forecast: StateFlow<List<ForecastDay>> = combine(
+    val forecast: StateFlow<List<ForecastDay>?> = combine(
         songRepository.observeActiveSongs,
         practiceLogRepository.observeAllLogs,
         settingsRepository.settings,
@@ -85,7 +86,7 @@ class SchedulingViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList(),
+        initialValue = null,
     )
 
     companion object {

@@ -1,7 +1,7 @@
 package com.glissanki.ui.screens.stats
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.glissanki.ui.components.LoadingState
+import com.glissanki.ui.theme.Spacing
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
@@ -77,16 +78,27 @@ fun StatsScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("Stats") }) },
     ) { innerPadding ->
-        if (!uiState.hasLogs) {
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                EmptyState(
+        // Phase B + F — tri-state with Crossfade transition
+        Crossfade(
+            targetState = when {
+                uiState.isLoading -> "loading"
+                !uiState.hasLogs  -> "empty"
+                else              -> "content"
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            label = "stats_state",
+        ) { state ->
+            when (state) {
+                "loading" -> LoadingState()
+                "empty"   -> EmptyState(
                     icon = Icons.Outlined.BarChart,
                     title = "No practice data yet",
                     body = "Complete your first practice session and your stats will appear here.",
                 )
+                else      -> StatsContent(uiState = uiState)
             }
-        } else {
-            StatsContent(uiState = uiState, modifier = Modifier.padding(innerPadding))
         }
     }
 }
@@ -96,13 +108,8 @@ fun StatsScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun StatsContent(
-    uiState: StatsUiState,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-    ) {
+private fun StatsContent(uiState: StatsUiState) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
         // ── Summary ──────────────────────────────────────────────────────────
         item(key = "section_summary") { SectionHeader("Summary") }
         item(key = "summary") { SummarySection(uiState = uiState) }
@@ -177,7 +184,7 @@ private fun StatsContent(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+        item { Spacer(modifier = Modifier.height(Spacing.xl)) }
     }
 }
 
@@ -190,8 +197,8 @@ private fun SummarySection(uiState: StatsUiState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs + Spacing.xs),
     ) {
         MetricRow(label = "Total practice time", value = formatMinutes(uiState.totalMinutes))
         MetricRow(label = "Total sessions", value = "${uiState.totalSessions}")
@@ -260,7 +267,7 @@ private fun WeeklyChart(
         modelProducer = modelProducer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
     )
 }
 
@@ -278,8 +285,8 @@ private fun BySongBars(songs: List<SongTotal>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
         songs.forEach { song ->
             SongBarRow(
@@ -289,12 +296,12 @@ private fun BySongBars(songs: List<SongTotal>) {
             )
         }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Spacing.s))
 }
 
 @Composable
 private fun SongBarRow(title: String, totalMinutes: Int, progress: Float) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -346,7 +353,7 @@ private fun ByInstrumentChart(instruments: List<InstrumentTotal>) {
         modelProducer = modelProducer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
     )
 }
 
@@ -359,8 +366,8 @@ private fun MasterySparklineRow(sparkline: MasterySparkline) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -372,7 +379,7 @@ private fun MasterySparklineRow(sparkline: MasterySparkline) {
             points = sparkline.points,
             modifier = Modifier
                 .weight(1f)
-                .height(56.dp),
+                .height(Spacing.xl + Spacing.xxl),
         )
     }
 }
@@ -408,7 +415,7 @@ private fun RetiredSongRow(title: String, totalMinutes: Int, sessionCount: Int) 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m - Spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

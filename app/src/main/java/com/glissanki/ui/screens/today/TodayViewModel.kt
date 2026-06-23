@@ -25,6 +25,7 @@ import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
+import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.ui.screens.timer.TimerPhase
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +64,11 @@ class TodayViewModel(
     private val completePracticeSession: CompletePracticeSessionUseCase,
     private val timerController: TimerController,
 ) : ViewModel() {
+
+    private val snackbar = SnackbarEvents()
+
+    /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
+    val events: Flow<String> get() = snackbar.events
 
     /** The date this ViewModel was created for — treated as immutable for the VM's lifetime. */
     val today: LocalDate = LocalDate.now()
@@ -208,7 +214,13 @@ class TodayViewModel(
      *    spurious `MANUAL_SONG_DETAIL_CHANGE` entry is created. Skipped when NMFP is unchanged.
      */
     fun completeScheduledSession(task: ScheduledTask, completions: List<SongCompletionInput>) {
-        viewModelScope.launch { completePracticeSession.completeScheduled(task, completions) }
+        viewModelScope.launch {
+            try {
+                completePracticeSession.completeScheduled(task, completions)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't complete session")
+            }
+        }
     }
 
     /**
@@ -216,7 +228,13 @@ class TodayViewModel(
      * is handled by [PracticeLogRepository.updatePracticeLog].
      */
     fun editPracticeLog(log: PracticeLog) {
-        viewModelScope.launch { practiceLogRepository.updatePracticeLog(log) }
+        viewModelScope.launch {
+            try {
+                practiceLogRepository.updatePracticeLog(log)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't save log changes")
+            }
+        }
     }
 
     /**
@@ -224,12 +242,24 @@ class TodayViewModel(
      * is handled by [PracticeLogRepository.deletePracticeLog].
      */
     fun deletePracticeLog(id: String) {
-        viewModelScope.launch { practiceLogRepository.deletePracticeLog(id) }
+        viewModelScope.launch {
+            try {
+                practiceLogRepository.deletePracticeLog(id)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't delete log")
+            }
+        }
     }
 
     /** Defers a due session (marks DEFERRED; increases missed-due count in future priority). */
     fun deferSession(taskId: String) {
-        viewModelScope.launch { scheduleRepository.markDeferred(taskId) }
+        viewModelScope.launch {
+            try {
+                scheduleRepository.markDeferred(taskId)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't defer session")
+            }
+        }
     }
 
     /**
@@ -239,7 +269,13 @@ class TodayViewModel(
      * MISSED/DEFERRED, so cancelling an optional review does not inflate future priority.
      */
     fun skipOptionalReview(taskId: String) {
-        viewModelScope.launch { scheduleRepository.markCancelled(taskId) }
+        viewModelScope.launch {
+            try {
+                scheduleRepository.markCancelled(taskId)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't skip review")
+            }
+        }
     }
 
     /**
@@ -249,13 +285,17 @@ class TodayViewModel(
      */
     fun addNextRecommended() {
         viewModelScope.launch {
-            val input = buildSchedulerInput() ?: return@launch
-            val scores = practiceScheduler.calculatePriorityScores(input, today)
-            val existingSongIds = scheduleRepository.getTasksForDate(today)
-                .flatMap { t -> t.songs.map { it.songId } }
-                .toSet()
-            val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
-            insertManualTask(topSong.songId, input.settings.sessionLengthMinutes)
+            try {
+                val input = buildSchedulerInput() ?: return@launch
+                val scores = practiceScheduler.calculatePriorityScores(input, today)
+                val existingSongIds = scheduleRepository.getTasksForDate(today)
+                    .flatMap { t -> t.songs.map { it.songId } }
+                    .toSet()
+                val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
+                insertManualTask(topSong.songId, input.settings.sessionLengthMinutes)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't add session")
+            }
         }
     }
 
@@ -264,8 +304,12 @@ class TodayViewModel(
      */
     fun addCustomActiveSong(songId: String) {
         viewModelScope.launch {
-            val settings = settingsRepository.settings.first()
-            insertManualTask(songId, settings.sessionLengthMinutes)
+            try {
+                val settings = settingsRepository.settings.first()
+                insertManualTask(songId, settings.sessionLengthMinutes)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't add session")
+            }
         }
     }
 
@@ -286,7 +330,11 @@ class TodayViewModel(
         needsMoreFrequentPractice: Boolean,
     ) {
         viewModelScope.launch {
-            completePracticeSession.logUnscheduled(songId, durationMinutes, rating, notes, date, masteryLevelAfter, needsMoreFrequentPractice)
+            try {
+                completePracticeSession.logUnscheduled(songId, durationMinutes, rating, notes, date, masteryLevelAfter, needsMoreFrequentPractice)
+            } catch (e: Exception) {
+                snackbar.tryEmit("Couldn't log practice")
+            }
         }
     }
 

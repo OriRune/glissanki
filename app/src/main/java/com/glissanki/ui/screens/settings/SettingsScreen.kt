@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.NotificationTimeRow
 import com.glissanki.ui.components.PracticeDaysRow
 import com.glissanki.ui.components.SectionHeader
@@ -115,6 +116,16 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = { backupViewModel.dismiss() }) { Text("OK") }
                 },
+            )
+        }
+        is BackupViewModel.State.ConfirmDestructive -> {
+            ConfirmDialog(
+                title = state.title,
+                body = state.message,
+                confirmLabel = state.confirmLabel,
+                destructive = true,
+                onConfirm = { backupViewModel.confirmDataAction() },
+                onDismiss = { backupViewModel.dismiss() },
             )
         }
         is BackupViewModel.State.Error -> {
@@ -242,6 +253,27 @@ fun SettingsScreen(
             buttonText = "Import",
             enabled = !isBackupBusy,
             onClick = { importLauncher.launch(arrayOf("application/json")) },
+        )
+        DataActionRow(
+            label = "Reset schedule",
+            description = "Regenerate today's pending tasks from current repertoire and settings",
+            buttonText = "Reset",
+            enabled = !isBackupBusy,
+            onClick = { backupViewModel.requestDataAction(DataAction.RESET_SCHEDULE) },
+        )
+        DataActionRow(
+            label = "Delete practice history",
+            description = "Permanently delete all practice logs and mastery history",
+            buttonText = "Delete",
+            enabled = !isBackupBusy,
+            onClick = { backupViewModel.requestDataAction(DataAction.DELETE_HISTORY) },
+        )
+        DataActionRow(
+            label = "Delete all data",
+            description = "Permanently delete all songs, logs, history, and scheduled tasks",
+            buttonText = "Delete",
+            enabled = !isBackupBusy,
+            onClick = { backupViewModel.requestDataAction(DataAction.DELETE_ALL) },
         )
 
         Spacer(modifier = Modifier.height(24.dp))

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel for the backup export / import actions on the Settings screen.
+ * ViewModel for the backup export / import actions and destructive data tools on the Settings screen.
  *
  * Flow for **export**:
  * 1. User taps Export → system file picker opens (caller launches it).
@@ -31,8 +31,17 @@ import kotlinx.coroutines.launch
  * 4. User confirms → [confirmImport] performs the atomic database replacement.
  * 5. State transitions to Success (or Error on failure).
  *
- * Call [dismiss] to return to [State.Idle] from Success, Error, or to cancel a pending import.
+ * Flow for **destructive data tools** (Reset schedule / Delete history / Delete all):
+ * 1. User taps an action → [requestDataAction] transitions to [State.ConfirmDestructive].
+ * 2. UI shows the confirmation dialog with the action's title/message.
+ * 3. User confirms → [confirmDataAction] performs the operation.
+ * 4. State transitions to Success (or Error on failure).
+ *
+ * Call [dismiss] to return to [State.Idle] from any terminal or pending state.
  */
+/** Which destructive data-tool the user has requested. */
+enum class DataAction { RESET_SCHEDULE, DELETE_HISTORY, DELETE_ALL }
+
 class BackupViewModel(
     application: Application,
     private val backupRepository: BackupRepository,
@@ -45,6 +54,13 @@ class BackupViewModel(
             val backup: GlissankiBackup,
             val songCount: Int,
             val logCount: Int,
+        ) : State
+        /** A destructive data-tool action awaiting the user's final confirmation. */
+        data class ConfirmDestructive(
+            val action: DataAction,
+            val title: String,
+            val message: String,
+            val confirmLabel: String,
         ) : State
         data class Success(val message: String) : State
         data class Error(val message: String) : State
@@ -110,6 +126,70 @@ class BackupViewModel(
                 _state.value = State.Success("Backup imported successfully.")
             }.onFailure { e ->
                 _state.value = State.Error(e.message ?: "Import failed.")
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Destructive data tools
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private val exportNudge = " Export a backup first if you want to keep this data."
+
+    /**
+     * Moves to [State.ConfirmDestructive] so the UI can display a warning dialog.
+     * Call [confirmDataAction] if the user proceeds, or [dismiss] to cancel.
+     */
+    fun requestDataAction(action: DataAction) {
+        _state.value = when (action) {
+            DataAction.RESET_SCHEDULE -> State.ConfirmDestructive(
+                action = action,
+                title = "Reset today's schedule?",
+                message = "The current pending schedule will be cleared and regenerated " +
+                    "from your repertoire and settings. Completed and missed tasks are unaffected.",
+                confirmLabel = "Reset",
+            )
+            DataAction.DELETE_HISTORY -> State.ConfirmDestructive(
+                action = action,
+                title = "Delete practice history?",
+                message = "All practice logs and mastery-history entries will be permanently " +
+                    "deleted. Your songs and their current mastery levels are preserved." +
+                    exportNudge,
+                confirmLabel = "Delete",
+            )
+            DataAction.DELETE_ALL -> State.ConfirmDestructive(
+                action = action,
+                title = "Delete all data?",
+                message = "All songs, practice logs, mastery history, and scheduled tasks " +
+                    "will be permanently deleted. Settings are kept." +
+                    exportNudge,
+                confirmLabel = "Delete",
+            )
+        }
+    }
+
+    /**
+     * Executes the action stored in [State.ConfirmDestructive].
+     * No-ops if the current state is not [State.ConfirmDestructive].
+     */
+    fun confirmDataAction() {
+        val pending = _state.value as? State.ConfirmDestructive ?: return
+        viewModelScope.launch {
+            _state.value = State.Loading
+            runCatching {
+                when (pending.action) {
+                    DataAction.RESET_SCHEDULE -> backupRepository.resetSchedule()
+                    DataAction.DELETE_HISTORY -> backupRepository.deletePracticeHistory()
+                    DataAction.DELETE_ALL -> backupRepository.deleteAllData()
+                }
+            }.onSuccess {
+                _state.value = when (pending.action) {
+                    DataAction.RESET_SCHEDULE -> State.Success("Schedule regenerated.")
+                    DataAction.DELETE_HISTORY -> State.Success("Practice history deleted.")
+                    DataAction.DELETE_ALL -> State.Success("All data deleted.")
+                }
+            }.onFailure { e ->
+                _state.value = State.Error(e.message ?: "Operation failed.")
             }
         }
     }

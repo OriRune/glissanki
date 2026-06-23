@@ -1,0 +1,279 @@
+package com.glissanki.data.repository
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.glissanki.data.db.GlissankiDatabase
+import com.glissanki.data.db.entities.MasteryHistoryEntity
+import com.glissanki.data.db.entities.PracticeLogEntity
+import com.glissanki.data.db.entities.ScheduledTaskEntity
+import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.settings.SettingsRepository
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Instrumented tests for [BackupRepository] destructive data-tool methods:
+ * [BackupRepository.resetSchedule], [BackupRepository.deletePracticeHistory],
+ * and [BackupRepository.deleteAllData].
+ *
+ * Uses an in-memory Room database. The [onRecalculate] lambda is replaced with a
+ * flag so tests can assert it was invoked without touching the real scheduler.
+ *
+ * Export / import paths are covered by the JVM-level [BackupDataTest]; this file
+ * focuses on the three destructive operations and their FK-safety.
+ */
+@RunWith(AndroidJUnit4::class)
+class BackupRepositoryTest {
+
+    private lateinit var db: GlissankiDatabase
+    private lateinit var repo: BackupRepository
+    private var recalcInvoked = false
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        db = Room.inMemoryDatabaseBuilder(context, GlissankiDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        // SettingsRepository needs a DataStore backed by a temp file.
+        // None of the three methods under test touch settingsRepository,
+        // but BackupRepository requires the dependency in its constructor.
+        val testScope = TestScope(UnconfinedTestDispatcher())
+        val dsFile = File(context.cacheDir, "backup_repo_test_${System.nanoTime()}.preferences_pb")
+        val dataStore = PreferenceDataStoreFactory.create(scope = testScope) { dsFile }
+        val settingsRepository = SettingsRepository(dataStore)
+
+        recalcInvoked = false
+        repo = BackupRepository(
+            database = db,
+            songDao = db.songDao(),
+            practiceLogDao = db.practiceLogDao(),
+            masteryHistoryDao = db.masteryHistoryDao(),
+            scheduledTaskDao = db.scheduledTaskDao(),
+            settingsRepository = settingsRepository,
+            onRecalculate = { recalcInvoked = true },
+        )
+    }
+
+    @After
+    fun tearDown() { db.close() }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Seed helpers
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private val now = 1_000_000L
+
+    private suspend fun insertSong(id: String = "song-1"): String {
+        db.songDao().insert(
+            SongEntity(
+                id = id,
+                title = "Test Song",
+                composerArtist = "Composer",
+                instrument = "Piano",
+                difficulty = 3,
+                masteryLevel = 3,
+                needsMoreFrequentPractice = false,
+                status = "ACTIVE",
+                createdAt = now,
+                updatedAt = now,
+                retiredAt = null,
+            ),
+        )
+        return id
+    }
+
+    private suspend fun insertLog(id: String = "log-1", songId: String = "song-1"): String {
+        db.practiceLogDao().insert(
+            PracticeLogEntity(
+                id = id,
+                songId = songId,
+                startedAt = now,
+                completedAt = now + 1_800_000,
+                practiceDate = "2026-06-23",
+                durationMinutes = 30,
+                rating = "NORMAL",
+                notes = "",
+                masteryLevelBefore = 3,
+                masteryLevelAfter = 3,
+                wasScheduled = true,
+                scheduledTaskId = null,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        return id
+    }
+
+    private suspend fun insertHistory(id: String = "hist-1", songId: String = "song-1"): String {
+        db.masteryHistoryDao().insert(
+            MasteryHistoryEntity(
+                id = id,
+                songId = songId,
+                changedAt = now,
+                oldLevel = 2,
+                newLevel = 3,
+                source = "PRACTICE_COMPLETION",
+                practiceLogId = null,
+            ),
+        )
+        return id
+    }
+
+    private suspend fun insertTask(id: String = "task-1", songId: String = "song-1"): String {
+        db.scheduledTaskDao().insertTask(
+            ScheduledTaskEntity(
+                id = id,
+                scheduledDate = "2026-06-23",
+                status = "SCHEDULED",
+                isOptionalReview = false,
+                isGrouped = false,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        db.scheduledTaskDao().insertTaskSong(
+            ScheduledTaskSongEntity(
+                taskId = id,
+                songId = songId,
+                allocatedMinutes = 30,
+                displayOrder = 0,
+            ),
+        )
+        return id
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // resetSchedule
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun resetSchedule_invokesOnRecalculate() = runTest {
+        repo.resetSchedule()
+        assertTrue("onRecalculate must be called by resetSchedule", recalcInvoked)
+    }
+
+    @Test
+    fun resetSchedule_onEmptyDb_doesNotCrash() = runTest {
+        repo.resetSchedule()
+        assertTrue(recalcInvoked)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // deletePracticeHistory
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun deletePracticeHistory_removesLogsAndHistory() = runTest {
+        val songId = insertSong()
+        insertLog(songId = songId)
+        insertHistory(songId = songId)
+
+        repo.deletePracticeHistory()
+
+        assertEquals(0, db.practiceLogDao().getAll().size)
+        assertEquals(0, db.masteryHistoryDao().getAll().size)
+    }
+
+    @Test
+    fun deletePracticeHistory_preservesSongsAndSchedule() = runTest {
+        val songId = insertSong()
+        insertLog(songId = songId)
+        insertHistory(songId = songId)
+        insertTask(songId = songId)
+
+        repo.deletePracticeHistory()
+
+        // Songs untouched — masteryLevel on the entity is unchanged
+        val songs = db.songDao().getAll()
+        assertEquals(1, songs.size)
+        assertEquals(3, songs[0].masteryLevel)
+
+        // Scheduled task and its join row untouched
+        val tasks = db.scheduledTaskDao().getAll()
+        assertEquals(1, tasks.size)
+        val taskSongs = db.scheduledTaskDao().getSongsForTask("task-1")
+        assertEquals(1, taskSongs.size)
+    }
+
+    @Test
+    fun deletePracticeHistory_invokesOnRecalculate() = runTest {
+        insertSong()
+        repo.deletePracticeHistory()
+        assertTrue("onRecalculate must be called by deletePracticeHistory", recalcInvoked)
+    }
+
+    @Test
+    fun deletePracticeHistory_onEmptyDb_doesNotCrash() = runTest {
+        repo.deletePracticeHistory()
+        assertTrue(recalcInvoked)
+        assertEquals(0, db.practiceLogDao().getAll().size)
+        assertEquals(0, db.masteryHistoryDao().getAll().size)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // deleteAllData
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun deleteAllData_wipesAllFiveTables() = runTest {
+        val songId = insertSong()
+        insertLog(songId = songId)
+        insertHistory(songId = songId)
+        insertTask(songId = songId)
+
+        repo.deleteAllData()
+
+        assertEquals(0, db.songDao().getAll().size)
+        assertEquals(0, db.practiceLogDao().getAll().size)
+        assertEquals(0, db.masteryHistoryDao().getAll().size)
+        assertEquals(0, db.scheduledTaskDao().getAll().size)
+        // Join table cleared; verify via task lookup
+        assertEquals(0, db.scheduledTaskDao().getSongsForTask("task-1").size)
+    }
+
+    @Test
+    fun deleteAllData_invokesOnRecalculate() = runTest {
+        insertSong()
+        repo.deleteAllData()
+        assertTrue("onRecalculate must be called by deleteAllData", recalcInvoked)
+    }
+
+    @Test
+    fun deleteAllData_onEmptyDb_doesNotCrash() = runTest {
+        repo.deleteAllData()
+        assertTrue(recalcInvoked)
+        assertEquals(0, db.songDao().getAll().size)
+    }
+
+    @Test
+    fun deleteAllData_multipleSongsAndLogs_allRemoved() = runTest {
+        val songId1 = insertSong("song-1")
+        val songId2 = insertSong("song-2")
+        insertLog("log-1", songId1)
+        insertLog("log-2", songId2)
+        insertHistory("hist-1", songId1)
+        insertHistory("hist-2", songId2)
+        insertTask("task-1", songId1)
+
+        repo.deleteAllData()
+
+        assertEquals(0, db.songDao().getAll().size)
+        assertEquals(0, db.practiceLogDao().getAll().size)
+        assertEquals(0, db.masteryHistoryDao().getAll().size)
+        assertEquals(0, db.scheduledTaskDao().getAll().size)
+    }
+}

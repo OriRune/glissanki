@@ -107,6 +107,55 @@ class BackupRepository(
         backup
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Destructive data tools
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Clears today's pending scheduled tasks and regenerates them from the
+     * current repertoire and settings.
+     *
+     * This is a lightweight "nudge" — completed/missed/deferred task history is
+     * preserved. The [RecalculateTodayScheduleUseCase] invoked by [onRecalculate]
+     * already handles the selective deletion and regeneration.
+     */
+    suspend fun resetSchedule() {
+        onRecalculate()
+    }
+
+    /**
+     * Deletes all practice logs and mastery-history entries.
+     *
+     * Songs (including their current mastery level) and scheduled tasks are
+     * left intact. A schedule recalculation is triggered afterward because the
+     * scheduler factors in prior practice frequency.
+     */
+    suspend fun deletePracticeHistory() {
+        database.withTransaction {
+            practiceLogDao.deleteAll()
+            masteryHistoryDao.deleteAll()
+        }
+        onRecalculate()
+    }
+
+    /**
+     * Wipes all songs, practice logs, mastery history, and scheduled tasks from
+     * the database in FK-safe order.
+     *
+     * Settings and onboarding state are intentionally **not** reset — the device
+     * remains onboarded and all preferences are preserved.
+     */
+    suspend fun deleteAllData() {
+        database.withTransaction {
+            scheduledTaskDao.deleteAllTaskSongs()
+            scheduledTaskDao.deleteAll()
+            masteryHistoryDao.deleteAll()
+            practiceLogDao.deleteAll()
+            songDao.deleteAll()
+        }
+        onRecalculate()
+    }
+
     suspend fun importBackup(backup: GlissankiBackup) {
         database.withTransaction {
             // Clear in FK-safe order (join table before parent tables)

@@ -195,6 +195,7 @@ class BackupRepository(
         settingsRepository.setVacationMode(s.vacationModeEnabled)
         settingsRepository.setVacationDates(s.vacationStartDate, s.vacationEndDate)
         settingsRepository.setDeveloperModeEnabled(s.developerModeEnabled)
+        settingsRepository.setDebugLoggingEnabled(s.debugLoggingEnabled)
     }
 }
 
@@ -216,6 +217,7 @@ private fun Settings.toBackup() = BackupSettings(
     vacationStartDate = vacationStartDate,
     vacationEndDate = vacationEndDate,
     developerModeEnabled = developerModeEnabled,
+    debugLoggingEnabled = debugLoggingEnabled,
 )
 
 private fun SongEntity.toBackup() = BackupSong(

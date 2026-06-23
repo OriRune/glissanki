@@ -26,6 +26,7 @@ import java.time.DayOfWeek
  * @param vacationEndDate    ISO date string ("yyyy-MM-dd") or null.
  * @param onboardingComplete Whether the user has completed the onboarding flow.
  * @param developerModeEnabled Whether developer tools are accessible.
+ * @param debugLoggingEnabled  Whether verbose debug logging is emitted to Logcat.
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -42,6 +43,7 @@ data class Settings(
     val vacationEndDate: String?,
     val onboardingComplete: Boolean,
     val developerModeEnabled: Boolean,
+    val debugLoggingEnabled: Boolean,
 ) {
     companion object {
         /** Sentinel used as the initial / placeholder value before DataStore emits. */
@@ -60,6 +62,7 @@ data class Settings(
             vacationEndDate = null,
             onboardingComplete = false,
             developerModeEnabled = false,
+            debugLoggingEnabled = false,
         )
     }
 }

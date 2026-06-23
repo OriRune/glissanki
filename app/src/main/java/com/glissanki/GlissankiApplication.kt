@@ -6,6 +6,8 @@ import com.glissanki.di.AppContainer
 import com.glissanki.notifications.NotificationChannels
 import com.glissanki.service.PracticeTimerService
 import com.glissanki.ui.screens.timer.TimerPhase
+import com.glissanki.util.DebugLog
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -36,6 +38,11 @@ class GlissankiApplication : Application() {
 
         // Keep WorkManager daily reminder in sync with notification settings.
         container.reminderScheduler.start()
+
+        // Initialise the gated logger from the persisted setting.
+        container.applicationScope.launch {
+            DebugLog.enabled = container.settingsRepository.settings.first().debugLoggingEnabled
+        }
 
         // Start the foreground service when the timer becomes active (including on restore
         // from DataStore after process death while a timer was running).

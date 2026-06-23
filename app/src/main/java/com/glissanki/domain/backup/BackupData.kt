@@ -38,6 +38,7 @@ data class BackupSettings(
     val vacationStartDate: String?,
     val vacationEndDate: String?,
     val developerModeEnabled: Boolean,
+    val debugLoggingEnabled: Boolean = false,
 )
 
 @Serializable

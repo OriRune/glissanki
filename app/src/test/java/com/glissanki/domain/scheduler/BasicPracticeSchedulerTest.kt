@@ -65,6 +65,7 @@ class BasicPracticeSchedulerTest {
         vacationEndDate = null,
         onboardingComplete = true,
         developerModeEnabled = false,
+        debugLoggingEnabled = false,
     )
 
     private fun song(

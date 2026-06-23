@@ -35,6 +35,10 @@ object Destinations {
     /** Constructs a concrete navigation URI for [SONG_DETAIL_ROUTE]. */
     fun songDetailRoute(songId: String): String = "song_detail/$songId"
 
+    // ── Developer tools ───────────────────────────────────────────────────────
+
+    const val DEVELOPER_TOOLS = "developer_tools"
+
     // ── Song add / edit ───────────────────────────────────────────────────────
 
     /** Navigation argument key for the song id on the add/edit screen. */

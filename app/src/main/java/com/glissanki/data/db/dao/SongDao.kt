@@ -44,4 +44,10 @@ interface SongDao {
 
     @Query("DELETE FROM songs")
     suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM songs")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM songs WHERE id LIKE :prefix || '%'")
+    suspend fun deleteByIdPrefix(prefix: String)
 }

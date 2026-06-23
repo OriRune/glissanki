@@ -34,4 +34,10 @@ interface MasteryHistoryDao {
 
     @Query("DELETE FROM mastery_history")
     suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM mastery_history")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM mastery_history WHERE song_id LIKE :prefix || '%'")
+    suspend fun deleteBySongIdPrefix(prefix: String)
 }

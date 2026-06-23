@@ -3,6 +3,7 @@ package com.glissanki.di
 import android.content.Context
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.BackupRepository
+import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -157,6 +158,26 @@ class AppContainer(val context: Context) {
             masteryHistoryDao = database.masteryHistoryDao(),
             scheduledTaskDao = database.scheduledTaskDao(),
             settingsRepository = settingsRepository,
+            onRecalculate = { recalculateTodaySchedule() },
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Developer tools (M18)
+    // -------------------------------------------------------------------------
+
+    val developerRepository: DeveloperRepository by lazy {
+        DeveloperRepository(
+            database = database,
+            songDao = database.songDao(),
+            practiceLogDao = database.practiceLogDao(),
+            masteryHistoryDao = database.masteryHistoryDao(),
+            scheduledTaskDao = database.scheduledTaskDao(),
+            songRepository = songRepository,
+            practiceLogRepository = practiceLogRepository,
+            scheduleRepository = scheduleRepository,
+            settingsRepository = settingsRepository,
+            scheduler = practiceScheduler,
             onRecalculate = { recalculateTodaySchedule() },
         )
     }

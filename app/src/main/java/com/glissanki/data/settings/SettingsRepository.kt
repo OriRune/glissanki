@@ -3,6 +3,7 @@ package com.glissanki.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DYNAMIC_COLOR
 import com.glissanki.data.settings.PreferenceKeys.MAX_SESSIONS_PER_DAY
@@ -81,6 +82,7 @@ class SettingsRepository(
             vacationEndDate        = prefs[VACATION_END_DATE],
             onboardingComplete     = prefs[ONBOARDING_COMPLETE]      ?: defaults.onboardingComplete,
             developerModeEnabled   = prefs[DEVELOPER_MODE_ENABLED]   ?: defaults.developerModeEnabled,
+            debugLoggingEnabled    = prefs[DEBUG_LOGGING_ENABLED]    ?: defaults.debugLoggingEnabled,
         )
     }
 
@@ -146,6 +148,10 @@ class SettingsRepository(
 
     suspend fun setDeveloperModeEnabled(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[DEVELOPER_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setDebugLoggingEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[DEBUG_LOGGING_ENABLED] = enabled }
     }
 
     suspend fun setPaletteId(id: String) {

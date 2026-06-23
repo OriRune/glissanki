@@ -36,6 +36,7 @@ internal object PreferenceKeys {
     val VACATION_START_DATE     = stringPreferencesKey("vacation_start_date")
     val VACATION_END_DATE       = stringPreferencesKey("vacation_end_date")
     val DEVELOPER_MODE_ENABLED  = booleanPreferencesKey("developer_mode_enabled")
+    val DEBUG_LOGGING_ENABLED   = booleanPreferencesKey("debug_logging_enabled")
     val PALETTE_ID              = stringPreferencesKey("palette_id")
     val DYNAMIC_COLOR           = booleanPreferencesKey("dynamic_color")
 }

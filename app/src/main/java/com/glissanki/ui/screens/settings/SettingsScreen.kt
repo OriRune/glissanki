@@ -71,6 +71,7 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun SettingsScreen(
+    onOpenDeveloperTools: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
     backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
 ) {
@@ -236,6 +237,15 @@ fun SettingsScreen(
             checked = settings.developerModeEnabled,
             onCheckedChange = { viewModel.setDeveloperModeEnabled(it) },
         )
+        if (settings.developerModeEnabled) {
+            DataActionRow(
+                label = "Developer tools",
+                description = "Scheduler debugging, sample data, and database inspection",
+                buttonText = "Open",
+                enabled = true,
+                onClick = onOpenDeveloperTools,
+            )
+        }
 
         SettingsDivider()
 

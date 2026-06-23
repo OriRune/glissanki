@@ -64,4 +64,7 @@ interface PracticeLogDao {
 
     @Query("DELETE FROM practice_logs")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM practice_logs WHERE song_id LIKE :prefix || '%'")
+    suspend fun deleteBySongIdPrefix(prefix: String)
 }

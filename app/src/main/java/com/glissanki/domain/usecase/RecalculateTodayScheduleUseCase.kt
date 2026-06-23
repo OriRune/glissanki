@@ -9,6 +9,7 @@ import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.SchedulerInput
+import com.glissanki.util.DebugLog
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
@@ -61,6 +62,7 @@ class RecalculateTodayScheduleUseCase(
 
         // ── 2. Generate today's draft sessions ────────────────────────────────
         val drafts = scheduler.generateTodaySchedule(input)
+        DebugLog.d("Scheduler", "RecalculateTodaySchedule: ${drafts.size} draft(s) for $todayDate")
 
         // ── 3. Replace pending tasks (preserve completed / deferred / missed) ─
         scheduleRepository.deletePendingForDate(todayDate)

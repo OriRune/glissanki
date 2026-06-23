@@ -57,4 +57,19 @@ interface ScheduledTaskDao {
 
     @Query("DELETE FROM scheduled_tasks")
     suspend fun deleteAll()
+
+    @Query("SELECT COUNT(*) FROM scheduled_tasks")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM scheduled_task_songs")
+    suspend fun countTaskSongs(): Int
+
+    @Query("DELETE FROM scheduled_tasks WHERE id LIKE :prefix || '%'")
+    suspend fun deleteTasksByIdPrefix(prefix: String)
+
+    @Query("DELETE FROM scheduled_task_songs WHERE task_id LIKE :prefix || '%'")
+    suspend fun deleteTaskSongsByTaskIdPrefix(prefix: String)
+
+    @Query("DELETE FROM scheduled_task_songs WHERE song_id LIKE :prefix || '%'")
+    suspend fun deleteTaskSongsBySongIdPrefix(prefix: String)
 }

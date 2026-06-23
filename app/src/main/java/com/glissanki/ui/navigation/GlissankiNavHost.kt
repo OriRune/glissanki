@@ -11,6 +11,7 @@ import com.glissanki.ui.screens.repertoire.RepertoireScreen
 import com.glissanki.ui.screens.repertoire.SongDetailScreen
 import com.glissanki.ui.screens.repertoire.SongEditScreen
 import com.glissanki.ui.screens.scheduling.SchedulingScreen
+import com.glissanki.ui.screens.developer.DeveloperToolsScreen
 import com.glissanki.ui.screens.settings.SettingsScreen
 import com.glissanki.ui.screens.stats.StatsScreen
 import com.glissanki.ui.screens.timer.TimerScreen
@@ -80,6 +81,16 @@ fun GlissankiNavHost(
         composable(Destinations.SCHEDULING) { SchedulingScreen() }
         composable(Destinations.STATS) { StatsScreen() }
         composable(Destinations.TIMER) { TimerScreen() }
-        composable(Destinations.SETTINGS) { SettingsScreen() }
+        composable(Destinations.SETTINGS) {
+            SettingsScreen(
+                onOpenDeveloperTools = {
+                    navController.navigate(Destinations.DEVELOPER_TOOLS)
+                },
+            )
+        }
+
+        composable(Destinations.DEVELOPER_TOOLS) {
+            DeveloperToolsScreen(onBack = { navController.popBackStack() })
+        }
     }
 }

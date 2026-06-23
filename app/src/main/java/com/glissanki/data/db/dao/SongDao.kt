@@ -38,4 +38,10 @@ interface SongDao {
 
     @Query("SELECT * FROM songs WHERE status = 'ACTIVE' ORDER BY title ASC")
     suspend fun getActive(): List<SongEntity>
+
+    @Query("SELECT * FROM songs ORDER BY title ASC")
+    suspend fun getAll(): List<SongEntity>
+
+    @Query("DELETE FROM songs")
+    suspend fun deleteAll()
 }

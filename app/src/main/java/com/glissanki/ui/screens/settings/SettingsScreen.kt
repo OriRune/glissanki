@@ -1,5 +1,7 @@
 package com.glissanki.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +47,7 @@ import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.components.ThemeModeRow
 import com.glissanki.ui.theme.GlissankiPalettes
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -67,8 +71,66 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
+    backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
+
+    val today = remember { LocalDate.now().toString() }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let { backupViewModel.exportBackup(it) } }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let { backupViewModel.prepareImport(it) } }
+
+    // Backup state dialogs
+    when (val state = backupState) {
+        is BackupViewModel.State.AwaitingConfirmation -> {
+            AlertDialog(
+                onDismissRequest = { backupViewModel.dismiss() },
+                title = { Text("Replace all data?") },
+                text = {
+                    Text(
+                        "This will permanently delete all current data and replace it " +
+                            "with ${state.songCount} song(s) and ${state.logCount} " +
+                            "practice log(s) from the backup file. This cannot be undone."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { backupViewModel.confirmImport() }) { Text("Import") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("Cancel") }
+                },
+            )
+        }
+        is BackupViewModel.State.Success -> {
+            AlertDialog(
+                onDismissRequest = { backupViewModel.dismiss() },
+                title = { Text("Done") },
+                text = { Text(state.message) },
+                confirmButton = {
+                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("OK") }
+                },
+            )
+        }
+        is BackupViewModel.State.Error -> {
+            AlertDialog(
+                onDismissRequest = { backupViewModel.dismiss() },
+                title = { Text("Error") },
+                text = { Text(state.message) },
+                confirmButton = {
+                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("OK") }
+                },
+            )
+        }
+        else -> {}
+    }
+
+    val isBackupBusy = backupState is BackupViewModel.State.Loading
 
     Column(
         modifier = Modifier
@@ -164,6 +226,24 @@ fun SettingsScreen(
             onCheckedChange = { viewModel.setDeveloperModeEnabled(it) },
         )
 
+        SettingsDivider()
+
+        SectionHeader("Data")
+        DataActionRow(
+            label = "Export backup",
+            description = "Save all songs and practice data to a JSON file",
+            buttonText = "Export",
+            enabled = !isBackupBusy,
+            onClick = { exportLauncher.launch("glissanki-backup-v1-$today.json") },
+        )
+        DataActionRow(
+            label = "Import backup",
+            description = "Restore from a backup file (replaces all current data)",
+            buttonText = "Import",
+            enabled = !isBackupBusy,
+            onClick = { importLauncher.launch(arrayOf("application/json")) },
+        )
+
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
@@ -175,6 +255,36 @@ fun SettingsScreen(
 @Composable
 private fun SettingsDivider() {
     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Data action row (export / import)
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun DataActionRow(
+    label: String,
+    description: String,
+    buttonText: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onClick, enabled = enabled) { Text(buttonText) }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

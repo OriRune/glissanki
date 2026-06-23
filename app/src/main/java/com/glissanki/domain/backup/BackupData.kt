@@ -1,0 +1,105 @@
+package com.glissanki.domain.backup
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Root container for a Glissanki backup file.
+ *
+ * Versioned at [version] = 1. Future versions must increment this value;
+ * [BackupRepository.parse] rejects any backup whose version is not recognised.
+ *
+ * All timestamps are ISO-8601 strings (from [java.time.Instant.toString]).
+ * Enum values are serialized as their [Enum.name] strings for readability and
+ * forward-compatibility.
+ */
+@Serializable
+data class GlissankiBackup(
+    val version: Int,
+    val exportedAt: String,
+    val settings: BackupSettings,
+    val songs: List<BackupSong>,
+    val practiceLogs: List<BackupPracticeLog>,
+    val masteryHistory: List<BackupMasteryHistoryEntry>,
+    val scheduledTasks: List<BackupScheduledTask>,
+)
+
+@Serializable
+data class BackupSettings(
+    val practiceDays: List<String>,
+    val sessionLengthMinutes: Int,
+    val maxSessionsPerDay: Int,
+    val notificationsEnabled: Boolean,
+    val notificationHour: Int,
+    val notificationMinute: Int,
+    val themeMode: String,
+    val paletteId: String,
+    val dynamicColor: Boolean,
+    val vacationModeEnabled: Boolean,
+    val vacationStartDate: String?,
+    val vacationEndDate: String?,
+    val developerModeEnabled: Boolean,
+)
+
+@Serializable
+data class BackupSong(
+    val id: String,
+    val title: String,
+    val composerArtist: String,
+    val instrument: String,
+    val difficulty: Int,
+    val masteryLevel: String,
+    val needsMoreFrequentPractice: Boolean,
+    val status: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val retiredAt: String?,
+)
+
+@Serializable
+data class BackupPracticeLog(
+    val id: String,
+    val songId: String,
+    val startedAt: String,
+    val completedAt: String,
+    val practiceDate: String,
+    val durationMinutes: Int,
+    val rating: String,
+    val notes: String,
+    val masteryLevelBefore: String,
+    val masteryLevelAfter: String,
+    val wasScheduled: Boolean,
+    val scheduledTaskId: String?,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
+data class BackupMasteryHistoryEntry(
+    val id: String,
+    val songId: String,
+    val changedAt: String,
+    val oldLevel: String,
+    val newLevel: String,
+    val source: String,
+    val practiceLogId: String?,
+)
+
+@Serializable
+data class BackupScheduledTask(
+    val id: String,
+    val scheduledDate: String,
+    val status: String,
+    val isOptionalReview: Boolean,
+    val isGrouped: Boolean,
+    val createdAt: String,
+    val updatedAt: String,
+    val songs: List<BackupScheduledTaskSong>,
+)
+
+@Serializable
+data class BackupScheduledTaskSong(
+    val taskId: String,
+    val songId: String,
+    val allocatedMinutes: Int,
+    val displayOrder: Int,
+)

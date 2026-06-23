@@ -1,0 +1,192 @@
+package com.glissanki.domain.backup
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * JVM tests for [GlissankiBackup] JSON serialization.
+ *
+ * These verify that the backup data classes round-trip correctly through
+ * kotlinx.serialization without any Android context.
+ */
+class BackupDataTest {
+
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+    }
+
+    @Test
+    fun `GlissankiBackup round-trips through JSON`() {
+        val backup = GlissankiBackup(
+            version = 1,
+            exportedAt = "2026-06-22T00:00:00Z",
+            settings = BackupSettings(
+                practiceDays = listOf("MONDAY", "WEDNESDAY", "FRIDAY"),
+                sessionLengthMinutes = 25,
+                maxSessionsPerDay = 1,
+                notificationsEnabled = false,
+                notificationHour = 18,
+                notificationMinute = 0,
+                themeMode = "SYSTEM",
+                paletteId = "glissanki",
+                dynamicColor = false,
+                vacationModeEnabled = false,
+                vacationStartDate = null,
+                vacationEndDate = null,
+                developerModeEnabled = false,
+            ),
+            songs = listOf(
+                BackupSong(
+                    id = "song-1",
+                    title = "Clair de Lune",
+                    composerArtist = "Debussy",
+                    instrument = "Piano",
+                    difficulty = 4,
+                    masteryLevel = "FROM_MEMORY",
+                    needsMoreFrequentPractice = false,
+                    status = "ACTIVE",
+                    createdAt = "2026-01-01T00:00:00Z",
+                    updatedAt = "2026-06-01T00:00:00Z",
+                    retiredAt = null,
+                ),
+            ),
+            practiceLogs = listOf(
+                BackupPracticeLog(
+                    id = "log-1",
+                    songId = "song-1",
+                    startedAt = "2026-06-15T09:00:00Z",
+                    completedAt = "2026-06-15T09:25:00Z",
+                    practiceDate = "2026-06-15",
+                    durationMinutes = 25,
+                    rating = "GOOD",
+                    notes = "Felt good today",
+                    masteryLevelBefore = "SLOW_WITH_REFERENCE",
+                    masteryLevelAfter = "FROM_MEMORY",
+                    wasScheduled = true,
+                    scheduledTaskId = "task-1",
+                    createdAt = "2026-06-15T09:25:00Z",
+                    updatedAt = "2026-06-15T09:25:00Z",
+                ),
+            ),
+            masteryHistory = listOf(
+                BackupMasteryHistoryEntry(
+                    id = "hist-1",
+                    songId = "song-1",
+                    changedAt = "2026-06-15T09:25:00Z",
+                    oldLevel = "SLOW_WITH_REFERENCE",
+                    newLevel = "FROM_MEMORY",
+                    source = "PRACTICE_COMPLETION",
+                    practiceLogId = "log-1",
+                ),
+            ),
+            scheduledTasks = listOf(
+                BackupScheduledTask(
+                    id = "task-1",
+                    scheduledDate = "2026-06-15",
+                    status = "COMPLETED",
+                    isOptionalReview = false,
+                    isGrouped = false,
+                    createdAt = "2026-06-15T00:00:00Z",
+                    updatedAt = "2026-06-15T09:25:00Z",
+                    songs = listOf(
+                        BackupScheduledTaskSong(
+                            taskId = "task-1",
+                            songId = "song-1",
+                            allocatedMinutes = 25,
+                            displayOrder = 0,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+    }
+
+    @Test
+    fun `backup with nullable fields round-trips correctly`() {
+        val backup = GlissankiBackup(
+            version = 1,
+            exportedAt = "2026-06-22T00:00:00Z",
+            settings = BackupSettings(
+                practiceDays = listOf("MONDAY"),
+                sessionLengthMinutes = 30,
+                maxSessionsPerDay = 2,
+                notificationsEnabled = true,
+                notificationHour = 20,
+                notificationMinute = 30,
+                themeMode = "DARK",
+                paletteId = "glissanki",
+                dynamicColor = true,
+                vacationModeEnabled = true,
+                vacationStartDate = "2026-07-01",
+                vacationEndDate = "2026-07-14",
+                developerModeEnabled = true,
+            ),
+            songs = listOf(
+                BackupSong(
+                    id = "song-ret",
+                    title = "Retired Song",
+                    composerArtist = "",
+                    instrument = "Guitar",
+                    difficulty = 2,
+                    masteryLevel = "MAINTENANCE_ONLY",
+                    needsMoreFrequentPractice = false,
+                    status = "RETIRED",
+                    createdAt = "2025-01-01T00:00:00Z",
+                    updatedAt = "2026-01-01T00:00:00Z",
+                    retiredAt = "2026-01-01T00:00:00Z",
+                ),
+            ),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("2026-07-01", deserialized.settings.vacationStartDate)
+        assertEquals("2026-01-01T00:00:00Z", deserialized.songs[0].retiredAt)
+    }
+
+    @Test
+    fun `ignoreUnknownKeys allows forward-compatible imports`() {
+        val jsonWithExtra = """
+            {
+                "version": 1,
+                "exportedAt": "2026-06-22T00:00:00Z",
+                "futureField": "ignored",
+                "settings": {
+                    "practiceDays": ["TUESDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "dynamicColor": false,
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(jsonWithExtra)
+        assertEquals(1, result.version)
+        assertEquals(listOf("TUESDAY"), result.settings.practiceDays)
+    }
+}

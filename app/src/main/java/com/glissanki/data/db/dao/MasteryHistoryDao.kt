@@ -28,4 +28,10 @@ interface MasteryHistoryDao {
 
     @Query("SELECT * FROM mastery_history WHERE practice_log_id = :logId")
     suspend fun getByPracticeLogId(logId: String): List<MasteryHistoryEntity>
+
+    @Query("SELECT * FROM mastery_history ORDER BY changed_at DESC")
+    suspend fun getAll(): List<MasteryHistoryEntity>
+
+    @Query("DELETE FROM mastery_history")
+    suspend fun deleteAll()
 }

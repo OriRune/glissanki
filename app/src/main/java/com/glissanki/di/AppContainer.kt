@@ -2,6 +2,7 @@ package com.glissanki.di
 
 import android.content.Context
 import com.glissanki.data.db.GlissankiDatabase
+import com.glissanki.data.repository.BackupRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -141,6 +142,22 @@ class AppContainer(val context: Context) {
             context = context,
             settingsRepository = settingsRepository,
             scope = applicationScope,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Backup (M16)
+    // -------------------------------------------------------------------------
+
+    val backupRepository: BackupRepository by lazy {
+        BackupRepository(
+            database = database,
+            songDao = database.songDao(),
+            practiceLogDao = database.practiceLogDao(),
+            masteryHistoryDao = database.masteryHistoryDao(),
+            scheduledTaskDao = database.scheduledTaskDao(),
+            settingsRepository = settingsRepository,
+            onRecalculate = { recalculateTodaySchedule() },
         )
     }
 

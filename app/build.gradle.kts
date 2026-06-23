@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
@@ -68,6 +69,9 @@ dependencies {
 
     // Charts (Stats screen — M15)
     implementation(libs.vico.compose.m3)
+
+    // JSON serialization (Backup — M16)
+    implementation(libs.kotlinx.serialization.json)
 
     // Navigation
     implementation(libs.androidx.navigation.compose)

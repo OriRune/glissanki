@@ -51,4 +51,10 @@ interface ScheduledTaskDao {
 
     @Query("SELECT * FROM scheduled_tasks ORDER BY scheduled_date ASC")
     suspend fun getAll(): List<ScheduledTaskEntity>
+
+    @Query("DELETE FROM scheduled_task_songs")
+    suspend fun deleteAllTaskSongs()
+
+    @Query("DELETE FROM scheduled_tasks")
+    suspend fun deleteAll()
 }

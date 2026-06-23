@@ -61,4 +61,7 @@ interface PracticeLogDao {
 
     @Query("SELECT * FROM practice_logs ORDER BY completed_at DESC")
     suspend fun getAll(): List<PracticeLogEntity>
+
+    @Query("DELETE FROM practice_logs")
+    suspend fun deleteAll()
 }

@@ -30,6 +30,61 @@ object StreakCalculator {
      * @param vacationStart inclusive start of the vacation range, or null when not set.
      * @param vacationEnd inclusive end of the vacation range, or null when not set.
      */
+    /**
+     * Returns the longest streak ever recorded.
+     *
+     * Uses the same practice-day and vacation-skip rules as [currentStreak]. Walks backward
+     * from [today] over the same [MAX_ITERATIONS] window, tracking the longest consecutive
+     * run of scheduled practice days that were practiced. If [today] is a practice day that
+     * has not yet been practiced it is skipped without resetting the running counter —
+     * consistent with [currentStreak].
+     */
+    fun longestStreak(
+        practicedDates: Set<LocalDate>,
+        practiceDays: Set<DayOfWeek>,
+        today: LocalDate,
+        vacationEnabled: Boolean,
+        vacationStart: LocalDate?,
+        vacationEnd: LocalDate?,
+    ): Int {
+        var current = 0
+        var longest = 0
+        var date = today
+        var iterations = 0
+
+        while (iterations < MAX_ITERATIONS) {
+            iterations++
+
+            if (vacationEnabled
+                && vacationStart != null
+                && vacationEnd != null
+                && !date.isBefore(vacationStart)
+                && !date.isAfter(vacationEnd)
+            ) {
+                date = date.minusDays(1)
+                continue
+            }
+
+            if (date.dayOfWeek !in practiceDays) {
+                date = date.minusDays(1)
+                continue
+            }
+
+            when {
+                date in practicedDates -> {
+                    current++
+                    if (current > longest) longest = current
+                }
+                date == today -> { /* today not yet practiced — skip without resetting */ }
+                else -> current = 0  // past practice day with no log — reset running counter
+            }
+
+            date = date.minusDays(1)
+        }
+
+        return longest
+    }
+
     fun currentStreak(
         practicedDates: Set<LocalDate>,
         practiceDays: Set<DayOfWeek>,

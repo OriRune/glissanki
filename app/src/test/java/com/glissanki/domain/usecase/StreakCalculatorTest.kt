@@ -32,7 +32,7 @@ class StreakCalculatorTest {
 
     private val allDays: Set<DayOfWeek> = DayOfWeek.entries.toSet()
 
-    /** Helper to reduce boilerplate in test cases. */
+    /** Helper for currentStreak to reduce boilerplate in test cases. */
     private fun streak(
         practiced: Set<LocalDate> = emptySet(),
         practiceDays: Set<DayOfWeek> = allDays,
@@ -179,6 +179,92 @@ class StreakCalculatorTest {
         val weekends = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
         val practiced = setOf(TODAY.minusDays(1), TODAY.minusDays(2)) // Sun + Sat
         assertEquals(2, streak(practiced = practiced, practiceDays = weekends))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // longestStreak
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** Helper for longestStreak to reduce boilerplate in test cases. */
+    private fun longest(
+        practiced: Set<LocalDate> = emptySet(),
+        practiceDays: Set<DayOfWeek> = allDays,
+        vacationEnabled: Boolean = false,
+        vacationStart: LocalDate? = null,
+        vacationEnd: LocalDate? = null,
+    ): Int = StreakCalculator.longestStreak(
+        practicedDates = practiced,
+        practiceDays = practiceDays,
+        today = TODAY,
+        vacationEnabled = vacationEnabled,
+        vacationStart = vacationStart,
+        vacationEnd = vacationEnd,
+    )
+
+    @Test
+    fun `longestStreak empty log returns zero`() {
+        assertEquals(0, longest())
+    }
+
+    @Test
+    fun `longestStreak single practiced day returns one`() {
+        assertEquals(1, longest(practiced = setOf(TODAY.minusDays(3))))
+    }
+
+    @Test
+    fun `longestStreak today unpracticed does not reset counter`() {
+        // Days 1-3 practiced, today (0) not yet — longest should be 3, not 0.
+        val practiced = (1..3).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(3, longest(practiced = practiced))
+    }
+
+    @Test
+    fun `longestStreak past run longer than current`() {
+        // A 5-day run 3 weeks ago, then a gap, then a 2-day run ending yesterday.
+        val longRun = (15..19).map { TODAY.minusDays(it.toLong()) }.toSet() // days 15-19
+        val shortRun = (1..2).map { TODAY.minusDays(it.toLong()) }.toSet()  // days 1-2
+        assertEquals(5, longest(practiced = longRun + shortRun))
+    }
+
+    @Test
+    fun `longestStreak consecutive run all days`() {
+        val practiced = (0 until 7).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(7, longest(practiced = practiced))
+    }
+
+    @Test
+    fun `longestStreak vacation gap does not break run`() {
+        // Days 0-5 practiced, vacation covers day 3.
+        // Vacation days are transparent — they don't break the run and don't add to the count.
+        // Practiced days: 0, 1, 2, 4, 5 (5 days). Day 3 vacations-over and is skipped.
+        // Expected longest = 5 (not 6 — vacation day itself doesn't increment the counter).
+        val practiced = (0..5).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(
+            5,
+            longest(
+                practiced = practiced,
+                vacationEnabled = true,
+                vacationStart = TODAY.minusDays(3),
+                vacationEnd = TODAY.minusDays(3),
+            ),
+        )
+    }
+
+    @Test
+    fun `longestStreak non-practice day gap does not break run`() {
+        // Practice Mon-Sat only. TODAY = Monday. Sunday = TODAY-1 skipped. Saturday = TODAY-2 practiced.
+        val weekdaysSat = DayOfWeek.entries.filter { it != DayOfWeek.SUNDAY }.toSet()
+        val practiced = setOf(TODAY, TODAY.minusDays(2)) // Mon + Sat
+        // Mon(1) + Sunday(skip) + Sat(1) → longest 2.
+        assertEquals(2, longest(practiced = practiced, practiceDays = weekdaysSat))
+    }
+
+    @Test
+    fun `longestStreak two separate runs picks the longer one`() {
+        // Run A (days 20-23) = 4; Run B (days 5-7) = 3. Expect 4.
+        val runA = (20..23).map { TODAY.minusDays(it.toLong()) }.toSet()
+        val runB = (5..7).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(4, longest(practiced = runA + runB))
     }
 
     @Test

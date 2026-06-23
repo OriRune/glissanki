@@ -65,6 +65,10 @@ class SongRepository(
     fun observeMasteryHistory(songId: String): Flow<List<MasteryHistoryEntry>> =
         masteryHistoryDao.observeBySong(songId).map { entries -> entries.map { it.toDomain() } }
 
+    /** Emits all mastery history entries (newest first) whenever they change — used by StatsViewModel. */
+    val observeAllMasteryHistory: Flow<List<MasteryHistoryEntry>> =
+        masteryHistoryDao.observeAll().map { entries -> entries.map { it.toDomain() } }
+
     // -------------------------------------------------------------------------
     // Suspend — one-shot reads
     // -------------------------------------------------------------------------

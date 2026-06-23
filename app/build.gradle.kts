@@ -66,6 +66,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
 
+    // Charts (Stats screen — M15)
+    implementation(libs.vico.compose.m3)
+
     // Navigation
     implementation(libs.androidx.navigation.compose)
 

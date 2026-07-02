@@ -19,8 +19,6 @@ import java.time.DayOfWeek
  * @param notificationMinute Minute for the reminder (0–59). Default 0.
  * @param themeMode          App appearance mode. Default [ThemeMode.SYSTEM].
  * @param paletteId          Id of the active color palette. Default [DEFAULT_PALETTE_ID].
- * @param dynamicColor       Whether to use Material You wallpaper-derived colors on
- *                           Android 12+ (overrides [paletteId] when true). Default false.
  * @param vacationModeEnabled Whether vacation mode is active (suppresses scheduling).
  * @param vacationStartDate  ISO date string ("yyyy-MM-dd") or null.
  * @param vacationEndDate    ISO date string ("yyyy-MM-dd") or null.
@@ -29,6 +27,10 @@ import java.time.DayOfWeek
  * @param debugLoggingEnabled  Whether verbose debug logging is emitted to Logcat.
  * @param repertoireSortMode      How the active-songs list is organised on the Repertoire screen.
  * @param masteryIndicatorStyle   Visual style of mastery-level indicators (developer comparison).
+ * @param optionalReviewsEnabled  Whether the scheduler auto-fills empty slots with not-due songs
+ *                                as optional reviews. Default true; users can turn this off.
+ * @param userInstruments         Instruments the user plays, persisted from onboarding and used
+ *                                to seed the instrument dropdown in song entry.
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -39,7 +41,6 @@ data class Settings(
     val notificationMinute: Int,
     val themeMode: ThemeMode,
     val paletteId: String,
-    val dynamicColor: Boolean,
     val vacationModeEnabled: Boolean,
     val vacationStartDate: String?,
     val vacationEndDate: String?,
@@ -48,6 +49,8 @@ data class Settings(
     val debugLoggingEnabled: Boolean,
     val repertoireSortMode: RepertoireSortMode,
     val masteryIndicatorStyle: MasteryIndicatorStyle,
+    val optionalReviewsEnabled: Boolean,
+    val userInstruments: List<String>,
 ) {
     companion object {
         /** Sentinel used as the initial / placeholder value before DataStore emits. */
@@ -60,7 +63,6 @@ data class Settings(
             notificationMinute = 0,
             themeMode = ThemeMode.SYSTEM,
             paletteId = DEFAULT_PALETTE_ID,
-            dynamicColor = false,
             vacationModeEnabled = false,
             vacationStartDate = null,
             vacationEndDate = null,
@@ -69,6 +71,8 @@ data class Settings(
             debugLoggingEnabled = false,
             repertoireSortMode = RepertoireSortMode.ALPHABETICAL,
             masteryIndicatorStyle = MasteryIndicatorStyle.GRADUATED_OPACITY,
+            optionalReviewsEnabled = true,
+            userInstruments = emptyList(),
         )
     }
 }

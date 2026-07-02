@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.SongRepository
+import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
  */
 class SongEditViewModel(
     private val repo: SongRepository,
+    private val settingsRepo: SettingsRepository,
     private val songId: String?,
 ) : ViewModel() {
 
@@ -72,10 +75,19 @@ class SongEditViewModel(
         .map { songs -> songs.map { it.arranger }.filter { it.isNotBlank() }.toSortedDistinctList() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Distinct non-blank instrument strings, sorted alphabetically. */
-    val distinctInstruments: StateFlow<List<String>> = repo.observeAllSongs
-        .map { songs -> songs.map { it.instrument }.filter { it.isNotBlank() }.toSortedDistinctList() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /**
+     * Distinct non-blank instrument strings, sorted alphabetically.
+     *
+     * Merges instruments derived from existing songs with the user's persisted
+     * instrument list from onboarding, so the dropdown is pre-populated even before
+     * any songs have been added.
+     */
+    val distinctInstruments: StateFlow<List<String>> = combine(
+        repo.observeAllSongs.map { songs -> songs.map { it.instrument }.filter { it.isNotBlank() } },
+        settingsRepo.settings.map { it.userInstruments },
+    ) { fromSongs, fromSettings ->
+        (fromSettings + fromSongs).toSortedDistinctList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * The instrument of the most recently created song, or empty string if none.
@@ -98,6 +110,7 @@ class SongEditViewModel(
         instrument: String,
         difficulty: Int,
         masteryLevel: MasteryLevel,
+        scheduleDoubleSessions: Boolean = false,
     ) {
         viewModelScope.launch {
             try {
@@ -109,6 +122,7 @@ class SongEditViewModel(
                         difficulty = difficulty,
                         masteryLevel = masteryLevel,
                         arranger = arranger,
+                        scheduleDoubleSessions = scheduleDoubleSessions,
                     )
                 } else {
                     val current = song.value ?: return@launch
@@ -120,6 +134,7 @@ class SongEditViewModel(
                             instrument = instrument,
                             difficulty = difficulty,
                             masteryLevel = masteryLevel,
+                            scheduleDoubleSessions = scheduleDoubleSessions,
                         )
                     )
                 }
@@ -139,6 +154,7 @@ class SongEditViewModel(
                 val app = this[APPLICATION_KEY] as GlissankiApplication
                 SongEditViewModel(
                     repo = app.container.songRepository,
+                    settingsRepo = app.container.settingsRepository,
                     songId = createSavedStateHandle()[ARG_SONG_ID],
                 )
             }

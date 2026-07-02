@@ -96,7 +96,7 @@ internal fun UnscheduledLogDialog(
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
                             },
-                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            colors = glissankiTextFieldColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
@@ -165,6 +165,7 @@ internal fun UnscheduledLogDialog(
                         value = notes,
                         onValueChange = { notes = it },
                         label = { Text("Notes") },
+                        colors = glissankiTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                     )

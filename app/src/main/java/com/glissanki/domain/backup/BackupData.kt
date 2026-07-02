@@ -33,7 +33,8 @@ data class BackupSettings(
     val notificationMinute: Int,
     val themeMode: String,
     val paletteId: String,
-    val dynamicColor: Boolean,
+    /** Retained for backup format compatibility; no longer applied on import. Defaults to false. */
+    val dynamicColor: Boolean = false,
     val vacationModeEnabled: Boolean,
     val vacationStartDate: String?,
     val vacationEndDate: String?,

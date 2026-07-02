@@ -26,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.glissanki.ui.components.GlissankiCard
+import com.glissanki.ui.components.GlissankiCardEmphasis
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.theme.Spacing
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +42,8 @@ import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProdu
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
+import androidx.compose.ui.text.TextStyle
+import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import com.glissanki.domain.usecase.InstrumentTotal
 import com.glissanki.domain.usecase.MasterySparkline
 import com.glissanki.domain.usecase.SongTotal
@@ -112,7 +116,16 @@ private fun StatsContent(uiState: StatsUiState) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // ── Summary ──────────────────────────────────────────────────────────
         item(key = "section_summary") { SectionHeader("Summary") }
-        item(key = "summary") { SummarySection(uiState = uiState) }
+        item(key = "summary") {
+            GlissankiCard(
+                emphasis = GlissankiCardEmphasis.Standard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.screenHorizontal),
+            ) {
+                SummarySection(uiState = uiState)
+            }
+        }
 
         // ── Practice time over time ──────────────────────────────────────────
         if (uiState.weekly.isNotEmpty()) {
@@ -197,7 +210,7 @@ private fun SummarySection(uiState: StatsUiState) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+            .padding(Spacing.m),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs + Spacing.xs),
     ) {
         MetricRow(label = "Total practice time", value = formatMinutes(uiState.totalMinutes))
@@ -257,12 +270,19 @@ private fun WeeklyChart(
         buckets.getOrNull(x.toInt())?.weekStart?.format(weekLabelFormatter) ?: ""
     }
     val startFormatter = CartesianValueFormatter { _, y, _ -> yLabel(y.toFloat()) }
+    val axisLabel = rememberTextComponent(style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant))
 
     CartesianChartHost(
         chart = rememberCartesianChart(
             rememberColumnCartesianLayer(),
-            startAxis = VerticalAxis.rememberStart(valueFormatter = startFormatter),
-            bottomAxis = HorizontalAxis.rememberBottom(valueFormatter = bottomFormatter),
+            startAxis = VerticalAxis.rememberStart(
+                label = axisLabel,
+                valueFormatter = startFormatter,
+            ),
+            bottomAxis = HorizontalAxis.rememberBottom(
+                label = axisLabel,
+                valueFormatter = bottomFormatter,
+            ),
         ),
         modelProducer = modelProducer,
         modifier = Modifier
@@ -343,12 +363,19 @@ private fun ByInstrumentChart(instruments: List<InstrumentTotal>) {
         instruments.getOrNull(x.toInt())?.instrument ?: ""
     }
     val startFormatter = CartesianValueFormatter { _, y, _ -> formatMinutes(y.toInt()) }
+    val axisLabel = rememberTextComponent(style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant))
 
     CartesianChartHost(
         chart = rememberCartesianChart(
             rememberColumnCartesianLayer(),
-            startAxis = VerticalAxis.rememberStart(valueFormatter = startFormatter),
-            bottomAxis = HorizontalAxis.rememberBottom(valueFormatter = bottomFormatter),
+            startAxis = VerticalAxis.rememberStart(
+                label = axisLabel,
+                valueFormatter = startFormatter,
+            ),
+            bottomAxis = HorizontalAxis.rememberBottom(
+                label = axisLabel,
+                valueFormatter = bottomFormatter,
+            ),
         ),
         modelProducer = modelProducer,
         modifier = Modifier

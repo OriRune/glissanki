@@ -254,23 +254,31 @@ class BasicPracticeScheduler : PracticeScheduler {
                 isOptionalReview = false,
             )
             slotsRemaining--
+            // Double sessions: emit a second solo slot for flagged songs when space allows.
+            if (song.scheduleDoubleSessions && slotsRemaining > 0) {
+                result += makeSoloDraft(date, s, settings, isOptionalReview = false)
+                slotsRemaining--
+            }
         }
 
         // ── Optional reviews ──────────────────────────────────────────────────
-        val optQueue = ArrayDeque(notDue)
-        while (optQueue.isNotEmpty() && slotsRemaining > 0) {
-            val s = optQueue.removeFirst()
-            val song = songById[s.songId] ?: continue
-            result += maybeGroup(
-                primary = s,
-                primarySong = song,
-                queue = optQueue,
-                songById = songById,
-                date = date,
-                settings = settings,
-                isOptionalReview = true,
-            )
-            slotsRemaining--
+        // Skipped entirely when the user has disabled optional reviews in Settings.
+        if (settings.optionalReviewsEnabled) {
+            val optQueue = ArrayDeque(notDue)
+            while (optQueue.isNotEmpty() && slotsRemaining > 0) {
+                val s = optQueue.removeFirst()
+                val song = songById[s.songId] ?: continue
+                result += maybeGroup(
+                    primary = s,
+                    primarySong = song,
+                    queue = optQueue,
+                    songById = songById,
+                    date = date,
+                    settings = settings,
+                    isOptionalReview = true,
+                )
+                slotsRemaining--
+            }
         }
 
         return result
@@ -319,6 +327,7 @@ class BasicPracticeScheduler : PracticeScheduler {
     private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
         song.masteryLevel.level >= 6 &&
             !song.needsMoreFrequentPractice &&
+            !song.scheduleDoubleSessions &&   // double-session songs always get their own slot
             score.ratingModifier < 1.25 &&   // mostRecentRating != HARD
             score.score < 1.25
 

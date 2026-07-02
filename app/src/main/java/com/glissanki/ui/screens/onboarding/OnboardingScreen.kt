@@ -17,12 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.Settings
@@ -42,6 +50,7 @@ import com.glissanki.ui.components.NotificationTimeRow
 import com.glissanki.ui.components.PracticeDaysRow
 import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.SwitchRow
+import com.glissanki.ui.components.glissankiTextFieldColors
 import java.time.DayOfWeek
 
 /**
@@ -53,7 +62,8 @@ import java.time.DayOfWeek
  *   2 Session length — minutes per session ([StepperRow])
  *   3 Max sessions   — sessions per day ([StepperRow])
  *   4 Notifications  — opt-in + reminder time ([SwitchRow] + [NotificationTimeRow])
- *   5 Finish         — summary + "Get Started"
+ *   5 Instruments    — what instruments the user plays (multi-select + custom entry)
+ *   6 Finish         — summary + "Get Started"
  *
  * All draft state is held locally in Compose state seeded from [Settings.DEFAULT].
  * Nothing is persisted until the user taps "Get Started" ([OnboardingViewModel.complete])
@@ -75,6 +85,7 @@ fun OnboardingScreen(
     var notificationsEnabled by remember { mutableStateOf(Settings.DEFAULT.notificationsEnabled) }
     var notifHour by remember { mutableStateOf(Settings.DEFAULT.notificationHour) }
     var notifMinute by remember { mutableStateOf(Settings.DEFAULT.notificationMinute) }
+    var selectedInstruments by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var step by remember { mutableStateOf(0) }
 
@@ -143,13 +154,32 @@ fun OnboardingScreen(
                         onEnabledChange = { notificationsEnabled = it },
                         onTimeSet = { h, m -> notifHour = h; notifMinute = m },
                     )
-                    5 -> FinishStep(
+                    5 -> InstrumentsStep(
+                        selectedInstruments = selectedInstruments,
+                        onToggle = { instrument ->
+                            selectedInstruments = if (instrument in selectedInstruments) {
+                                selectedInstruments - instrument
+                            } else {
+                                selectedInstruments + instrument
+                            }
+                        },
+                        onAddCustom = { instrument ->
+                            if (instrument.isNotBlank() && instrument !in selectedInstruments) {
+                                selectedInstruments = selectedInstruments + instrument
+                            }
+                        },
+                        onRemove = { instrument ->
+                            selectedInstruments = selectedInstruments - instrument
+                        },
+                    )
+                    6 -> FinishStep(
                         practiceDays = practiceDays,
                         sessionLength = sessionLength,
                         maxSessions = maxSessions,
                         notificationsEnabled = notificationsEnabled,
                         notifHour = notifHour,
                         notifMinute = notifMinute,
+                        instruments = selectedInstruments,
                     )
                 }
                 Spacer(modifier = Modifier.height(Spacing.l))
@@ -177,6 +207,7 @@ fun OnboardingScreen(
                         notificationsEnabled = notificationsEnabled,
                         notificationHour = notifHour,
                         notificationMinute = notifMinute,
+                        userInstruments = selectedInstruments,
                     )
                     onFinished()
                 }) {
@@ -191,7 +222,7 @@ fun OnboardingScreen(
 // Step indicator (dot-row)
 // ─────────────────────────────────────────────────────────────────────────────
 
-private const val TOTAL_STEPS = 5 // indices 0..5
+private const val TOTAL_STEPS = 6 // indices 0..6
 
 /**
  * A row of [totalSteps] dots. Dots at indices ≤ [currentStep] are filled with
@@ -405,6 +436,7 @@ private fun FinishStep(
     notificationsEnabled: Boolean,
     notifHour: Int,
     notifMinute: Int,
+    instruments: List<String>,
 ) {
     Column {
         Text(
@@ -423,6 +455,10 @@ private fun FinishStep(
         SummaryRow(
             label = "Reminder",
             value = if (notificationsEnabled) "%02d:%02d".format(notifHour, notifMinute) else "Off",
+        )
+        SummaryRow(
+            label = "Instruments",
+            value = instruments.ifEmpty { listOf("None selected") }.joinToString(", "),
         )
         Spacer(modifier = Modifier.height(Spacing.l))
         Text(
@@ -448,6 +484,140 @@ private fun SummaryRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.primary,
         )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Step 5 — Instruments
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Onboarding step that lets the user pick which instruments they play.
+ *
+ * Displays a two-column grid of [FilterChip]s for [STANDARD_ORCHESTRA_INSTRUMENTS].
+ * Selected instruments appear at the top as removable [InputChip]s. A free-text
+ * [OutlinedTextField] allows adding custom entries not in the standard list.
+ */
+@Composable
+private fun InstrumentsStep(
+    selectedInstruments: List<String>,
+    onToggle: (String) -> Unit,
+    onAddCustom: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    var customInput by remember { mutableStateOf("") }
+
+    Column {
+        Text(
+            text = "What do you play?",
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Spacer(modifier = Modifier.height(Spacing.s))
+        Text(
+            text = "Select all that apply. You can add more later in the Settings tab.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // ── Selected instruments (removable chips) ────────────────────────────
+        if (selectedInstruments.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(Spacing.l))
+            Text(
+                text = "Selected",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            val chunkedSelected = selectedInstruments.chunked(2)
+            chunkedSelected.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                ) {
+                    row.forEach { instrument ->
+                        InputChip(
+                            selected = true,
+                            onClick = { onRemove(instrument) },
+                            label = { Text(instrument) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // ── Standard instrument chip grid ─────────────────────────────────────
+        Spacer(modifier = Modifier.height(Spacing.l))
+        Text(
+            text = "Standard instruments",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(Spacing.xs))
+        val chunked = STANDARD_ORCHESTRA_INSTRUMENTS.chunked(2)
+        chunked.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+            ) {
+                row.forEach { instrument ->
+                    FilterChip(
+                        selected = instrument in selectedInstruments,
+                        onClick = { onToggle(instrument) },
+                        label = { Text(instrument) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+
+        // ── Custom instrument entry ───────────────────────────────────────────
+        Spacer(modifier = Modifier.height(Spacing.l))
+        Text(
+            text = "Not listed? Add your own",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(Spacing.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            OutlinedTextField(
+                value = customInput,
+                onValueChange = { customInput = it },
+                label = { Text("Instrument name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        val trimmed = customInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            onAddCustom(trimmed)
+                            customInput = ""
+                        }
+                    },
+                ),
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    val trimmed = customInput.trim()
+                    if (trimmed.isNotBlank()) {
+                        onAddCustom(trimmed)
+                        customInput = ""
+                    }
+                },
+                enabled = customInput.isNotBlank(),
+            ) { Text("Add") }
+        }
     }
 }
 

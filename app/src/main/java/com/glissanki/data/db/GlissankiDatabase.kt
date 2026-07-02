@@ -24,7 +24,7 @@ import com.glissanki.data.db.entities.SongEntity
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -44,6 +44,15 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the [scheduleDoubleSessions] column to the songs table (false/0 default). */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE songs ADD COLUMN schedule_double_sessions INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -53,7 +62,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

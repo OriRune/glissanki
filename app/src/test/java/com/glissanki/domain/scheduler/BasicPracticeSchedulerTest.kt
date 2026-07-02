@@ -1,7 +1,9 @@
 package com.glissanki.domain.scheduler
 
+import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
@@ -58,14 +60,17 @@ class BasicPracticeSchedulerTest {
         notificationHour = 18,
         notificationMinute = 0,
         themeMode = ThemeMode.SYSTEM,
-        paletteId = "deep_purple",
-        dynamicColor = false,
+        paletteId = "parchment_journal",
         vacationModeEnabled = false,
         vacationStartDate = null,
         vacationEndDate = null,
         onboardingComplete = true,
         developerModeEnabled = false,
         debugLoggingEnabled = false,
+        repertoireSortMode = RepertoireSortMode.ALPHABETICAL,
+        masteryIndicatorStyle = MasteryIndicatorStyle.GRADUATED_OPACITY,
+        optionalReviewsEnabled = true,
+        userInstruments = emptyList(),
     )
 
     private fun song(

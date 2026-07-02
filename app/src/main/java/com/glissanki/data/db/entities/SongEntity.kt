@@ -40,6 +40,9 @@ data class SongEntity(
     @ColumnInfo(name = "needs_more_frequent_practice")
     val needsMoreFrequentPractice: Boolean,
 
+    @ColumnInfo(name = "schedule_double_sessions")
+    val scheduleDoubleSessions: Boolean = false,
+
     @ColumnInfo(name = "status")
     val status: String,
 

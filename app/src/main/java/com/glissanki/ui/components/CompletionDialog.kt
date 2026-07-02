@@ -127,6 +127,7 @@ internal fun CompletionDialog(
                         value = notesBySlot[slot.songId] ?: "",
                         onValueChange = { notesBySlot[slot.songId] = it },
                         label = { Text("Notes") },
+                        colors = glissankiTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                     )

@@ -14,6 +14,11 @@ local.properties
 *.aab
 *.ap_
 
+# Signing — never commit keystores or credentials
+*.jks
+*.keystore
+keystore.properties
+
 # Proguard
 proguard/
 

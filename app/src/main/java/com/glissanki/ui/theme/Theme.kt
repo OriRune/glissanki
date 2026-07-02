@@ -1,47 +1,38 @@
 package com.glissanki.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
 
 /**
  * Glissanki Material 3 theme.
  *
- * Color resolution priority:
- * 1. If [dynamicColor] is true **and** running on Android 12+ (API 31), use
- *    wallpaper-derived Material You colors — the [palette] parameter is ignored.
- * 2. Otherwise, use the [palette]'s light or dark [ColorScheme] based on [darkTheme].
+ * Selects the correct [ColorScheme] from [palette] based on [darkTheme], then
+ * provides both the Material [MaterialTheme] and the Glissanki-specific design
+ * tokens via [LocalGlissankiColors] so every composable in the tree can access
+ * both [MaterialTheme.colorScheme] (standard M3 roles) and
+ * [MaterialTheme.glissanki] (rating / warning tokens with no M3 equivalent).
  *
- * [dynamicColor] defaults to **false** so the chosen brand palette is always
- * visible. Users can opt into Material You in Settings ▸ Appearance.
- *
- * [palette] defaults to [DEFAULT_PALETTE_ID] resolved from [GlissankiPalettes].
- * [MainActivity] resolves the persisted palette and passes it in explicitly.
+ * Dynamic color (Material You / wallpaper-derived colours) has been removed from
+ * the user-facing app so that the curated Warm Practice Journal palettes are
+ * always applied consistently across devices.
  */
 @Composable
 fun GlissankiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
     palette: GlissankiPalette = paletteById(DEFAULT_PALETTE_ID),
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> palette.dark
-        else      -> palette.light
-    }
+    val colorScheme = if (darkTheme) palette.dark else palette.light
+    val tokens      = if (darkTheme) palette.darkTokens else palette.lightTokens
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography  = Typography,
-        shapes      = GlissankiShapes,
-        content     = content,
-    )
+    CompositionLocalProvider(LocalGlissankiColors provides tokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography  = Typography,
+            shapes      = GlissankiShapes,
+            content     = content,
+        )
+    }
 }

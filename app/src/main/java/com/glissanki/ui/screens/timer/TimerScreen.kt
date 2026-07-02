@@ -1,5 +1,6 @@
 package com.glissanki.ui.screens.timer
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,15 +29,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.glissanki.ui.theme.Spacing
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.components.CompletionDialog
+import com.glissanki.ui.components.GlissankiCard
+import com.glissanki.ui.components.GlissankiCardEmphasis
 import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.UnscheduledLogDialog
+import com.glissanki.ui.components.glissankiTextFieldColors
+import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.theme.glissanki
 
 /**
  * Timer screen — M12 implementation.
@@ -95,6 +103,15 @@ fun TimerScreen(
         }
     }
 
+    val glissanki = MaterialTheme.glissanki
+    val parchmentGradient = Brush.verticalGradient(
+        colors = listOf(
+            glissanki.backgroundBase,
+            glissanki.surfacePaper,
+            glissanki.backgroundBase,
+        ),
+    )
+
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Timer") })
@@ -103,47 +120,67 @@ fun TimerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center,
+                .padding(innerPadding)
+                .background(parchmentGradient),
         ) {
-            when (phase) {
-                TimerPhase.IDLE -> IdleContent(
-                    task = task,
-                    activeSongs = activeSongs,
-                    selectedSongId = selectedSongId,
-                    selectedDurationMinutes = selectedDurationMinutes,
-                    onSelectSong = { viewModel.selectSong(it) },
-                    onSetDuration = { viewModel.setDuration(it) },
-                    onStart = { viewModel.start() },
-                )
-                TimerPhase.PREP -> CountdownContent(
-                    label = "Get ready",
-                    displayText = remainingSeconds.toString(),
-                    isPaused = false,
-                    canPause = false,
-                    onPause = {},
-                    onResume = {},
-                    onCancel = { viewModel.cancel() },
-                )
-                TimerPhase.RUNNING -> CountdownContent(
-                    label = "Practicing",
-                    displayText = formatCountdown(remainingSeconds),
-                    isPaused = false,
-                    canPause = true,
-                    onPause = { viewModel.pause() },
-                    onResume = {},
-                    onCancel = { viewModel.cancel() },
-                )
-                TimerPhase.PAUSED -> CountdownContent(
-                    label = "Paused",
-                    displayText = formatCountdown(remainingSeconds),
-                    isPaused = true,
-                    canPause = false,
-                    onPause = {},
-                    onResume = { viewModel.resume() },
-                    onCancel = { viewModel.cancel() },
-                )
-                TimerPhase.COMPLETED -> CompletedContent()
+            // ── Decorative musical motifs in the blank space above/below ──────
+            TimerMotifRow(
+                motifs = "♩  ♫  ♩",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp),
+            )
+            TimerMotifRow(
+                motifs = "♪  ♬  ♪",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 48.dp),
+            )
+
+            // ── Phase content — centred in the remaining space ────────────────
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (phase) {
+                    TimerPhase.IDLE -> IdleContent(
+                        task = task,
+                        activeSongs = activeSongs,
+                        selectedSongId = selectedSongId,
+                        selectedDurationMinutes = selectedDurationMinutes,
+                        onSelectSong = { viewModel.selectSong(it) },
+                        onSetDuration = { viewModel.setDuration(it) },
+                        onStart = { viewModel.start() },
+                    )
+                    TimerPhase.PREP -> CountdownContent(
+                        label = "Get ready",
+                        displayText = remainingSeconds.toString(),
+                        isPaused = false,
+                        canPause = false,
+                        onPause = {},
+                        onResume = {},
+                        onCancel = { viewModel.cancel() },
+                    )
+                    TimerPhase.RUNNING -> CountdownContent(
+                        label = "Practicing",
+                        displayText = formatCountdown(remainingSeconds),
+                        isPaused = false,
+                        canPause = true,
+                        onPause = { viewModel.pause() },
+                        onResume = {},
+                        onCancel = { viewModel.cancel() },
+                    )
+                    TimerPhase.PAUSED -> CountdownContent(
+                        label = "Paused",
+                        displayText = formatCountdown(remainingSeconds),
+                        isPaused = true,
+                        canPause = false,
+                        onPause = {},
+                        onResume = { viewModel.resume() },
+                        onCancel = { viewModel.cancel() },
+                    )
+                    TimerPhase.COMPLETED -> CompletedContent()
+                }
             }
         }
     }
@@ -164,100 +201,107 @@ private fun IdleContent(
     onSetDuration: (Int) -> Unit,
     onStart: () -> Unit,
 ) {
-    Column(
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Standard,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.l),
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        if (task != null) {
-            // Scheduled mode: show task summary.
-            val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
-            Text(
-                text = "Scheduled session",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = formatCountdown(totalMinutes * 60),
-                style = MaterialTheme.typography.displayMedium,
-            )
-            Spacer(modifier = Modifier.height(Spacing.s))
-            Button(
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Start") }
-        } else {
-            // Standalone mode: song picker + duration stepper.
-            Text(
-                text = "Practice Timer",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            // Optional song dropdown.
-            var songDropdownExpanded by remember { mutableStateOf(false) }
-            val selectedSong = activeSongs.firstOrNull { it.id == selectedSongId }
-            ExposedDropdownMenuBox(
-                expanded = songDropdownExpanded,
-                onExpandedChange = { songDropdownExpanded = it },
-            ) {
-                OutlinedTextField(
-                    value = selectedSong?.title ?: "No song pre-selected",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Song (optional)") },
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
-                    },
-                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.l),
+        ) {
+            if (task != null) {
+                // Scheduled mode: show task summary.
+                val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
+                Text(
+                    text = "Scheduled session",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                ExposedDropdownMenu(
+                Text(
+                    text = formatCountdown(totalMinutes * 60),
+                    style = MaterialTheme.typography.displayMedium,
+                )
+                Spacer(modifier = Modifier.height(Spacing.s))
+                Button(
+                    onClick = onStart,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Start") }
+            } else {
+                // Standalone mode: song picker + duration stepper.
+                Text(
+                    text = "Practice Timer",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                // Optional song dropdown.
+                var songDropdownExpanded by remember { mutableStateOf(false) }
+                val selectedSong = activeSongs.firstOrNull { it.id == selectedSongId }
+                ExposedDropdownMenuBox(
                     expanded = songDropdownExpanded,
-                    onDismissRequest = { songDropdownExpanded = false },
+                    onExpandedChange = { songDropdownExpanded = it },
                 ) {
-                    // "None" option.
-                    DropdownMenuItem(
-                        text = { Text("No song pre-selected") },
-                        onClick = {
-                            onSelectSong(null)
-                            songDropdownExpanded = false
+                    OutlinedTextField(
+                        value = selectedSong?.title ?: "No song pre-selected",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Song (optional)") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
                         },
-                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                        colors = glissankiTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     )
-                    activeSongs.forEach { song ->
+                    ExposedDropdownMenu(
+                        expanded = songDropdownExpanded,
+                        onDismissRequest = { songDropdownExpanded = false },
+                    ) {
+                        // "None" option.
                         DropdownMenuItem(
-                            text = { Text(song.title) },
+                            text = { Text("No song pre-selected") },
                             onClick = {
-                                onSelectSong(song.id)
+                                onSelectSong(null)
                                 songDropdownExpanded = false
                             },
                             contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                         )
+                        activeSongs.forEach { song ->
+                            DropdownMenuItem(
+                                text = { Text(song.title) },
+                                onClick = {
+                                    onSelectSong(song.id)
+                                    songDropdownExpanded = false
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                            )
+                        }
                     }
                 }
+
+                // Duration stepper (5-min steps, 5–180 min).
+                StepperRow(
+                    label = "Duration",
+                    value = selectedDurationMinutes,
+                    unit = "min",
+                    min = 5,
+                    max = 180,
+                    step = 5,
+                    onDecrement = { onSetDuration(selectedDurationMinutes - 5) },
+                    onIncrement = { onSetDuration(selectedDurationMinutes + 5) },
+                )
+
+                Button(
+                    onClick = onStart,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Start") }
             }
-
-            // Duration stepper (5-min steps, 5–180 min).
-            StepperRow(
-                label = "Duration",
-                value = selectedDurationMinutes,
-                unit = "min",
-                min = 5,
-                max = 180,
-                step = 5,
-                onDecrement = { onSetDuration(selectedDurationMinutes - 5) },
-                onIncrement = { onSetDuration(selectedDurationMinutes + 5) },
-            )
-
-            Button(
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Start") }
         }
     }
 }
@@ -272,56 +316,109 @@ private fun CountdownContent(
     onResume: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(
+    val glissanki = MaterialTheme.glissanki
+    // Warm elevated focus card — music-stand view during active practice.
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Elevated,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.l),
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = displayText,
-            style = MaterialTheme.typography.displayLarge,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(Spacing.s))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Spacing.xl, horizontal = Spacing.l),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
-            if (canPause) {
-                OutlinedButton(onClick = onPause) { Text("Pause") }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Aged-parchment digits: serif font + primary accent for warmth.
+            Text(
+                text = displayText,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    color = glissanki.primaryAccent,
+                ),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(Spacing.s))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
+            ) {
+                if (canPause) {
+                    OutlinedButton(onClick = onPause) { Text("Pause") }
+                }
+                if (isPaused) {
+                    Button(onClick = onResume) { Text("Resume") }
+                }
+                OutlinedButton(onClick = onCancel) { Text("Cancel") }
             }
-            if (isPaused) {
-                Button(onClick = onResume) { Text("Resume") }
-            }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
         }
     }
 }
 
 @Composable
 private fun CompletedContent() {
+    val glissanki = MaterialTheme.glissanki
     // The completion dialog is rendered as an overlay above the Scaffold.
     // This content is shown behind the dialog while it is open.
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Highlight,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        Text(
-            text = "00:00",
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "Session complete!",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            Text(
+                text = "00:00",
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    color = glissanki.primaryAccent,
+                ),
+            )
+            Text(
+                text = "Session complete!",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Decorative motifs (rendered in the blank space above/below the timer card)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A row of musical note characters used as ambient decoration on the Timer screen.
+ *
+ * Rendered at low opacity so it adds warmth without competing with the timer card.
+ * Uses Unicode musical note glyphs (♩ ♫ ♪ ♬) which are widely supported on Android.
+ */
+@Composable
+private fun TimerMotifRow(
+    motifs: String,
+    modifier: Modifier = Modifier,
+) {
+    val glissanki = MaterialTheme.glissanki
+    Text(
+        text = motifs,
+        style = MaterialTheme.typography.displaySmall.copy(
+            fontFamily = FontFamily.Serif,
+            color = glissanki.secondaryAccent.copy(alpha = 0.28f),
+        ),
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }

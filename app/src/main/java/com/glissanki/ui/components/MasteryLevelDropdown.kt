@@ -22,6 +22,8 @@ import com.glissanki.domain.model.MasteryLevel
  * Displays the level's [MasteryLevel.label] in an [OutlinedTextField] and lists all entries
  * in an [ExposedDropdownMenu]. Extracted from SongEditScreen so it can be reused in the
  * session completion dialog and any other screen that needs mastery selection.
+ *
+ * Uses [glissankiTextFieldColors] for the paper-style warm aesthetic.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,7 +44,7 @@ internal fun MasteryLevelDropdown(
             readOnly = true,
             label = { Text("Mastery level") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            colors = glissankiTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),

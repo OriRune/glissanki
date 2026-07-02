@@ -45,13 +45,15 @@ import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.ui.components.ConfirmDialog
-import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.EditLogDialog
 import com.glissanki.ui.components.EmptyState
 import com.glissanki.ui.components.LoadingState
+import com.glissanki.ui.components.MasteryChip
+import com.glissanki.ui.components.RatingChip
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.theme.glissanki
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -164,7 +166,7 @@ fun SongDetailScreen(
                     DetailRow(label = "Instrument", value = currentSong.instrument)
                 }
                 DetailRow(label = "Difficulty", value = currentSong.difficulty.toString())
-                // Mastery level row with graduated dot indicator
+                // Mastery level — framed chip for detail context
                 Column(
                     modifier = Modifier.padding(
                         horizontal = Spacing.screenHorizontal,
@@ -176,16 +178,10 @@ fun SongDetailScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    ) {
-                        MasteryLevelDot(level = currentSong.masteryLevel)
-                        Text(
-                            text = currentSong.masteryLevel.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
+                    MasteryChip(
+                        level = currentSong.masteryLevel,
+                        modifier = Modifier.padding(top = Spacing.xs),
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(Spacing.s))
@@ -279,8 +275,8 @@ fun SongDetailScreen(
                 Button(
                     onClick = { showDeleteDialog = true },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        containerColor = MaterialTheme.glissanki.warningMuted.copy(alpha = 0.14f),
+                        contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -313,11 +309,18 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text(
-            text = "${formatDate(log.practiceDate.toString())}  ·  ${formatMinutes(log.durationMinutes)}  ·  ${log.rating.name.lowercase().replaceFirstChar { it.uppercase() }}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${formatDate(log.practiceDate.toString())}  ·  ${formatMinutes(log.durationMinutes)}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            RatingChip(rating = log.rating)
+        }
         if (log.notes.isNotBlank()) {
             Text(
                 text = log.notes,

@@ -20,6 +20,8 @@ data class Song(
     val masteryLevel: MasteryLevel,
     /** Set by the user to flag a song as needing extra repetitions. */
     val needsMoreFrequentPractice: Boolean,
+    /** When true, the scheduler allocates two practice slots per session for this song. */
+    val scheduleDoubleSessions: Boolean = false,
     val status: SongStatus,
     val createdAt: Instant,
     val updatedAt: Instant,

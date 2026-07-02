@@ -3,22 +3,30 @@ package com.glissanki.ui.screens.today
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,8 +60,13 @@ import com.glissanki.ui.components.CompletionDialog
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.EditLogDialog
 import com.glissanki.ui.components.EmptyState
+import com.glissanki.ui.components.GlissankiCard
+import com.glissanki.ui.components.GlissankiCardEmphasis
 import com.glissanki.ui.components.MasteryLevelDot
+import com.glissanki.ui.components.RatingChip
 import com.glissanki.ui.components.SectionHeader
+import com.glissanki.ui.components.StatusChip
+import com.glissanki.ui.components.StatusChipTone
 import com.glissanki.ui.components.UnscheduledLogDialog
 import com.glissanki.ui.components.aggregateMasteryLevel
 import com.glissanki.ui.components.label
@@ -367,21 +380,26 @@ private fun FutureDayContent(
     songsById: Map<String, Song>,
 ) {
     if (forecast.isEmpty()) {
-        // Phase C — EmptyState with calendar icon
         EmptyState(
             icon = Icons.Outlined.CalendarToday,
             title = "No sessions forecast for this day",
         )
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = Spacing.s),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
             item { SectionHeader("Forecast") }
             items(
                 items = forecast,
                 key = { draft -> draft.date.toString() + draft.songs.joinToString { it.songId } },
             ) { draft ->
-                ForecastSessionRow(draft = draft, songsById = songsById,
-                    modifier = Modifier.animateItem())
-                HorizontalDivider()
+                ForecastSessionRow(
+                    draft = draft,
+                    songsById = songsById,
+                    modifier = Modifier.animateItem(),
+                )
             }
             item { Spacer(modifier = Modifier.height(Spacing.xl)) }
         }
@@ -419,23 +437,27 @@ private fun PastOrTodayContent(
     }
     val hasContent = scheduledTasks.isNotEmpty() || logs.isNotEmpty() || inactiveTasks.isNotEmpty()
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
 
         // Scheduled sessions
         if (scheduledTasks.isNotEmpty()) {
             item { SectionHeader("Scheduled") }
-            items(scheduledTasks, key = { it.id }) { task ->
+            itemsIndexed(scheduledTasks, key = { _, task -> task.id }) { index, task ->
                 ScheduledTaskRow(
                     task = task,
                     songsById = songsById,
                     isToday = isToday,
+                    isNextUp = index == 0 && isToday,
                     onComplete = { onCompleteTask(task) },
                     onDefer = { onDeferTask(task.id) },
                     onSkip = { onSkipOptional(task.id) },
                     onStartTimer = { onRequestTimer(task.id) },
                     modifier = Modifier.animateItem(),
                 )
-                HorizontalDivider()
             }
         }
 
@@ -443,9 +465,12 @@ private fun PastOrTodayContent(
         if (logs.isNotEmpty()) {
             item { SectionHeader("Completed") }
             items(logs, key = { it.id }) { log ->
-                LogRow(log = log, songsById = songsById, onClick = { onEditLog(log) },
-                    modifier = Modifier.animateItem())
-                HorizontalDivider()
+                LogRow(
+                    log = log,
+                    songsById = songsById,
+                    onClick = { onEditLog(log) },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
 
@@ -453,13 +478,14 @@ private fun PastOrTodayContent(
         if (inactiveTasks.isNotEmpty()) {
             item { SectionHeader("Other") }
             items(inactiveTasks, key = { it.id }) { task ->
-                InactiveTaskRow(task = task, songsById = songsById,
-                    modifier = Modifier.animateItem())
-                HorizontalDivider()
+                InactiveTaskRow(
+                    task = task,
+                    songsById = songsById,
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
 
-        // Phase C — EmptyState with icon instead of inline Text
         if (!hasContent) {
             item {
                 EmptyState(
@@ -520,6 +546,7 @@ private fun ScheduledTaskRow(
     task: ScheduledTask,
     songsById: Map<String, Song>,
     isToday: Boolean,
+    isNextUp: Boolean = false,
     onComplete: () -> Unit,
     onDefer: () -> Unit,
     onSkip: () -> Unit,
@@ -534,48 +561,84 @@ private fun ScheduledTaskRow(
     val aggregateLevel = taskSongs.aggregateMasteryLevel()
     val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
 
-    Row(
+    // Next-up practice task gets an elevated card; optional reviews are quiet.
+    val emphasis = when {
+        task.isOptionalReview -> GlissankiCardEmphasis.Quiet
+        isNextUp -> GlissankiCardEmphasis.Elevated
+        else -> GlissankiCardEmphasis.Standard
+    }
+
+    GlissankiCard(
+        emphasis = emphasis,
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = Spacing.screenHorizontal, end = Spacing.rowVertical, top = Spacing.m, bottom = Spacing.m),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.m, end = Spacing.xs, top = Spacing.m, bottom = Spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                if (aggregateLevel != null) {
-                    MasteryLevelDot(level = aggregateLevel)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    if (aggregateLevel != null) {
+                        MasteryLevelDot(level = aggregateLevel)
+                    }
+                    Text(text = songTitles, style = MaterialTheme.typography.bodyLarge)
                 }
-                Text(text = songTitles, style = MaterialTheme.typography.bodyLarge)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Text(
-                    text = formatMinutes(totalMinutes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (task.isOptionalReview) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Optional review",
+                        text = formatMinutes(totalMinutes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (task.isOptionalReview) {
+                        StatusChip(text = "Optional review", tone = StatusChipTone.Muted)
+                    }
                 }
             }
-        }
 
-        if (isToday) {
-            if (task.isOptionalReview) {
-                TextButton(onClick = onSkip) { Text("Skip") }
-            } else {
-                TextButton(onClick = onDefer) { Text("Defer") }
-                TextButton(onClick = onStartTimer) { Text("Timer") }
-                TextButton(onClick = onComplete) { Text("Complete") }
+            if (isToday) {
+                if (task.isOptionalReview) {
+                    TextButton(onClick = onSkip) { Text("Skip") }
+                } else {
+                    IconButton(onClick = onDefer) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = "Defer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = onStartTimer) {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = "Timer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Button(
+                        onClick = onComplete,
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                        Text("Complete")
+                    }
+                }
             }
         }
     }
@@ -590,47 +653,50 @@ private fun LogRow(
 ) {
     val song = songsById[log.songId]
     val title = song?.title ?: "Unknown song"
-    Column(
+
+    GlissankiCard(
+        onClick = onClick,
+        emphasis = GlissankiCardEmphasis.Standard,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            if (song != null) {
-                MasteryLevelDot(level = song.masteryLevel)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (song != null) {
+                    MasteryLevelDot(level = song.masteryLevel)
+                }
+                Text(text = title, style = MaterialTheme.typography.bodyLarge)
             }
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(
-                text = formatMinutes(log.durationMinutes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = log.rating.label(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!log.wasScheduled) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "Unscheduled",
+                    text = formatMinutes(log.durationMinutes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                RatingChip(rating = log.rating)
+                if (!log.wasScheduled) {
+                    StatusChip(text = "Unscheduled", tone = StatusChipTone.Neutral)
+                }
+            }
+            if (log.notes.isNotBlank()) {
+                Text(
+                    text = log.notes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        if (log.notes.isNotBlank()) {
-            Text(
-                text = log.notes,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -653,32 +719,36 @@ private fun InactiveTaskRow(
         ScheduledTaskStatus.CANCELLED -> "Skipped"
         else -> ""
     }
-    Row(
+
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Quiet,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.m),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            if (aggregateLevel != null) {
-                MasteryLevelDot(level = aggregateLevel)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (aggregateLevel != null) {
+                    MasteryLevelDot(level = aggregateLevel)
+                }
+                Text(
+                    text = songTitles,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                text = songTitles,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (statusLabel.isNotEmpty()) {
-            Text(
-                text = statusLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (statusLabel.isNotEmpty()) {
+                StatusChip(text = statusLabel, tone = StatusChipTone.Muted)
+            }
         }
     }
 }
@@ -695,33 +765,40 @@ private fun ForecastSessionRow(
         .ifEmpty { listOf("Unknown song") }
         .joinToString(", ")
     val aggregateLevel = draftSongs.aggregateMasteryLevel()
-    Column(
+
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Standard,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            .padding(horizontal = Spacing.screenHorizontal),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            if (aggregateLevel != null) {
-                MasteryLevelDot(level = aggregateLevel)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (aggregateLevel != null) {
+                    MasteryLevelDot(level = aggregateLevel)
+                }
+                Text(text = titles, style = MaterialTheme.typography.bodyLarge)
             }
-            Text(text = titles, style = MaterialTheme.typography.bodyLarge)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(
-                text = formatMinutes(draft.durationMinutes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (draft.isOptionalReview) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "Optional review",
+                    text = formatMinutes(draft.durationMinutes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (draft.isOptionalReview) {
+                    StatusChip(text = "Optional review", tone = StatusChipTone.Muted)
+                }
             }
         }
     }

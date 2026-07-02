@@ -176,6 +176,11 @@ fun SettingsScreen(
             onDecrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay - 1) },
             onIncrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay + 1) },
         )
+        SwitchRow(
+            label = "Optional reviews",
+            checked = settings.optionalReviewsEnabled,
+            onCheckedChange = { viewModel.setOptionalReviewsEnabled(it) },
+        )
 
         SettingsDivider()
 
@@ -202,9 +207,7 @@ fun SettingsScreen(
         )
         PalettePickerSection(
             selectedPaletteId = settings.paletteId,
-            dynamicColor = settings.dynamicColor,
             onSelectPalette = { viewModel.setPaletteId(it) },
-            onSetDynamicColor = { viewModel.setDynamicColor(it) },
         )
 
         SettingsDivider()
@@ -330,21 +333,15 @@ private fun DataActionRow(
 /**
  * Palette selection section within the Appearance settings block.
  *
- * Shows a radio list of available palettes, each with a three-dot color swatch
- * (primary / secondary / tertiary from the light scheme). Tapping a row
- * immediately re-themes the entire app because the selection flows through
+ * Shows a radio list of the three curated palettes, each with a three-dot color
+ * swatch (primary / secondary / tertiary from the light token set). Tapping a
+ * row immediately re-themes the entire app because the selection flows through
  * Settings → GlissankiTheme.
- *
- * The "Material You" switch demotes the selected palette to a fallback — when
- * active on Android 12+, wallpaper-derived colors take over. A caption explains
- * this so users aren't confused if their selected palette appears to have no effect.
  */
 @Composable
 private fun PalettePickerSection(
     selectedPaletteId: String,
-    dynamicColor: Boolean,
     onSelectPalette: (String) -> Unit,
-    onSetDynamicColor: (Boolean) -> Unit,
 ) {
     Column {
         GlissankiPalettes.forEach { palette ->
@@ -366,17 +363,17 @@ private fun PalettePickerSection(
                         .weight(1f)
                         .padding(start = Spacing.xs),
                 )
-                // Three-dot swatch: primary / secondary / tertiary from the light scheme
+                // Three-dot swatch: primary / secondary / tertiary accent colours
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
                     modifier = Modifier.padding(end = Spacing.s),
                 ) {
+                    val isSelected = palette.id == selectedPaletteId
                     listOf(
-                        palette.light.primary,
-                        palette.light.secondary,
-                        palette.light.tertiary,
+                        palette.lightTokens.primaryAccent,
+                        palette.lightTokens.secondaryAccent,
+                        palette.lightTokens.tertiaryAccent,
                     ).forEach { color ->
-                        val isSelected = palette.id == selectedPaletteId
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
@@ -394,19 +391,6 @@ private fun PalettePickerSection(
                 }
             }
         }
-
-        SwitchRow(
-            label = "Material You (wallpaper colors)",
-            checked = dynamicColor,
-            onCheckedChange = onSetDynamicColor,
-        )
-        Text(
-            text = "On Android 12+, this overrides the palette above with colors from your wallpaper.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
-        )
-        Spacer(modifier = Modifier.height(Spacing.xs))
     }
 }
 

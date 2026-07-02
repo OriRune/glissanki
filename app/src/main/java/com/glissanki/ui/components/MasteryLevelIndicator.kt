@@ -211,6 +211,62 @@ private fun starPath(cx: Float, cy: Float, outerR: Float, innerR: Float): Path {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Context-aware mastery display components
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Framed mastery chip for detail/dialog contexts.
+ *
+ * Shows the mastery emoji + level label inside a small warm chip — appropriate
+ * for the Song Detail screen header, completion dialogs, and any place where the
+ * mastery level deserves more visual weight than a plain emoji in a dense row.
+ *
+ * Dense-row indicator: use the existing [MasteryLevelDot].
+ * Stats / history label: use [MasteryLabel].
+ */
+@Composable
+internal fun MasteryChip(level: MasteryLevel, modifier: Modifier = Modifier) {
+    val style = LocalMasteryIndicatorStyle.current
+    val emoji = when {
+        style == MasteryIndicatorStyle.EMOJI_MOON  ||
+        style == MasteryIndicatorStyle.EMOJI_PLANT ||
+        style == MasteryIndicatorStyle.EMOJI_HEAT  -> masteryEmoji(style, level.level)
+        else -> masteryEmoji(MasteryIndicatorStyle.EMOJI_MOON, level.level)
+    }
+    GlissankiChip(
+        text     = "$emoji ${level.label}",
+        modifier = modifier,
+    )
+}
+
+/**
+ * Inline emoji + text label for stats/history contexts.
+ *
+ * Shows the mastery moon/emoji alongside the level's human-readable label.
+ * Suitable for history lists, sparkline legends, and stats rows where a little
+ * more context than a bare emoji is helpful.
+ */
+@Composable
+internal fun MasteryLabel(
+    level: MasteryLevel,
+    modifier: Modifier = Modifier,
+) {
+    val style = LocalMasteryIndicatorStyle.current
+    val emoji = when {
+        style == MasteryIndicatorStyle.EMOJI_MOON  ||
+        style == MasteryIndicatorStyle.EMOJI_PLANT ||
+        style == MasteryIndicatorStyle.EMOJI_HEAT  -> masteryEmoji(style, level.level)
+        else -> masteryEmoji(MasteryIndicatorStyle.EMOJI_MOON, level.level)
+    }
+    Text(
+        text     = "$emoji ${level.label}",
+        style    = MaterialTheme.typography.bodySmall,
+        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Pure helper
 // ─────────────────────────────────────────────────────────────────────────────
 

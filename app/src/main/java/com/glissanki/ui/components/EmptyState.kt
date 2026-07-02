@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,17 +24,17 @@ import com.glissanki.ui.theme.Spacing
 /**
  * Reusable empty-state composable.
  *
- * Displays a centred column with an optional icon, a required [title], optional
- * [body] supporting text, and an optional [actionLabel] + [onAction] button.
+ * Displays a centred, journal-style paper card with an optional [icon], a required
+ * [title], optional [body] supporting text, and an optional [actionLabel] + [onAction] button.
+ * The card uses [GlissankiCardEmphasis.Quiet] so it blends into the screen background without
+ * adding visual weight, while still providing a clear, warm focal point.
  *
  * Usage:
  * ```
  * EmptyState(
  *     icon = Icons.Outlined.MusicNote,
- *     title = "No songs yet",
- *     body = "Tap + to add your first song.",
- *     actionLabel = "Add song",
- *     onAction = onAddSong,
+ *     title = "No songs due today.",
+ *     body = "Your practice desk is clear.",
  * )
  * ```
  */
@@ -50,42 +51,49 @@ internal fun EmptyState(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = Spacing.xxl),
+        GlissankiCard(
+            emphasis = GlissankiCardEmphasis.Quiet,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.l),
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(Spacing.l))
-            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(Spacing.xl),
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f),
+                    )
+                    Spacer(modifier = Modifier.height(Spacing.l))
+                }
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-
-            if (body != null) {
-                Spacer(modifier = Modifier.height(Spacing.s))
                 Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-            }
 
-            if (actionLabel != null && onAction != null) {
-                Spacer(modifier = Modifier.height(Spacing.l))
-                TextButton(onClick = onAction) {
-                    Text(actionLabel)
+                if (body != null) {
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                if (actionLabel != null && onAction != null) {
+                    Spacer(modifier = Modifier.height(Spacing.l))
+                    TextButton(onClick = onAction) {
+                        Text(actionLabel)
+                    }
                 }
             }
         }

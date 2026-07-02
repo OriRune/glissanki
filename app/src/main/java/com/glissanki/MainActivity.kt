@@ -107,9 +107,8 @@ fun GlissankiApp(
         ThemeMode.DARK   -> true
     }
     val palette = paletteById(settings?.paletteId ?: "")
-    val dynamicColor = settings?.dynamicColor ?: false
 
-    GlissankiTheme(darkTheme = darkTheme, palette = palette, dynamicColor = dynamicColor) {
+    GlissankiTheme(darkTheme = darkTheme, palette = palette) {
         CompositionLocalProvider(
             LocalMasteryIndicatorStyle provides
                 (settings?.masteryIndicatorStyle ?: MasteryIndicatorStyle.GRADUATED_OPACITY),

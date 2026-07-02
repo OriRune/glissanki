@@ -193,7 +193,6 @@ class BackupRepository(
         settingsRepository.setNotificationTime(s.notificationHour, s.notificationMinute)
         settingsRepository.setThemeMode(ThemeMode.fromName(s.themeMode))
         settingsRepository.setPaletteId(s.paletteId)
-        settingsRepository.setDynamicColor(s.dynamicColor)
         settingsRepository.setVacationMode(s.vacationModeEnabled)
         settingsRepository.setVacationDates(s.vacationStartDate, s.vacationEndDate)
         settingsRepository.setDeveloperModeEnabled(s.developerModeEnabled)
@@ -216,7 +215,6 @@ private fun Settings.toBackup() = BackupSettings(
     notificationMinute = notificationMinute,
     themeMode = themeMode.name,
     paletteId = paletteId,
-    dynamicColor = dynamicColor,
     vacationModeEnabled = vacationModeEnabled,
     vacationStartDate = vacationStartDate,
     vacationEndDate = vacationEndDate,

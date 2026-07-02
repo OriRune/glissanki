@@ -15,6 +15,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import com.glissanki.ui.theme.glissanki
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -74,7 +75,7 @@ internal fun EditLogDialog(
                 TextButton(
                     onClick = { onDelete(log.id) },
                     colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
                 ) { Text("Delete") }
             },
@@ -114,7 +115,7 @@ internal fun EditLogDialog(
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
                         },
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        colors = glissankiTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
@@ -164,6 +165,7 @@ internal fun EditLogDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Notes") },
+                    colors = glissankiTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                 )
@@ -188,7 +190,7 @@ internal fun EditLogDialog(
                 TextButton(
                     onClick = { showDeleteConfirm = true },
                     colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
                 ) { Text("Delete") }
                 TextButton(

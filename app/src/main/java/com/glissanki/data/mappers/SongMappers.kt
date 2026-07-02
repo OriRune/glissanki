@@ -26,6 +26,7 @@ fun SongEntity.toDomain(): Song = Song(
     masteryLevel = runCatching { MasteryLevel.fromLevel(masteryLevel) }
         .getOrDefault(MasteryLevel.NEW_UNFAMILIAR),
     needsMoreFrequentPractice = needsMoreFrequentPractice,
+    scheduleDoubleSessions = scheduleDoubleSessions,
     status = runCatching { SongStatus.valueOf(status) }.getOrDefault(SongStatus.ACTIVE),
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
@@ -46,6 +47,7 @@ fun Song.toEntity(): SongEntity = SongEntity(
     difficulty = difficulty,
     masteryLevel = masteryLevel.level,
     needsMoreFrequentPractice = needsMoreFrequentPractice,
+    scheduleDoubleSessions = scheduleDoubleSessions,
     status = status.name,
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),

@@ -1,12 +1,16 @@
 package com.glissanki.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.text.KeyboardOptions
+import com.glissanki.ui.theme.glissanki
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure filter helper (JVM-testable — no Compose dependency)
@@ -48,6 +52,51 @@ internal fun filterSuggestions(query: String, suggestions: List<String>): List<S
     return suggestions
         .filter { it.lowercase().contains(lower) && it.lowercase() != lower }
         .take(MAX_SUGGESTIONS)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Paper-style text field colors
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Returns [OutlinedTextFieldDefaults.colors] styled for the Glissanki paper aesthetic:
+ * warm [borderSubtle] unfocused borders, palette-accent focused border, muted helpers,
+ * and [warningMuted] error indicators — all sourced from the active [MaterialTheme.glissanki]
+ * tokens so they stay in sync with the chosen palette and mode.
+ *
+ * Apply to any [OutlinedTextField] to give it the warm, journal-compatible look:
+ * ```kotlin
+ * OutlinedTextField(
+ *     colors = glissankiTextFieldColors(),
+ *     ...
+ * )
+ * ```
+ */
+@Composable
+internal fun glissankiTextFieldColors(): TextFieldColors {
+    val cs = MaterialTheme.colorScheme
+    val g  = MaterialTheme.glissanki
+    return OutlinedTextFieldDefaults.colors(
+        // Unfocused — warm border, slightly raised container (stands out from card background)
+        unfocusedBorderColor     = g.borderSubtle,
+        unfocusedContainerColor  = cs.surfaceContainerHighest,
+        unfocusedLabelColor      = cs.onSurfaceVariant,
+        unfocusedTextColor       = cs.onSurface,
+        // Focused — primary accent border
+        focusedBorderColor       = cs.primary,
+        focusedContainerColor    = cs.surfaceContainerHighest,
+        focusedLabelColor        = cs.primary,
+        focusedTextColor         = cs.onSurface,
+        // Error — muted rust/rose
+        errorBorderColor         = g.warningMuted,
+        errorContainerColor      = cs.surfaceContainerHighest,
+        errorLabelColor          = g.warningMuted,
+        errorTextColor           = cs.onSurface,
+        errorCursorColor         = g.warningMuted,
+        // Cursor + selection
+        cursorColor              = cs.primary,
+        selectionColors          = null,  // use platform default
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -90,6 +139,7 @@ internal fun AutocompleteTextField(
             label = { Text(label) },
             singleLine = true,
             keyboardOptions = keyboardOptions,
+            colors = glissankiTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)

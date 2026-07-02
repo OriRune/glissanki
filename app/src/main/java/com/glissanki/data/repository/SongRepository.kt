@@ -97,6 +97,7 @@ class SongRepository(
         difficulty: Int,
         masteryLevel: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
         arranger: String = "",
+        scheduleDoubleSessions: Boolean = false,
     ): String {
         val id = newId()
         val timestamp = now()
@@ -110,6 +111,7 @@ class SongRepository(
                 difficulty = difficulty,
                 masteryLevel = masteryLevel,
                 needsMoreFrequentPractice = false,
+                scheduleDoubleSessions = scheduleDoubleSessions,
                 status = SongStatus.ACTIVE,
                 createdAt = timestamp,
                 updatedAt = timestamp,

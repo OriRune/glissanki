@@ -40,6 +40,7 @@ class OnboardingViewModel(private val repo: SettingsRepository) : ViewModel() {
         notificationsEnabled: Boolean,
         notificationHour: Int,
         notificationMinute: Int,
+        userInstruments: List<String> = emptyList(),
     ) {
         viewModelScope.launch {
             repo.setPracticeDays(practiceDays)
@@ -47,6 +48,7 @@ class OnboardingViewModel(private val repo: SettingsRepository) : ViewModel() {
             repo.setMaxSessions(maxSessionsPerDay)
             repo.setNotificationsEnabled(notificationsEnabled)
             repo.setNotificationTime(notificationHour, notificationMinute)
+            repo.setUserInstruments(userInstruments)
             repo.setOnboardingComplete(true) // triggers UI transition
         }
     }

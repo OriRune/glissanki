@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.components.DifficultyChip
 import com.glissanki.ui.components.EmptyState
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.MasteryLevelDot
@@ -215,11 +216,17 @@ private fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifi
                 text = song.title,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Text(
-                text = "${song.masteryLevel.label}  ·  Difficulty ${song.difficulty}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = song.masteryLevel.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DifficultyChip(difficulty = song.difficulty)
+            }
         }
     }
 }

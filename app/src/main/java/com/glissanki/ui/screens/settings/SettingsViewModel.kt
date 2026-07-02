@@ -80,8 +80,8 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setPaletteId(id) }
     }
 
-    fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { repo.setDynamicColor(enabled) }
+    fun setOptionalReviewsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setOptionalReviewsEnabled(enabled) }
     }
 
     // -------------------------------------------------------------------------

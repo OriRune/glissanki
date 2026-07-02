@@ -5,18 +5,19 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
-import com.glissanki.data.settings.PreferenceKeys.DYNAMIC_COLOR
+import com.glissanki.data.settings.PreferenceKeys.MASTERY_INDICATOR_STYLE
 import com.glissanki.data.settings.PreferenceKeys.MAX_SESSIONS_PER_DAY
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATIONS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_HOUR
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_MINUTE
 import com.glissanki.data.settings.PreferenceKeys.ONBOARDING_COMPLETE
+import com.glissanki.data.settings.PreferenceKeys.OPTIONAL_REVIEWS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
-import com.glissanki.data.settings.PreferenceKeys.MASTERY_INDICATOR_STYLE
 import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
 import com.glissanki.data.settings.PreferenceKeys.SESSION_LENGTH_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.THEME_MODE
+import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
 import com.glissanki.data.settings.PreferenceKeys.VACATION_END_DATE
 import com.glissanki.data.settings.PreferenceKeys.VACATION_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
@@ -80,7 +81,6 @@ class SettingsRepository(
             notificationMinute     = prefs[NOTIFICATION_TIME_MINUTE] ?: defaults.notificationMinute,
             themeMode              = ThemeMode.fromName(prefs[THEME_MODE]),
             paletteId              = prefs[PALETTE_ID]               ?: DEFAULT_PALETTE_ID,
-            dynamicColor           = prefs[DYNAMIC_COLOR]            ?: defaults.dynamicColor,
             vacationModeEnabled    = prefs[VACATION_MODE_ENABLED]    ?: defaults.vacationModeEnabled,
             vacationStartDate      = prefs[VACATION_START_DATE],
             vacationEndDate        = prefs[VACATION_END_DATE],
@@ -89,6 +89,12 @@ class SettingsRepository(
             debugLoggingEnabled    = prefs[DEBUG_LOGGING_ENABLED]    ?: defaults.debugLoggingEnabled,
             repertoireSortMode     = RepertoireSortMode.fromName(prefs[REPERTOIRE_SORT_MODE]),
             masteryIndicatorStyle  = MasteryIndicatorStyle.fromName(prefs[MASTERY_INDICATOR_STYLE]),
+            optionalReviewsEnabled = prefs[OPTIONAL_REVIEWS_ENABLED] ?: defaults.optionalReviewsEnabled,
+            userInstruments        = prefs[USER_INSTRUMENTS]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: defaults.userInstruments,
         )
     }
 
@@ -164,10 +170,6 @@ class SettingsRepository(
         dataStore.edit { prefs -> prefs[PALETTE_ID] = id }
     }
 
-    suspend fun setDynamicColor(enabled: Boolean) {
-        dataStore.edit { prefs -> prefs[DYNAMIC_COLOR] = enabled }
-    }
-
     suspend fun setRepertoireSortMode(mode: RepertoireSortMode) {
         dataStore.edit { prefs -> prefs[REPERTOIRE_SORT_MODE] = mode.name }
         // No onDataChanged() — sort mode does not affect scheduling.
@@ -176,5 +178,24 @@ class SettingsRepository(
     suspend fun setMasteryIndicatorStyle(style: MasteryIndicatorStyle) {
         dataStore.edit { prefs -> prefs[MASTERY_INDICATOR_STYLE] = style.name }
         // No onDataChanged() — display-only setting.
+    }
+
+    /**
+     * Enables or disables auto-filling empty practice slots with not-due songs.
+     * Calls [onDataChanged] so today's schedule immediately reflects the toggle.
+     */
+    suspend fun setOptionalReviewsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[OPTIONAL_REVIEWS_ENABLED] = enabled }
+        onDataChanged()
+    }
+
+    /**
+     * Persists the user's instrument list from onboarding or settings.
+     * Stored as a comma-delimited string. Not scheduling-related; no recalculation needed.
+     */
+    suspend fun setUserInstruments(instruments: List<String>) {
+        dataStore.edit { prefs ->
+            prefs[USER_INSTRUMENTS] = instruments.joinToString(",")
+        }
     }
 }

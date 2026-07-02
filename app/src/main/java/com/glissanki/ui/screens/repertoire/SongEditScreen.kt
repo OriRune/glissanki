@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.glissanki.ui.components.SwitchRow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +36,7 @@ import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.components.AutocompleteTextField
 import com.glissanki.ui.components.MasteryLevelDropdown
 import com.glissanki.ui.components.StepperRow
+import com.glissanki.ui.components.glissankiTextFieldColors
 import com.glissanki.ui.theme.Spacing
 
 /**
@@ -74,18 +76,20 @@ fun SongEditScreen(
     var composerArtist by remember { mutableStateOf("") }
     var arranger       by remember { mutableStateOf("") }
     var instrument     by remember { mutableStateOf("") }
-    var difficulty     by remember { mutableIntStateOf(1) }
-    var masteryLevel   by remember { mutableStateOf(MasteryLevel.NEW_UNFAMILIAR) }
+    var difficulty             by remember { mutableIntStateOf(1) }
+    var masteryLevel           by remember { mutableStateOf(MasteryLevel.NEW_UNFAMILIAR) }
+    var scheduleDoubleSessions by remember { mutableStateOf(false) }
 
     // Edit mode: seed drafts once the song loads (keys on song.id so this runs exactly once).
     LaunchedEffect(song?.id) {
         song?.let { s ->
-            title          = s.title
-            composerArtist = s.composerArtist
-            arranger       = s.arranger
-            instrument     = s.instrument
-            difficulty     = s.difficulty
-            masteryLevel   = s.masteryLevel
+            title                  = s.title
+            composerArtist         = s.composerArtist
+            arranger               = s.arranger
+            instrument             = s.instrument
+            difficulty             = s.difficulty
+            masteryLevel           = s.masteryLevel
+            scheduleDoubleSessions = s.scheduleDoubleSessions
         }
     }
 
@@ -120,6 +124,7 @@ fun SongEditScreen(
                                 instrument = instrument,
                                 difficulty = difficulty,
                                 masteryLevel = masteryLevel,
+                                scheduleDoubleSessions = scheduleDoubleSessions,
                             )
                             onDone()
                         },
@@ -145,6 +150,7 @@ fun SongEditScreen(
                 label = { Text("Title *") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = glissankiTextFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(Spacing.m))
@@ -200,6 +206,14 @@ fun SongEditScreen(
                 selected = masteryLevel,
                 onSelect = { masteryLevel = it },
                 modifier = Modifier.fillMaxWidth(),
+            )
+
+            // ── Double sessions toggle ────────────────────────────────────────
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            SwitchRow(
+                label = "Schedule double sessions",
+                checked = scheduleDoubleSessions,
+                onCheckedChange = { scheduleDoubleSessions = it },
             )
 
             Spacer(modifier = Modifier.height(Spacing.xl))

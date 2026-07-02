@@ -2,9 +2,9 @@
 <resources>
     <!--
         Launcher icon background color.
-        Matches the Deep Purple brand primary (#4A1880).
+        Rosewood from the Parchment Journal palette primary accent (#7A2E35).
         Referenced by drawable/ic_launcher_background.xml so the value lives
         in one place — update here when the brand palette changes.
     -->
-    <color name="ic_launcher_background">#4A1880</color>
+    <color name="ic_launcher_background">#7A2E35</color>
 </resources>

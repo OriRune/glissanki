@@ -6,6 +6,7 @@ import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 

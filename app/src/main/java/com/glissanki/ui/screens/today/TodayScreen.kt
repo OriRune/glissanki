@@ -293,9 +293,12 @@ private fun DayPage(
         }
         FutureDayContent(forecast = forecast, songsById = songsById)
     } else {
-        // Today or past: live task + log flows
-        val tasks by viewModel.tasksFor(date).collectAsStateWithLifecycle(emptyList())
-        val logs by viewModel.logsFor(date).collectAsStateWithLifecycle(emptyList())
+        // Today or past: live task + log flows. remember(date) reuses the same Flow instance
+        // across recompositions, re-subscribing only when the page's date actually changes —
+        // otherwise DayPage's own recompositions (unrelated to date) would tear down and
+        // re-create the collector on every pass, causing flicker and redundant Room queries.
+        val tasks by remember(date) { viewModel.tasksFor(date) }.collectAsStateWithLifecycle(emptyList())
+        val logs by remember(date) { viewModel.logsFor(date) }.collectAsStateWithLifecycle(emptyList())
 
         var showAddCustomSong by remember { mutableStateOf(false) }
 
@@ -400,10 +403,12 @@ private fun FutureDayContent(
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
             item { SectionHeader("Forecast") }
-            items(
+            itemsIndexed(
                 items = forecast,
-                key = { draft -> draft.date.toString() + draft.songs.joinToString { it.songId } },
-            ) { draft ->
+                // Indexed rather than content-keyed: a scheduleDoubleSessions song can produce
+                // two drafts on the same date with identical songs, which would otherwise collide.
+                key = { index, draft -> "$index-${draft.date}-${draft.songs.joinToString { it.songId }}" },
+            ) { _, draft ->
                 ForecastSessionRow(
                     draft = draft,
                     songsById = songsById,
@@ -497,10 +502,15 @@ private fun PastOrTodayContent(
 
         if (!hasContent) {
             item {
+                // EmptyState fills its modifier's bounds and centers within them, but a plain
+                // fillMaxSize() is a no-op here — a LazyColumn item is measured with unbounded
+                // height. fillParentMaxHeight() measures against the list's own viewport instead.
                 EmptyState(
                     icon = Icons.Outlined.CalendarToday,
                     title = if (isToday) "Nothing scheduled yet" else "No sessions on this day",
-                    modifier = Modifier.padding(vertical = Spacing.l),
+                    modifier = Modifier
+                        .fillParentMaxHeight(0.6f)
+                        .padding(vertical = Spacing.l),
                 )
             }
         }

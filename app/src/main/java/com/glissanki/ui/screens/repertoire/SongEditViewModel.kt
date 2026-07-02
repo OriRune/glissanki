@@ -102,6 +102,10 @@ class SongEditViewModel(
      * - Add mode: creates a new song via [SongRepository.createSong].
      * - Edit mode: copies the current song with updated fields and calls [SongRepository.updateSong].
      *   The repo auto-records a mastery-history entry if [masteryLevel] changed.
+     *
+     * [onSuccess] fires only after the write actually succeeds — the screen calls back to
+     * navigate away (report §4.2: navigating unconditionally, before the async result was
+     * known, unmounted the screen's snackbar collector before a failure could ever show).
      */
     fun save(
         title: String,
@@ -111,6 +115,7 @@ class SongEditViewModel(
         difficulty: Int,
         masteryLevel: MasteryLevel,
         scheduleDoubleSessions: Boolean = false,
+        onSuccess: () -> Unit = {},
     ) {
         viewModelScope.launch {
             try {
@@ -138,6 +143,7 @@ class SongEditViewModel(
                         )
                     )
                 }
+                onSuccess()
             } catch (e: Exception) {
                 snackbar.tryEmit("Couldn't save song")
             }

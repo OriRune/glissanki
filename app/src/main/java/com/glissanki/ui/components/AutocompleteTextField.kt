@@ -126,7 +126,11 @@ internal fun AutocompleteTextField(
 ) {
     val filtered = remember(value, suggestions) { filterSuggestions(value, suggestions) }
     var isFocused by remember { mutableStateOf(false) }
-    val expanded = isFocused && filtered.isNotEmpty()
+    // Suppresses the dropdown right after a tap-to-select, independent of whether the field's
+    // underlying focus state actually changes (it doesn't — see below). Cleared by the next
+    // real edit or a genuine re-focus, so suggestions still reappear when the user means them to.
+    var justSelected by remember { mutableStateOf(false) }
+    val expanded = isFocused && !justSelected && filtered.isNotEmpty()
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -135,7 +139,10 @@ internal fun AutocompleteTextField(
     ) {
         OutlinedTextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = {
+                justSelected = false
+                onValueChange(it)
+            },
             label = { Text(label) },
             singleLine = true,
             keyboardOptions = keyboardOptions,
@@ -143,7 +150,10 @@ internal fun AutocompleteTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
-                .onFocusChanged { isFocused = it.isFocused },
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused && !isFocused) justSelected = false
+                    isFocused = focusState.isFocused
+                },
         )
         if (expanded) {
             ExposedDropdownMenu(
@@ -154,8 +164,11 @@ internal fun AutocompleteTextField(
                     DropdownMenuItem(
                         text = { Text(suggestion) },
                         onClick = {
+                            // Tapping a suggestion doesn't actually take system focus away from
+                            // the field, so isFocused stays true — justSelected is what hides
+                            // the menu (report §4.2: it used to silently reopen).
+                            justSelected = true
                             onValueChange(suggestion)
-                            isFocused = false
                         },
                     )
                 }

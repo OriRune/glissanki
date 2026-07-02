@@ -125,8 +125,8 @@ fun SongEditScreen(
                                 difficulty = difficulty,
                                 masteryLevel = masteryLevel,
                                 scheduleDoubleSessions = scheduleDoubleSessions,
+                                onSuccess = onDone,
                             )
-                            onDone()
                         },
                         enabled = title.isNotBlank(),
                     ) {

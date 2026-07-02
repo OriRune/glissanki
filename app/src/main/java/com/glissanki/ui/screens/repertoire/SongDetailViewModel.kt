@@ -138,23 +138,28 @@ class SongDetailViewModel(
         }
     }
 
-    fun retire() {
+    /**
+     * [onSuccess] fires only after the repository call actually succeeds — the screen calls
+     * back to navigate away (report §4.2: navigating unconditionally, before the async result
+     * was known, unmounted the screen's snackbar collector before a failure could ever show).
+     */
+    fun retire(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            try { songRepository.retireSong(songId) }
+            try { songRepository.retireSong(songId); onSuccess() }
             catch (e: Exception) { snackbar.tryEmit("Couldn't retire song") }
         }
     }
 
-    fun restore() {
+    fun restore(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            try { songRepository.restoreSong(songId) }
+            try { songRepository.restoreSong(songId); onSuccess() }
             catch (e: Exception) { snackbar.tryEmit("Couldn't restore song") }
         }
     }
 
-    fun delete() {
+    fun delete(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            try { songRepository.deleteSong(songId) }
+            try { songRepository.deleteSong(songId); onSuccess() }
             catch (e: Exception) { snackbar.tryEmit("Couldn't delete song") }
         }
     }

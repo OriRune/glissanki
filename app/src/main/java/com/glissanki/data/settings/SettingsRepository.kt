@@ -119,6 +119,29 @@ class SettingsRepository(
         onDataChanged()
     }
 
+    /**
+     * Applies [delta] to the value currently in the DataStore, not a caller-supplied snapshot.
+     * [DataStore.edit] serializes concurrent transform blocks against the same file, so two
+     * rapid stepper taps each read the *other's* already-written value instead of racing on a
+     * stale read (report §4.2: fast double-taps used to net +delta once instead of twice).
+     */
+    suspend fun incrementSessionLength(delta: Int, min: Int, max: Int) {
+        dataStore.edit { prefs ->
+            val current = prefs[SESSION_LENGTH_MINUTES] ?: Settings.DEFAULT.sessionLengthMinutes
+            prefs[SESSION_LENGTH_MINUTES] = (current + delta).coerceIn(min, max)
+        }
+        onDataChanged()
+    }
+
+    /** See [incrementSessionLength] — same atomic-read-modify-write pattern. */
+    suspend fun incrementMaxSessions(delta: Int, min: Int, max: Int) {
+        dataStore.edit { prefs ->
+            val current = prefs[MAX_SESSIONS_PER_DAY] ?: Settings.DEFAULT.maxSessionsPerDay
+            prefs[MAX_SESSIONS_PER_DAY] = (current + delta).coerceIn(min, max)
+        }
+        onDataChanged()
+    }
+
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[NOTIFICATIONS_ENABLED] = enabled }
     }

@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         }
 
         pendingNavTarget = intent?.getStringExtra(EXTRA_NAV_TARGET)
+        intent?.removeExtra(EXTRA_NAV_TARGET)
 
         setContent {
             GlissankiApp(
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingNavTarget = intent.getStringExtra(EXTRA_NAV_TARGET)
+        intent.removeExtra(EXTRA_NAV_TARGET)
     }
 }
 

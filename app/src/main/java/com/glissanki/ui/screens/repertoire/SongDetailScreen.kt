@@ -108,9 +108,8 @@ fun SongDetailScreen(
             confirmLabel = "Delete",
             destructive = true,
             onConfirm = {
-                viewModel.delete()
                 showDeleteDialog = false
-                onBack()
+                viewModel.delete(onSuccess = onBack)
             },
             onDismiss = { showDeleteDialog = false },
         )
@@ -264,14 +263,14 @@ fun SongDetailScreen(
 
                 if (currentSong.status == SongStatus.ACTIVE) {
                     OutlinedButton(
-                        onClick = { viewModel.retire(); onBack() },
+                        onClick = { viewModel.retire(onSuccess = onBack) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.screenHorizontal),
                     ) { Text("Retire") }
                 } else {
                     OutlinedButton(
-                        onClick = { viewModel.restore(); onBack() },
+                        onClick = { viewModel.restore(onSuccess = onBack) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.screenHorizontal),

@@ -79,6 +79,7 @@ class BasicPracticeSchedulerTest {
         masteryLevel: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
         needsMoreFrequentPractice: Boolean = false,
         dateAdded: LocalDate = TODAY,
+        scheduleDoubleSessions: Boolean = false,
     ) = Song(
         id = id,
         title = "Test Song $id",
@@ -92,6 +93,7 @@ class BasicPracticeSchedulerTest {
         updatedAt = Instant.EPOCH,
         retiredAt = null,
         dateAdded = dateAdded,
+        scheduleDoubleSessions = scheduleDoubleSessions,
     )
 
     private fun log(
@@ -991,5 +993,45 @@ class BasicPracticeSchedulerTest {
         val s = song()
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), settings = settings))
         assertTrue("Reversed vacation window should still register TODAY as vacation", drafts.isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // scheduleDoubleSessions (M25 — first coverage of this flag; also documents the
+    // duplicate-draft shape that TodayScreen's forecast key fix must tolerate)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `due song with scheduleDoubleSessions produces two solo drafts when slots allow`() = runTest {
+        val s = song(id = "s1", scheduleDoubleSessions = true)
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2)
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), settings = settings))
+        assertEquals(2, drafts.size)
+        assertTrue(drafts.all { !it.isGrouped && it.songs.size == 1 && it.songs[0].songId == "s1" })
+    }
+
+    @Test
+    fun `scheduleDoubleSessions song only gets one draft when only one slot remains`() = runTest {
+        val s = song(id = "s1", scheduleDoubleSessions = true)
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s)))
+        assertEquals(1, drafts.size)
+    }
+
+    @Test
+    fun `scheduleDoubleSessions song is never grouped even when otherwise groupable`() = runTest {
+        // L6, stable — would normally be eligible for grouping (isGroupable), but the flag
+        // forces two solo slots instead of pairing with another groupable song.
+        val flagged = song(
+            id = "flagged",
+            masteryLevel = MasteryLevel.PERFORMANCE_READY,
+            scheduleDoubleSessions = true,
+        )
+        val partner = song(id = "partner", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val settings = defaultSettings.copy(maxSessionsPerDay = 3)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(flagged, partner), settings = settings)
+        )
+        assertTrue("No draft should group the double-session song", drafts.none { it.isGrouped })
+        val flaggedDrafts = drafts.filter { it.songs.any { a -> a.songId == "flagged" } }
+        assertEquals(2, flaggedDrafts.size)
     }
 }

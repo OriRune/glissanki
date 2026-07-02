@@ -163,8 +163,8 @@ fun SettingsScreen(
             min = 5,
             max = 120,
             step = 5,
-            onDecrement = { viewModel.setSessionLength(settings.sessionLengthMinutes - 5) },
-            onIncrement = { viewModel.setSessionLength(settings.sessionLengthMinutes + 5) },
+            onDecrement = { viewModel.incrementSessionLength(-5, min = 5, max = 120) },
+            onIncrement = { viewModel.incrementSessionLength(5, min = 5, max = 120) },
         )
         StepperRow(
             label = "Max sessions per day",
@@ -173,8 +173,8 @@ fun SettingsScreen(
             min = 1,
             max = 10,
             step = 1,
-            onDecrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay - 1) },
-            onIncrement = { viewModel.setMaxSessions(settings.maxSessionsPerDay + 1) },
+            onDecrement = { viewModel.incrementMaxSessions(-1, min = 1, max = 10) },
+            onIncrement = { viewModel.incrementMaxSessions(1, min = 1, max = 10) },
         )
         SwitchRow(
             label = "Optional reviews",
@@ -219,10 +219,13 @@ fun SettingsScreen(
             onCheckedChange = { viewModel.setVacationMode(it) },
         )
         if (settings.vacationModeEnabled) {
+            val vacationDateError by viewModel.vacationDateError.collectAsStateWithLifecycle()
             VacationDatesRow(
                 startDate = settings.vacationStartDate,
                 endDate = settings.vacationEndDate,
+                errorMessage = vacationDateError,
                 onDatesChanged = { start, end -> viewModel.setVacationDates(start, end) },
+                onRetry = { viewModel.clearVacationDateError() },
             )
         }
 
@@ -405,17 +408,24 @@ private fun epochMillisToIso(millis: Long?): String? =
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(ISO_DATE_FMT)
     }
 
+private fun isoToEpochMillis(iso: String?): Long? =
+    iso?.let {
+        runCatching {
+            LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull()
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VacationDatesRow(
     startDate: String?,
     endDate: String?,
+    errorMessage: String?,
     onDatesChanged: (String?, String?) -> Unit,
+    onRetry: () -> Unit,
 ) {
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
-    val startState = rememberDatePickerState()
-    val endState   = rememberDatePickerState()
 
     // Start date row
     Row(
@@ -459,12 +469,26 @@ private fun VacationDatesRow(
         )
     }
 
+    if (errorMessage != null) {
+        Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+        )
+    }
+
     if (showStartPicker) {
+        // Created fresh each time the dialog opens so it always reflects the latest stored
+        // date, not whatever was stored the first time this row composed.
+        val startState = rememberDatePickerState(initialSelectedDateMillis = isoToEpochMillis(startDate))
         DatePickerDialog(
             onDismissRequest = { showStartPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    val iso = epochMillisToIso(startState.selectedDateMillis)
+                    // Confirming without picking a new date must not clear the stored one.
+                    val iso = epochMillisToIso(startState.selectedDateMillis) ?: startDate
+                    onRetry()
                     onDatesChanged(iso, endDate)
                     showStartPicker = false
                 }) { Text("OK") }
@@ -478,11 +502,13 @@ private fun VacationDatesRow(
     }
 
     if (showEndPicker) {
+        val endState = rememberDatePickerState(initialSelectedDateMillis = isoToEpochMillis(endDate))
         DatePickerDialog(
             onDismissRequest = { showEndPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    val iso = epochMillisToIso(endState.selectedDateMillis)
+                    val iso = epochMillisToIso(endState.selectedDateMillis) ?: endDate
+                    onRetry()
                     onDatesChanged(startDate, iso)
                     showEndPicker = false
                 }) { Text("OK") }

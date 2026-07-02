@@ -56,6 +56,20 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setMaxSessions(max) }
     }
 
+    /**
+     * Applies [delta] to whatever value is currently persisted, not a UI-collected snapshot —
+     * see [SettingsRepository.incrementSessionLength] for why this avoids the lost-update race
+     * that plain `setSessionLength(snapshot + delta)` had on rapid taps.
+     */
+    fun incrementSessionLength(delta: Int, min: Int, max: Int) {
+        viewModelScope.launch { repo.incrementSessionLength(delta, min, max) }
+    }
+
+    /** See [incrementSessionLength] / [SettingsRepository.incrementMaxSessions]. */
+    fun incrementMaxSessions(delta: Int, min: Int, max: Int) {
+        viewModelScope.launch { repo.incrementMaxSessions(delta, min, max) }
+    }
+
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch { repo.setNotificationsEnabled(enabled) }
     }

@@ -68,7 +68,8 @@ data class BackupSong(
 @Serializable
 data class BackupPracticeLog(
     val id: String,
-    val songId: String,
+    /** Null for a song-less "log time only" session; always non-null in v1 backups. */
+    val songId: String?,
     val startedAt: String,
     val completedAt: String,
     val practiceDate: String,

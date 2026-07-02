@@ -77,18 +77,26 @@ fun SongDetailScreen(
     }
 
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var logToEdit by remember { mutableStateOf<PracticeLog?>(null) }
+    val editLogState by viewModel.editLogForm.state.collectAsStateWithLifecycle()
 
-    logToEdit?.let { log ->
+    editLogState?.let { state ->
         // Include the log's current song even if it's retired (not in activeSongs).
-        val songsForDialog: List<Song> = if (activeSongs.any { it.id == log.songId }) activeSongs
+        val logSongId = state.log.songId
+        val songsForDialog: List<Song> = if (logSongId == null || activeSongs.any { it.id == logSongId }) activeSongs
             else listOfNotNull(song) + activeSongs
         EditLogDialog(
-            log = log,
+            state = state,
             songs = songsForDialog,
-            onSave = { updated -> viewModel.editPracticeLog(updated); logToEdit = null },
-            onDelete = { id -> viewModel.deletePracticeLog(id); logToEdit = null },
-            onDismiss = { logToEdit = null },
+            onSelectSong = viewModel.editLogForm::selectSong,
+            onSongDropdownExpandedChange = viewModel.editLogForm::setSongDropdownExpanded,
+            onRatingChange = viewModel.editLogForm::setRating,
+            onMasteryChange = viewModel.editLogForm::setMastery,
+            onNotesChange = viewModel.editLogForm::setNotes,
+            onRequestDelete = { viewModel.editLogForm.requestDelete() },
+            onCancelDelete = { viewModel.editLogForm.cancelDelete() },
+            onSave = { viewModel.confirmEditLog() },
+            onDelete = { viewModel.confirmDeleteLog() },
+            onDismiss = { viewModel.dismissEditLog() },
         )
     }
 
@@ -221,7 +229,7 @@ fun SongDetailScreen(
                 )
             } else {
                 practiceLogs.forEach { log ->
-                    PracticeLogRow(log = log, onClick = { logToEdit = log })
+                    PracticeLogRow(log = log, onClick = { viewModel.requestEditLog(log) })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
                 }
             }

@@ -17,66 +17,36 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.glissanki.domain.model.MasteryLevel
-import com.glissanki.ui.theme.Spacing
-import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.SessionRating
-import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.ui.theme.Spacing
 
 /**
  * Session completion dialog — per-song rating, notes, mastery level, and NMFP toggle.
  *
- * Single-song tasks render one set of fields with a "How did it go?" subheading.
- * Grouped tasks (multiple songs) render a labeled section per song separated by dividers,
- * so each song gets independent feedback before a single "Complete" confirm.
+ * Stateless: all field state lives in the caller's [CompletionForm], which is what makes this
+ * dialog rotation- and process-death-safe (report §1.2, §4.1) — [CompletionForm.open] refuses to
+ * seed a slot until the real song data has loaded, so this composable never has to fall back to
+ * a default mastery level.
  *
- * State for each song slot is seeded from the song's current mastery level and NMFP value,
- * so leaving the mastery dropdown unchanged records `masteryLevelAfter == masteryLevelBefore`
- * (no history entry created) — matching the "Mastery level: unchanged" default in the roadmap.
+ * Single-song tasks render one set of fields with a "How did it go?" subheading. Grouped tasks
+ * (multiple songs) render a labeled section per song separated by dividers, so each song gets
+ * independent feedback before a single "Complete" confirm.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CompletionDialog(
-    task: ScheduledTask,
-    songsById: Map<String, Song>,
-    onConfirm: (List<SongCompletionInput>) -> Unit,
+    state: CompletionForm.CompletionFormState,
+    onRatingChange: (songId: String, SessionRating) -> Unit,
+    onNotesChange: (songId: String, String) -> Unit,
+    onMasteryChange: (songId: String, MasteryLevel) -> Unit,
+    onNeedsMoreFrequentPracticeChange: (songId: String, Boolean) -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Per-song mutable state, seeded from current song values
-    val ratings = remember {
-        mutableStateMapOf<String, SessionRating>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = SessionRating.NORMAL }
-        }
-    }
-    val notesBySlot = remember {
-        mutableStateMapOf<String, String>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = "" }
-        }
-    }
-    val masteries = remember {
-        mutableStateMapOf<String, MasteryLevel>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR
-            }
-        }
-    }
-    val nmfpBySlot = remember {
-        mutableStateMapOf<String, Boolean>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.needsMoreFrequentPractice ?: false
-            }
-        }
-    }
-
-    val songTitles = task.songs
-        .mapNotNull { songsById[it.songId]?.title }
-        .joinToString(", ")
-        .ifBlank { "Unknown song" }
-    val isGrouped = task.songs.size > 1
+    val songTitles = state.slots.joinToString(", ") { it.title }.ifBlank { "Unknown song" }
+    val isGrouped = state.slots.size > 1
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -89,27 +59,26 @@ internal fun CompletionDialog(
                 if (!isGrouped) {
                     Text(text = "How did it go?", style = MaterialTheme.typography.bodyMedium)
                 }
-                task.songs.forEachIndexed { index, slot ->
+                state.slots.forEachIndexed { index, slot ->
                     if (isGrouped) {
                         if (index > 0) HorizontalDivider()
                         Text(
-                            text = songsById[slot.songId]?.title ?: "Unknown song",
+                            text = slot.title,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(vertical = Spacing.xs),
                         )
                     }
                     MasteryLevelDropdown(
-                        selected = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                        onSelect = { masteries[slot.songId] = it },
+                        selected = slot.mastery,
+                        onSelect = { onMasteryChange(slot.songId, it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    val slotRating = ratings[slot.songId] ?: SessionRating.NORMAL
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SessionRating.entries.forEachIndexed { i, r ->
                             SegmentedButton(
-                                selected = slotRating == r,
-                                onClick = { ratings[slot.songId] = r },
+                                selected = slot.rating == r,
+                                onClick = { onRatingChange(slot.songId, r) },
                                 shape = SegmentedButtonDefaults.itemShape(
                                     index = i,
                                     count = SessionRating.entries.size,
@@ -120,12 +89,12 @@ internal fun CompletionDialog(
                     }
                     SwitchRow(
                         label = "Needs more frequent practice",
-                        checked = nmfpBySlot[slot.songId] ?: false,
-                        onCheckedChange = { nmfpBySlot[slot.songId] = it },
+                        checked = slot.needsMoreFrequentPractice,
+                        onCheckedChange = { onNeedsMoreFrequentPracticeChange(slot.songId, it) },
                     )
                     OutlinedTextField(
-                        value = notesBySlot[slot.songId] ?: "",
-                        onValueChange = { notesBySlot[slot.songId] = it },
+                        value = slot.notes,
+                        onValueChange = { onNotesChange(slot.songId, it) },
                         label = { Text("Notes") },
                         colors = glissankiTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
@@ -135,20 +104,7 @@ internal fun CompletionDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    val completions = task.songs.map { slot ->
-                        SongCompletionInput(
-                            songId = slot.songId,
-                            rating = ratings[slot.songId] ?: SessionRating.NORMAL,
-                            notes = notesBySlot[slot.songId] ?: "",
-                            masteryLevelAfter = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                            needsMoreFrequentPractice = nmfpBySlot[slot.songId] ?: false,
-                        )
-                    }
-                    onConfirm(completions)
-                }
-            ) { Text("Complete") }
+            TextButton(onClick = onConfirm) { Text("Complete") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

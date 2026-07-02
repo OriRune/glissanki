@@ -6,12 +6,11 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.glissanki.GlissankiApplication
-import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
-import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.UnscheduledLogForm
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -36,6 +35,8 @@ class TimerViewModel(private val controller: TimerController) : ViewModel() {
     val remainingSeconds: StateFlow<Int> get() = controller.remainingSeconds
     val selectedSongId: StateFlow<String?> get() = controller.selectedSongId
     val selectedDurationMinutes: StateFlow<Int> get() = controller.selectedDurationMinutes
+    val completionForm: CompletionForm get() = controller.completionForm
+    val unscheduledLogForm: UnscheduledLogForm get() = controller.unscheduledLogForm
 
     // Delegated actions.
     fun start() = controller.start()
@@ -44,16 +45,8 @@ class TimerViewModel(private val controller: TimerController) : ViewModel() {
     fun cancel() = controller.cancel()
     fun selectSong(songId: String?) = controller.selectSong(songId)
     fun setDuration(minutes: Int) = controller.setDuration(minutes)
-    fun completeScheduled(completions: List<SongCompletionInput>) =
-        controller.completeScheduled(completions)
-    fun logUnscheduled(
-        songId: String,
-        durationMinutes: Int,
-        rating: SessionRating,
-        notes: String,
-        masteryLevelAfter: MasteryLevel,
-        needsMoreFrequentPractice: Boolean,
-    ) = controller.logUnscheduled(songId, durationMinutes, rating, notes, masteryLevelAfter, needsMoreFrequentPractice)
+    fun completeScheduled() = controller.completeScheduled()
+    fun confirmLogUnscheduled() = controller.confirmLogUnscheduled()
     fun dismissCompletion() = controller.dismissCompletion()
 
     companion object {

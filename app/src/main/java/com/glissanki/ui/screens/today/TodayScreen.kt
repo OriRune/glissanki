@@ -123,7 +123,6 @@ fun TodayScreen(
     val streak by viewModel.streak.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
-    val settings by viewModel.settingsSnapshot.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
 
     // Phase A — collect VM error events → snackbar
@@ -213,7 +212,6 @@ fun TodayScreen(
                     today = viewModel.today,
                     songsById = songsById,
                     activeSongs = activeSongs,
-                    sessionLengthMinutes = settings.sessionLengthMinutes,
                     viewModel = viewModel,
                     onRequestTimer = onRequestTimer,
                 )
@@ -285,7 +283,6 @@ private fun DayPage(
     today: LocalDate,
     songsById: Map<String, Song>,
     activeSongs: List<Song>,
-    sessionLengthMinutes: Int,
     viewModel: TodayViewModel,
     onRequestTimer: (taskId: String) -> Unit = {},
 ) {
@@ -300,32 +297,41 @@ private fun DayPage(
         val tasks by viewModel.tasksFor(date).collectAsStateWithLifecycle(emptyList())
         val logs by viewModel.logsFor(date).collectAsStateWithLifecycle(emptyList())
 
-        var taskToComplete by remember { mutableStateOf<ScheduledTask?>(null) }
-        var logToEdit by remember { mutableStateOf<PracticeLog?>(null) }
         var showAddCustomSong by remember { mutableStateOf(false) }
-        var showLogUnscheduled by remember { mutableStateOf(false) }
 
-        logToEdit?.let { log ->
-            val songsForDialog = if (activeSongs.any { it.id == log.songId }) activeSongs
-                else listOfNotNull(songsById[log.songId]) + activeSongs
+        val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
+        val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()
+        val editLogState by viewModel.editLogForm.state.collectAsStateWithLifecycle()
+
+        editLogState?.let { state ->
+            val logSongId = state.log.songId
+            val songsForDialog = if (logSongId == null || activeSongs.any { it.id == logSongId }) activeSongs
+                else listOfNotNull(songsById[logSongId]) + activeSongs
             EditLogDialog(
-                log = log,
+                state = state,
                 songs = songsForDialog,
-                onSave = { updated -> viewModel.editPracticeLog(updated); logToEdit = null },
-                onDelete = { id -> viewModel.deletePracticeLog(id); logToEdit = null },
-                onDismiss = { logToEdit = null },
+                onSelectSong = viewModel.editLogForm::selectSong,
+                onSongDropdownExpandedChange = viewModel.editLogForm::setSongDropdownExpanded,
+                onRatingChange = viewModel.editLogForm::setRating,
+                onMasteryChange = viewModel.editLogForm::setMastery,
+                onNotesChange = viewModel.editLogForm::setNotes,
+                onRequestDelete = { viewModel.editLogForm.requestDelete() },
+                onCancelDelete = { viewModel.editLogForm.cancelDelete() },
+                onSave = { viewModel.confirmEditLog() },
+                onDelete = { viewModel.confirmDeleteLog() },
+                onDismiss = { viewModel.dismissEditLog() },
             )
         }
 
-        taskToComplete?.let { task ->
+        completionState?.let { state ->
             CompletionDialog(
-                task = task,
-                songsById = songsById,
-                onConfirm = { completions ->
-                    viewModel.completeScheduledSession(task, completions)
-                    taskToComplete = null
-                },
-                onDismiss = { taskToComplete = null },
+                state = state,
+                onRatingChange = viewModel.completionForm::setRating,
+                onNotesChange = viewModel.completionForm::setNotes,
+                onMasteryChange = viewModel.completionForm::setMastery,
+                onNeedsMoreFrequentPracticeChange = viewModel.completionForm::setNeedsMoreFrequentPractice,
+                onConfirm = { viewModel.confirmCompletion() },
+                onDismiss = { viewModel.dismissCompletion() },
             )
         }
 
@@ -340,15 +346,18 @@ private fun DayPage(
             )
         }
 
-        if (showLogUnscheduled) {
+        unscheduledLogState?.let { state ->
             UnscheduledLogDialog(
-                songs = activeSongs,
-                defaultDurationMinutes = sessionLengthMinutes,
-                onConfirm = { songId, duration, rating, notes, masteryLevelAfter, nmfp ->
-                    viewModel.logUnscheduledPractice(songId, duration, rating, notes, date, masteryLevelAfter, nmfp)
-                    showLogUnscheduled = false
-                },
-                onDismiss = { showLogUnscheduled = false },
+                state = state,
+                onSelectSong = viewModel.unscheduledLogForm::selectSong,
+                onDropdownExpandedChange = viewModel.unscheduledLogForm::setDropdownExpanded,
+                onDurationChange = viewModel.unscheduledLogForm::setDuration,
+                onRatingChange = viewModel.unscheduledLogForm::setRating,
+                onMasteryChange = viewModel.unscheduledLogForm::setMastery,
+                onNeedsMoreFrequentPracticeChange = viewModel.unscheduledLogForm::setNeedsMoreFrequentPractice,
+                onNotesChange = viewModel.unscheduledLogForm::setNotes,
+                onConfirm = { viewModel.confirmLogUnscheduled(date) },
+                onDismiss = { viewModel.dismissLogUnscheduled() },
             )
         }
 
@@ -358,13 +367,13 @@ private fun DayPage(
             tasks = tasks,
             logs = logs,
             songsById = songsById,
-            onCompleteTask = { taskToComplete = it },
+            onCompleteTask = { viewModel.requestCompletion(it) },
             onDeferTask = { viewModel.deferSession(it) },
             onSkipOptional = { viewModel.skipOptionalReview(it) },
             onAddNextRecommended = { viewModel.addNextRecommended() },
             onAddCustomSong = { showAddCustomSong = true },
-            onLogUnscheduled = { showLogUnscheduled = true },
-            onEditLog = { logToEdit = it },
+            onLogUnscheduled = { viewModel.requestLogUnscheduled() },
+            onEditLog = { viewModel.requestEditLog(it) },
             onRequestTimer = onRequestTimer,
         )
     }
@@ -651,8 +660,8 @@ private fun LogRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val song = songsById[log.songId]
-    val title = song?.title ?: "Unknown song"
+    val song = log.songId?.let { songsById[it] }
+    val title = song?.title ?: if (log.songId == null) "Log time only" else "Unknown song"
 
     GlissankiCard(
         onClick = onClick,

@@ -262,7 +262,7 @@ class BasicPracticeScheduler : PracticeScheduler {
             .filter { it.status != ScheduledTaskStatus.SCHEDULED }
             .flatMap { task -> task.songs.map { it.songId } }
             .toSet() +
-            practiceLogs.filter { it.practiceDate == date }.map { it.songId }.toSet()
+            practiceLogs.filter { it.practiceDate == date }.mapNotNull { it.songId }.toSet()
 
         val due = scores.filter { it.isDue && it.songId !in excludeSongIds }
         val notDue = scores.filterNot { it.isDue }.filter { it.songId !in excludeSongIds }

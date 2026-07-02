@@ -19,13 +19,15 @@ import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.ui.common.SnackbarEvents
+import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.EditLogForm
+import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.ui.screens.timer.TimerPhase
 import kotlinx.coroutines.flow.Flow
@@ -138,6 +140,72 @@ class TodayViewModel(
     )
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Completion dialog state (report §1.2, §4.1) — see [CompletionForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val completionForm = CompletionForm()
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Unscheduled-log dialog state (report §4.1, §4.3 item 7) — see [UnscheduledLogForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val unscheduledLogForm = UnscheduledLogForm()
+
+    /** Opens [unscheduledLogForm], defaulting duration from [settingsSnapshot]. */
+    fun requestLogUnscheduled() {
+        unscheduledLogForm.open(activeSongs.value, settingsSnapshot.value.sessionLengthMinutes)
+    }
+
+    /** Logs the session currently open in [unscheduledLogForm] for [date], then closes it. */
+    fun confirmLogUnscheduled(date: LocalDate) {
+        val s = unscheduledLogForm.state.value ?: return
+        logUnscheduledPractice(
+            songId = s.selectedSongId,
+            durationMinutes = s.durationMinutes,
+            rating = s.rating,
+            notes = s.notes,
+            date = date,
+            masteryLevelAfter = s.mastery,
+            needsMoreFrequentPractice = s.needsMoreFrequentPractice,
+        )
+        unscheduledLogForm.dismiss()
+    }
+
+    /** Closes [unscheduledLogForm] without writing anything. */
+    fun dismissLogUnscheduled() {
+        unscheduledLogForm.dismiss()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Edit-log dialog state (report §4.1) — see [EditLogForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val editLogForm = EditLogForm()
+
+    fun requestEditLog(log: PracticeLog) {
+        editLogForm.open(log)
+    }
+
+    /** Saves the log currently open in [editLogForm], then closes it. */
+    fun confirmEditLog() {
+        val log = editLogForm.toLog() ?: return
+        editPracticeLog(log)
+        editLogForm.dismiss()
+    }
+
+    /** Deletes the log currently open in [editLogForm], then closes it. */
+    fun confirmDeleteLog() {
+        val id = editLogForm.state.value?.log?.id ?: return
+        deletePracticeLog(id)
+        editLogForm.dismiss()
+    }
+
+    /** Closes [editLogForm] without saving. */
+    fun dismissEditLog() {
+        editLogForm.dismiss()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Timer bridge — delegates to the app-scoped TimerController singleton
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -202,8 +270,16 @@ class TodayViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Completes a scheduled session: creates one [PracticeLog] per song slot using each slot's
-     * individual [SongCompletionInput], updates mastery when changed (via [createPracticeLog]'s
+     * Opens [completionForm] for [task]. No-ops (leaves the dialog closed) if any of the task's
+     * songs hasn't loaded into [songsById] yet — see [CompletionForm.open] (report §1.2 fix).
+     */
+    fun requestCompletion(task: ScheduledTask) {
+        completionForm.open(task, songsById.value)
+    }
+
+    /**
+     * Completes the scheduled session currently open in [completionForm]: creates one
+     * [PracticeLog] per song slot, updates mastery when changed (via [createPracticeLog]'s
      * side-effect which inserts a [MasteryHistoryEntry] with source PRACTICE_COMPLETION), updates
      * NMFP when changed (via [SongRepository.updateSong]), then marks the task COMPLETED.
      *
@@ -213,14 +289,22 @@ class TodayViewModel(
      * 3. [updateSong] with `needsMoreFrequentPractice` changed — since mastery matches, no
      *    spurious `MANUAL_SONG_DETAIL_CHANGE` entry is created. Skipped when NMFP is unchanged.
      */
-    fun completeScheduledSession(task: ScheduledTask, completions: List<SongCompletionInput>) {
+    fun confirmCompletion() {
+        val task = completionForm.currentTask() ?: return
+        val completions = completionForm.toInputs()
         viewModelScope.launch {
             try {
                 completePracticeSession.completeScheduled(task, completions)
+                completionForm.dismiss()
             } catch (e: Exception) {
                 snackbar.tryEmit("Couldn't complete session")
             }
         }
+    }
+
+    /** Closes [completionForm] without writing anything. */
+    fun dismissCompletion() {
+        completionForm.dismiss()
     }
 
     /**
@@ -314,14 +398,15 @@ class TodayViewModel(
     }
 
     /**
-     * Logs an unscheduled practice session for [songId] on [date].
+     * Logs an unscheduled practice session for [songId] on [date]. [songId] is null for a
+     * song-less "log time only" session (report §4.3 item 7).
      *
      * [date] may be today or any past day. Applies the same mastery + NMFP side-effects as
-     * [completeScheduledSession]: mastery history is written by [createPracticeLog] when the
+     * [confirmCompletion]: mastery history is written by [createPracticeLog] when the
      * level changes; NMFP is updated via [SongRepository.updateSong] only when changed.
      */
     fun logUnscheduledPractice(
-        songId: String,
+        songId: String?,
         durationMinutes: Int,
         rating: SessionRating,
         notes: String,

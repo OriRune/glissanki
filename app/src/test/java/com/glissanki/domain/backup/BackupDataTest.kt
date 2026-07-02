@@ -270,6 +270,54 @@ class BackupDataTest {
     }
 
     @Test
+    fun `backup practice log with null songId round-trips`() {
+        val logTimeOnly = BackupPracticeLog(
+            id = "log-time-only",
+            songId = null,
+            startedAt = "2026-06-15T09:00:00Z",
+            completedAt = "2026-06-15T09:30:00Z",
+            practiceDate = "2026-06-15",
+            durationMinutes = 30,
+            rating = "NORMAL",
+            notes = "",
+            masteryLevelBefore = "NEW_UNFAMILIAR",
+            masteryLevelAfter = "NEW_UNFAMILIAR",
+            wasScheduled = false,
+            scheduledTaskId = null,
+            createdAt = "2026-06-15T09:30:00Z",
+            updatedAt = "2026-06-15T09:30:00Z",
+        )
+        val backup = GlissankiBackup(
+            version = 1,
+            exportedAt = "2026-06-22T00:00:00Z",
+            settings = BackupSettings(
+                practiceDays = listOf("MONDAY"),
+                sessionLengthMinutes = 25,
+                maxSessionsPerDay = 1,
+                notificationsEnabled = false,
+                notificationHour = 18,
+                notificationMinute = 0,
+                themeMode = "SYSTEM",
+                paletteId = "deep_purple",
+                vacationModeEnabled = false,
+                vacationStartDate = null,
+                vacationEndDate = null,
+                developerModeEnabled = false,
+            ),
+            songs = emptyList(),
+            practiceLogs = listOf(logTimeOnly),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals(null, deserialized.practiceLogs[0].songId)
+    }
+
+    @Test
     fun `backup with arranger and repertoireSortMode round-trips`() {
         val song = BackupSong(
             id = "s1",

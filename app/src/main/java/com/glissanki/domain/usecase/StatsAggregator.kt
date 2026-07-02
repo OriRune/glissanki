@@ -121,14 +121,17 @@ object StatsAggregator {
      * Returns per-song practice totals sorted by total minutes descending.
      *
      * Songs with zero practice time are excluded. Songs whose id is not in [songsById]
-     * (e.g. a log for a deleted song) are labelled "Unknown song".
+     * (e.g. a log for a deleted song) are labelled "Unknown song". Song-less "log time only"
+     * logs ([PracticeLog.songId] null) have no song to attribute the time to and are excluded
+     * (their minutes still count in [weeklyBuckets]).
      */
     fun bySong(
         logs: List<PracticeLog>,
         songsById: Map<String, Song>,
     ): List<SongTotal> =
         logs
-            .groupBy { it.songId }
+            .filter { it.songId != null }
+            .groupBy { it.songId!! }
             .map { (songId, songLogs) ->
                 SongTotal(
                     songId = songId,
@@ -144,17 +147,22 @@ object StatsAggregator {
      * Returns per-instrument practice totals sorted by total minutes descending.
      *
      * A log whose [PracticeLog.songId] is not found in [songsById], or whose
-     * song has a blank instrument, is attributed to "Unknown".
+     * song has a blank instrument, is attributed to "Unknown". Song-less "log time only"
+     * logs ([PracticeLog.songId] null) aren't attributable to any instrument and are excluded.
      */
     fun byInstrument(
         logs: List<PracticeLog>,
         songsById: Map<String, Song>,
     ): List<InstrumentTotal> =
         logs
-            .groupBy { log ->
-                val instr = songsById[log.songId]?.instrument?.trim()
-                if (instr.isNullOrBlank()) "Unknown" else instr
-            }
+            .mapNotNull { log -> log.songId?.let { it to log } }
+            .groupBy(
+                keySelector = { (songId, _) ->
+                    val instr = songsById[songId]?.instrument?.trim()
+                    if (instr.isNullOrBlank()) "Unknown" else instr
+                },
+                valueTransform = { (_, log) -> log },
+            )
             .map { (instrument, instrLogs) ->
                 InstrumentTotal(
                     instrument = instrument,

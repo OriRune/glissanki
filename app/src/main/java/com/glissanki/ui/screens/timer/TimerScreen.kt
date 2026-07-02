@@ -67,39 +67,48 @@ fun TimerScreen(
     val remainingSeconds by viewModel.remainingSeconds.collectAsStateWithLifecycle()
     val task by viewModel.task.collectAsStateWithLifecycle()
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
-    val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val selectedSongId by viewModel.selectedSongId.collectAsStateWithLifecycle()
     val selectedDurationMinutes by viewModel.selectedDurationMinutes.collectAsStateWithLifecycle()
+    val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
+    val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()
 
     // Completion dialogs — shown while phase == COMPLETED.
     if (phase == TimerPhase.COMPLETED) {
         val loadedTask = task
         if (loadedTask != null) {
-            // Scheduled completion: same CompletionDialog used by TodayScreen.
-            CompletionDialog(
-                task = loadedTask,
-                songsById = songsById,
-                onConfirm = { completions -> viewModel.completeScheduled(completions) },
-                onDismiss = { viewModel.dismissCompletion() },
-            )
-        } else {
-            // Standalone completion: UnscheduledLogDialog with duration pre-filled.
-            // Reorder songs so the pre-selected one (if any) appears first.
-            val songsForDialog = if (selectedSongId != null) {
-                val selected = activeSongs.firstOrNull { it.id == selectedSongId }
-                listOfNotNull(selected) + activeSongs.filter { it.id != selectedSongId }
-            } else {
-                activeSongs
+            // Scheduled completion: same CompletionDialog used by TodayScreen. completionState
+            // stays null until the controller's songs have loaded (report §1.2 fix) — the
+            // dialog simply doesn't render yet rather than falling back to a default mastery.
+            completionState?.let { state ->
+                CompletionDialog(
+                    state = state,
+                    onRatingChange = viewModel.completionForm::setRating,
+                    onNotesChange = viewModel.completionForm::setNotes,
+                    onMasteryChange = viewModel.completionForm::setMastery,
+                    onNeedsMoreFrequentPracticeChange = viewModel.completionForm::setNeedsMoreFrequentPractice,
+                    onConfirm = { viewModel.completeScheduled() },
+                    onDismiss = { viewModel.dismissCompletion() },
+                )
             }
-            UnscheduledLogDialog(
-                songs = songsForDialog,
-                defaultDurationMinutes = selectedDurationMinutes,
-                initialSongId = selectedSongId,
-                onConfirm = { songId, durationMinutes, rating, notes, masteryLevelAfter, nmfp ->
-                    viewModel.logUnscheduled(songId, durationMinutes, rating, notes, masteryLevelAfter, nmfp)
-                },
-                onDismiss = { viewModel.dismissCompletion() },
-            )
+        } else {
+            // Standalone completion: UnscheduledLogDialog, duration pre-filled, pre-selected
+            // song (if any) first — including a "log time only" option when the repertoire is
+            // empty (report §4.3 item 7). unscheduledLogState stays null until activeSongs has
+            // loaded, same wait-for-data treatment as completionState above.
+            unscheduledLogState?.let { state ->
+                UnscheduledLogDialog(
+                    state = state,
+                    onSelectSong = viewModel.unscheduledLogForm::selectSong,
+                    onDropdownExpandedChange = viewModel.unscheduledLogForm::setDropdownExpanded,
+                    onDurationChange = viewModel.unscheduledLogForm::setDuration,
+                    onRatingChange = viewModel.unscheduledLogForm::setRating,
+                    onMasteryChange = viewModel.unscheduledLogForm::setMastery,
+                    onNeedsMoreFrequentPracticeChange = viewModel.unscheduledLogForm::setNeedsMoreFrequentPractice,
+                    onNotesChange = viewModel.unscheduledLogForm::setNotes,
+                    onConfirm = { viewModel.confirmLogUnscheduled() },
+                    onDismiss = { viewModel.dismissCompletion() },
+                )
+            }
         }
     }
 

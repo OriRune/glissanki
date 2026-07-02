@@ -8,10 +8,13 @@ import java.time.LocalDate
  *
  * [practiceDate] is the local calendar date of the session (ISO-8601).
  * [rating] and mastery levels use typed domain enums.
+ *
+ * [songId] is null for a song-less "log time only" session (e.g. a standalone timer completed
+ * with no active songs in the repertoire) — such logs never affect a song's mastery level.
  */
 data class PracticeLog(
     val id: String,
-    val songId: String,
+    val songId: String?,
     val startedAt: Instant,
     val completedAt: Instant,
     val practiceDate: LocalDate,

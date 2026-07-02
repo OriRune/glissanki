@@ -97,7 +97,7 @@ class DeveloperRepositoryTest {
         val history = db.masteryHistoryDao().getAll()
         assertTrue("Expect practice logs", logs.isNotEmpty())
         assertTrue("Expect mastery history", history.isNotEmpty())
-        assertTrue("All logs reference sample- songs", logs.all { it.songId.startsWith("sample-") })
+        assertTrue("All logs reference sample- songs", logs.all { it.songId?.startsWith("sample-") == true })
     }
 
     @Test

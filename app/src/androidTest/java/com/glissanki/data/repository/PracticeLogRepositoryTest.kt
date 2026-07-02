@@ -105,6 +105,33 @@ class PracticeLogRepositoryTest {
     }
 
     @Test
+    fun createPracticeLog_songLessLog_insertsWithNullSongId() = runTest {
+        val id = createLog(
+            songId = null,
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.NEW_UNFAMILIAR,
+        )
+        val log = db.practiceLogDao().getById(id)
+        assertNotNull(log)
+        assertNull(log!!.songId)
+        assertEquals(25, log.durationMinutes)
+    }
+
+    @Test
+    fun createPracticeLog_songLessLog_createsNoMasteryHistoryOrSongUpdate() = runTest {
+        // Even if the caller (incorrectly) passes a mastery change, a song-less log must not
+        // write history or touch any song row — there's nothing to attribute it to.
+        createLog(
+            songId = null,
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.MAINTENANCE_ONLY,
+        )
+        assertTrue(db.masteryHistoryDao().getAll().isEmpty())
+        // The seed song's mastery is untouched.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    @Test
     fun createPracticeLog_historyLinkedToPracticeLog() = runTest {
         val logId = createLog(
             masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
@@ -166,6 +193,30 @@ class PracticeLogRepositoryTest {
     @Test
     fun deletePracticeLog_nonexistentId_doesNotCrash() = runTest {
         repo.deletePracticeLog("does-not-exist")
+    }
+
+    @Test
+    fun deletePracticeLog_songLessLog_doesNotCrash() = runTest {
+        val id = createLog(songId = null)
+        repo.deletePracticeLog(id)
+        assertNull(db.practiceLogDao().getById(id))
+    }
+
+    @Test
+    fun updatePracticeLog_reassignSongLessLogToRealSong_appliesMasteryToNewSong() = runTest {
+        val logId = createLog(
+            songId = null,
+            masteryBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryAfter = MasteryLevel.NEW_UNFAMILIAR,
+        )
+        val log = repo.observeLogsByDate(LocalDate.of(2026, 6, 21)).first().first { it.id == logId }
+
+        repo.updatePracticeLog(
+            log.copy(songId = seedSongId, masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS)
+        )
+
+        assertEquals(seedSongId, db.practiceLogDao().getById(logId)!!.songId)
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, db.songDao().getById(seedSongId)!!.masteryLevel)
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -366,7 +417,7 @@ class PracticeLogRepositoryTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     private suspend fun createLog(
-        songId: String = seedSongId,
+        songId: String? = seedSongId,
         date: LocalDate = LocalDate.of(2026, 6, 21),
         durationMinutes: Int = 25,
         rating: SessionRating = SessionRating.NORMAL,

@@ -31,7 +31,7 @@ class StatsAggregatorTest {
 
     private fun log(
         id: String = "log-$nextId",
-        songId: String = "song-1",
+        songId: String? = "song-1",
         practiceDate: LocalDate = TODAY,
         durationMinutes: Int = 25,
     ) = PracticeLog(
@@ -164,6 +164,14 @@ class StatsAggregatorTest {
         assertEquals(0, buckets.last().totalMinutes)
     }
 
+    @Test
+    fun `weeklyBuckets song-less log-time-only session still counts toward the week's total`() {
+        val l = log(songId = null, practiceDate = TODAY, durationMinutes = 40)
+        val buckets = StatsAggregator.weeklyBuckets(listOf(l), TODAY)
+        assertEquals(40, buckets.last().totalMinutes)
+        assertEquals(1, buckets.last().sessionCount)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // bySong
     // ─────────────────────────────────────────────────────────────────────────
@@ -209,6 +217,18 @@ class StatsAggregatorTest {
         assertEquals("Unknown song", result[0].title)
     }
 
+    @Test
+    fun `bySong excludes song-less log-time-only sessions`() {
+        val s1 = song("s1", "Song A")
+        val logs = listOf(
+            log(id = "a", songId = "s1", durationMinutes = 25),
+            log(id = "b", songId = null, durationMinutes = 60),
+        )
+        val result = StatsAggregator.bySong(logs, mapOf("s1" to s1))
+        assertEquals(1, result.size)
+        assertEquals(25, result[0].totalMinutes)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // byInstrument
     // ─────────────────────────────────────────────────────────────────────────
@@ -248,6 +268,19 @@ class StatsAggregatorTest {
         val logs = listOf(log(id = "a", songId = "s1", durationMinutes = 15))
         val result = StatsAggregator.byInstrument(logs, songs)
         assertEquals("Unknown", result[0].instrument)
+    }
+
+    @Test
+    fun `byInstrument excludes song-less log-time-only sessions`() {
+        val songs = mapOf("s1" to song("s1", "A", instrument = "Piano"))
+        val logs = listOf(
+            log(id = "a", songId = "s1", durationMinutes = 20),
+            log(id = "b", songId = null, durationMinutes = 60),
+        )
+        val result = StatsAggregator.byInstrument(logs, songs)
+        assertEquals(1, result.size)
+        assertEquals("Piano", result[0].instrument)
+        assertEquals(20, result[0].totalMinutes)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

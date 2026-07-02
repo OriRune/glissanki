@@ -3,18 +3,17 @@ package com.glissanki.ui.screens.timer
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
-import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
-import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
 import com.glissanki.domain.timer.NoOpTimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.NoOpTimerStatePersistence
 import com.glissanki.domain.timer.SavedTimerState
 import com.glissanki.domain.timer.TimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
+import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.UnscheduledLogForm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -147,6 +146,15 @@ class TimerController(
     val selectedDurationMinutes: StateFlow<Int> = _selectedDurationMinutes.asStateFlow()
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Completion dialog state (report §1.2, §4.1) — see [CompletionForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val completionForm = CompletionForm()
+
+    /** Song-less "log time only" logging is supported (report §4.3 item 7) — see [UnscheduledLogForm]. */
+    val unscheduledLogForm = UnscheduledLogForm()
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Init — seed duration from settings; restore any persisted timer state
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -154,6 +162,44 @@ class TimerController(
         scope.launch {
             _selectedDurationMinutes.value = settingsRepository.settings.first().sessionLengthMinutes
             restorePersistedState()
+        }
+        // Opens [completionForm] once a scheduled COMPLETED session's songs have loaded — this
+        // is the §1.2 fix for the process-death race, where `phase` can flip to COMPLETED via
+        // [restorePersistedState] before [songsById] has emitted anything but the empty initial
+        // value. Re-collects on every songsById update, so a slow-loading song retries the open
+        // rather than falling back to a default mastery level. Closes the form outside COMPLETED
+        // so a cancel/dismiss/re-stage is always reflected.
+        scope.launch {
+            combine(phase, task, songsById) { p, t, songs -> Triple(p, t, songs) }
+                .collect { (p, t, songs) ->
+                    if (p == TimerPhase.COMPLETED && t != null) {
+                        if (completionForm.state.value == null) completionForm.open(t, songs)
+                    } else {
+                        completionForm.dismiss()
+                    }
+                }
+        }
+        // Opens [unscheduledLogForm] for standalone completions (task == null), same
+        // wait-for-data treatment as completionForm above so a slow-loading repertoire retries
+        // rather than defaulting to "log time only" purely from load timing.
+        scope.launch {
+            combine(phase, task, activeSongs) { p, t, songs -> Triple(p, t, songs) }
+                .collect { (p, t, songs) ->
+                    if (p == TimerPhase.COMPLETED && t == null) {
+                        if (unscheduledLogForm.state.value == null) {
+                            val selectedId = _selectedSongId.value
+                            val ordered = if (selectedId != null) {
+                                val selected = songs.firstOrNull { it.id == selectedId }
+                                listOfNotNull(selected) + songs.filter { it.id != selectedId }
+                            } else {
+                                songs
+                            }
+                            unscheduledLogForm.open(ordered, _selectedDurationMinutes.value, selectedId)
+                        }
+                    } else {
+                        unscheduledLogForm.dismiss()
+                    }
+                }
         }
     }
 
@@ -288,11 +334,13 @@ class TimerController(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Completes a scheduled session: delegates to [CompletePracticeSessionUseCase.completeScheduled]
-     * then resets to IDLE. Only valid when [task] is non-null and phase is COMPLETED.
+     * Completes the scheduled session currently open in [completionForm]: delegates to
+     * [CompletePracticeSessionUseCase.completeScheduled] then resets to IDLE. Only valid when
+     * [completionForm] is open (phase COMPLETED, task non-null, songs loaded).
      */
-    fun completeScheduled(completions: List<SongCompletionInput>) {
-        val t = _task.value ?: return
+    fun completeScheduled() {
+        val t = completionForm.currentTask() ?: return
+        val completions = completionForm.toInputs()
         scope.launch {
             completePracticeSession.completeScheduled(t, completions)
             resetToIdle()
@@ -300,26 +348,21 @@ class TimerController(
     }
 
     /**
-     * Logs an unscheduled session for standalone mode: delegates to
-     * [CompletePracticeSessionUseCase.logUnscheduled] then resets to IDLE.
+     * Logs the session currently open in [unscheduledLogForm] for standalone mode: delegates to
+     * [CompletePracticeSessionUseCase.logUnscheduled] then resets to IDLE. `songId` is null for
+     * a song-less "log time only" session (report §4.3 item 7).
      */
-    fun logUnscheduled(
-        songId: String,
-        durationMinutes: Int,
-        rating: SessionRating,
-        notes: String,
-        masteryLevelAfter: MasteryLevel,
-        needsMoreFrequentPractice: Boolean,
-    ) {
+    fun confirmLogUnscheduled() {
+        val s = unscheduledLogForm.state.value ?: return
         scope.launch {
             completePracticeSession.logUnscheduled(
-                songId = songId,
-                durationMinutes = durationMinutes,
-                rating = rating,
-                notes = notes,
+                songId = s.selectedSongId,
+                durationMinutes = s.durationMinutes,
+                rating = s.rating,
+                notes = s.notes,
                 date = LocalDate.now(),
-                masteryLevelAfter = masteryLevelAfter,
-                needsMoreFrequentPractice = needsMoreFrequentPractice,
+                masteryLevelAfter = s.mastery,
+                needsMoreFrequentPractice = s.needsMoreFrequentPractice,
             )
             resetToIdle()
         }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,7 +97,7 @@ class BackupRepositoryTest {
         return id
     }
 
-    private suspend fun insertLog(id: String = "log-1", songId: String = "song-1"): String {
+    private suspend fun insertLog(id: String = "log-1", songId: String? = "song-1"): String {
         db.practiceLogDao().insert(
             PracticeLogEntity(
                 id = id,
@@ -275,5 +276,38 @@ class BackupRepositoryTest {
         assertEquals(0, db.practiceLogDao().getAll().size)
         assertEquals(0, db.masteryHistoryDao().getAll().size)
         assertEquals(0, db.scheduledTaskDao().getAll().size)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // exportBackup / importBackup round-trip (M23, report §4.3 item 7)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSongLessLog() = runTest {
+        insertSong()
+        insertLog(id = "log-time-only", songId = null)
+
+        val backup = repo.exportBackup()
+        repo.importBackup(backup)
+
+        val logs = db.practiceLogDao().getAll()
+        assertEquals(1, logs.size)
+        assertNull(logs[0].songId)
+        assertEquals(30, logs[0].durationMinutes)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsMixOfSongAttachedAndSongLessLogs() = runTest {
+        val songId = insertSong()
+        insertLog(id = "log-attached", songId = songId)
+        insertLog(id = "log-time-only", songId = null)
+
+        val backup = repo.exportBackup()
+        repo.importBackup(backup)
+
+        val logs = db.practiceLogDao().getAll().associateBy { it.id }
+        assertEquals(2, logs.size)
+        assertEquals(songId, logs["log-attached"]!!.songId)
+        assertNull(logs["log-time-only"]!!.songId)
     }
 }

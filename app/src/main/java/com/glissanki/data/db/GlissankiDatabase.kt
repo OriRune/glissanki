@@ -24,7 +24,7 @@ import com.glissanki.data.db.entities.SongEntity
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -70,6 +70,45 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Makes [com.glissanki.domain.model.PracticeLog.songId] nullable, so a standalone
+         * timer session with no active songs in the repertoire (§4.3 item 7) can be logged as
+         * time-only practice instead of discarded. SQLite can't ALTER a column's nullability,
+         * so the table is recreated; the `song_id` foreign key is preserved (SQLite skips FK
+         * checks on NULL) and all three indices are re-created with Room's exact names.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `practice_logs_new` (
+                        `id` TEXT NOT NULL, `song_id` TEXT, `started_at` INTEGER NOT NULL,
+                        `completed_at` INTEGER NOT NULL, `practice_date` TEXT NOT NULL,
+                        `duration_minutes` INTEGER NOT NULL, `rating` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL, `mastery_level_before` INTEGER NOT NULL,
+                        `mastery_level_after` INTEGER NOT NULL, `was_scheduled` INTEGER NOT NULL,
+                        `scheduled_task_id` TEXT, `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("INSERT INTO practice_logs_new SELECT * FROM practice_logs")
+                db.execSQL("DROP TABLE practice_logs")
+                db.execSQL("ALTER TABLE practice_logs_new RENAME TO practice_logs")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_practice_logs_song_id` ON `practice_logs` (`song_id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_practice_logs_practice_date` ON `practice_logs` (`practice_date`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_practice_logs_completed_at` ON `practice_logs` (`completed_at`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -79,7 +118,8 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .build().also { instance = it }
             }
     }
 }

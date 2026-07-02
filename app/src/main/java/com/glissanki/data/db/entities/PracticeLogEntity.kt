@@ -28,7 +28,7 @@ data class PracticeLogEntity(
     val id: String,
 
     @ColumnInfo(name = "song_id")
-    val songId: String,
+    val songId: String?,
 
     @ColumnInfo(name = "started_at")
     val startedAt: Long,

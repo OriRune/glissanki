@@ -86,12 +86,15 @@ class CompletePracticeSessionUseCase(
     /**
      * Logs an unscheduled practice session for [songId] on [date].
      *
+     * [songId] is null for a song-less "log time only" session (§4.3 item 7) — no song to
+     * attach the mastery/NMFP side-effects to, so those are skipped entirely.
+     *
      * [date] may be today or any past day. Applies the same mastery + NMFP side-effects as
      * [completeScheduled]: mastery history is written by [createPracticeLog] when the level
      * changes; NMFP is updated via [SongRepository.updateSong] only when changed.
      */
     suspend fun logUnscheduled(
-        songId: String,
+        songId: String?,
         durationMinutes: Int,
         rating: SessionRating,
         notes: String,
@@ -99,8 +102,24 @@ class CompletePracticeSessionUseCase(
         masteryLevelAfter: MasteryLevel,
         needsMoreFrequentPractice: Boolean,
     ) {
-        val song = songRepository.getSong(songId) ?: return
         val now = now()
+        if (songId == null) {
+            practiceLogRepository.createPracticeLog(
+                songId = null,
+                startedAt = now.minusSeconds(durationMinutes * 60L),
+                completedAt = now,
+                practiceDate = date,
+                durationMinutes = durationMinutes,
+                rating = rating,
+                notes = notes,
+                masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+                masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                wasScheduled = false,
+                scheduledTaskId = null,
+            )
+            return
+        }
+        val song = songRepository.getSong(songId) ?: return
         practiceLogRepository.createPracticeLog(
             songId = songId,
             startedAt = now.minusSeconds(durationMinutes * 60L),

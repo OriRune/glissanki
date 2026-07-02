@@ -14,6 +14,7 @@ import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
+import com.glissanki.ui.components.EditLogForm
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,35 @@ class SongDetailViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
         )
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Edit-log dialog state (report §4.1) — see [EditLogForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val editLogForm = EditLogForm()
+
+    fun requestEditLog(log: PracticeLog) {
+        editLogForm.open(log)
+    }
+
+    /** Saves the log currently open in [editLogForm], then closes it. */
+    fun confirmEditLog() {
+        val log = editLogForm.toLog() ?: return
+        editPracticeLog(log)
+        editLogForm.dismiss()
+    }
+
+    /** Deletes the log currently open in [editLogForm], then closes it. */
+    fun confirmDeleteLog() {
+        val id = editLogForm.state.value?.log?.id ?: return
+        deletePracticeLog(id)
+        editLogForm.dismiss()
+    }
+
+    /** Closes [editLogForm] without saving. */
+    fun dismissEditLog() {
+        editLogForm.dismiss()
+    }
 
     /**
      * Saves edits to an existing practice log. Mastery reconciliation (last-word heuristic)

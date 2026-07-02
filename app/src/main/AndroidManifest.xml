@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- M13: required on API 34+ for specialUse foreground service type -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!--
+        M22: optional — lets the AlarmManager completion-notification backstop fire at the
+        exact target instant. AlarmManagerTimerCompletionAlarmScheduler checks
+        canScheduleExactAlarms() and falls back to an inexact alarm if this isn't granted,
+        so the app never depends on the user granting it.
+    -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:name=".GlissankiApplication"
@@ -49,6 +56,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="practice_timer" />
         </service>
+
+        <!--
+            M22: receives the AlarmManager completion-notification backstop. Posts the
+            completion alert directly if nothing in-process was alive to cancel the alarm
+            (i.e. the app process was killed mid-session) — see TimerCompletionAlarm.kt.
+        -->
+        <receiver
+            android:name=".service.TimerCompletionAlarmReceiver"
+            android:exported="false" />
 
     </application>
 

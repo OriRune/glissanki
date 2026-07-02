@@ -9,8 +9,10 @@ import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.domain.timer.NoOpTimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.NoOpTimerStatePersistence
 import com.glissanki.domain.timer.SavedTimerState
+import com.glissanki.domain.timer.TimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +81,8 @@ class TimerController(
     private val completePracticeSession: CompletePracticeSessionUseCase,
     /** Persistence for cross-process survival. No-op in JVM tests. */
     private val persistence: TimerStatePersistence = NoOpTimerStatePersistence,
+    /** AlarmManager-backed completion backstop (M22). No-op in JVM tests. */
+    private val completionAlarm: TimerCompletionAlarmScheduler = NoOpTimerCompletionAlarmScheduler,
     /** Injectable wall-clock supplier (ms since epoch). Defaults to System.currentTimeMillis. */
     internal val clock: () -> Long = { System.currentTimeMillis() },
     /** Coroutine scope for the ticker and init work. Defaults to an app-lifetime scope. */
@@ -160,14 +164,19 @@ class TimerController(
     private var tickJob: Job? = null
     private var endAtMillis: Long = 0L
 
-    private fun startTicking(durationSeconds: Int) {
+    /**
+     * Starts (or resumes) the ticker toward [endAt] (defaults to `now + durationSeconds`).
+     * [endAt] is overridden by restore paths that want to preserve the original persisted
+     * target instant rather than re-anchoring to the current wall clock.
+     */
+    private fun startTicking(durationSeconds: Int, endAt: Long = clock() + durationSeconds * 1000L) {
         tickJob?.cancel()
-        endAtMillis = clock() + durationSeconds * 1000L
+        endAtMillis = endAt
         tickJob = scope.launch {
             while (isActive) {
                 val remaining = computeRemainingSeconds(endAtMillis, clock())
                 _remainingSeconds.value = remaining
-                if (remaining == 0) {
+                if (remaining <= 0) {
                     onCountdownReachedZero()
                     break
                 }
@@ -182,11 +191,13 @@ class TimerController(
                 val mainSeconds = mainDurationSeconds()
                 _phase.value = TimerPhase.RUNNING
                 startTicking(mainSeconds)
+                completionAlarm.schedule(endAtMillis)
                 saveSnapshot()
             }
             TimerPhase.RUNNING -> {
                 _remainingSeconds.value = 0
                 _phase.value = TimerPhase.COMPLETED
+                completionAlarm.cancel()
                 // No snapshot on completion — clear it so restoration doesn't re-enter COMPLETED.
                 scope.launch { persistence.clear() }
             }
@@ -240,6 +251,7 @@ class TimerController(
         if (_phase.value != TimerPhase.RUNNING) return
         tickJob?.cancel()
         _phase.value = TimerPhase.PAUSED
+        completionAlarm.cancel()
         // _remainingSeconds retains its last-ticked value while paused.
         saveSnapshot()
     }
@@ -250,6 +262,7 @@ class TimerController(
         val remaining = _remainingSeconds.value
         _phase.value = TimerPhase.RUNNING
         startTicking(remaining)
+        completionAlarm.schedule(endAtMillis)
         saveSnapshot()
     }
 
@@ -327,6 +340,7 @@ class TimerController(
         _remainingSeconds.value = 0
         _task.value = null          // return to standalone mode
         _selectedSongId.value = null
+        completionAlarm.cancel()
         scope.launch { persistence.clear() }
     }
 
@@ -349,9 +363,15 @@ class TimerController(
     /**
      * Restores a previously persisted timer state. Called from [init].
      *
-     * For RUNNING/PREP: recomputes remaining from [SavedTimerState.endAtMillis] vs current
-     * wall clock. If the target time has already passed, immediately enters COMPLETED
-     * (the session ran out while the process was dead).
+     * For RUNNING: recomputes remaining from [SavedTimerState.endAtMillis] vs current wall
+     * clock. If the target time has already passed, enters COMPLETED (the session ran out
+     * while the process was dead) — this is a real result the user practiced toward.
+     *
+     * For PREP: if the 15-second prep window has already elapsed, the user never saw the
+     * session start, so restoring straight into COMPLETED would fabricate a session that
+     * was never practiced. Instead this transitions into RUNNING with the full main
+     * duration, i.e. the countdown begins fresh from restore (M22 fix — was previously
+     * jumping to COMPLETED like an expired RUNNING session).
      *
      * For PAUSED: restores [SavedTimerState.remainingSeconds] directly (endAtMillis is stale).
      */
@@ -372,29 +392,34 @@ class TimerController(
         }
 
         when (restoredPhase) {
-            TimerPhase.RUNNING, TimerPhase.PREP -> {
+            TimerPhase.PREP -> {
+                val remaining = computeRemainingSeconds(saved.endAtMillis, clock())
+                if (remaining <= 0) {
+                    _phase.value = TimerPhase.RUNNING
+                    startTicking(mainDurationSeconds())
+                    completionAlarm.schedule(endAtMillis)
+                    saveSnapshot()
+                } else {
+                    _remainingSeconds.value = remaining
+                    _phase.value = TimerPhase.PREP
+                    startTicking(remaining, endAt = saved.endAtMillis)
+                }
+            }
+            TimerPhase.RUNNING -> {
                 val remaining = computeRemainingSeconds(saved.endAtMillis, clock())
                 if (remaining <= 0) {
                     // The session expired while the process was dead → complete immediately.
                     _remainingSeconds.value = 0
                     _phase.value = TimerPhase.COMPLETED
+                    completionAlarm.cancel()
                     persistence.clear()
                 } else {
                     _remainingSeconds.value = remaining
-                    _phase.value = restoredPhase
-                    endAtMillis = saved.endAtMillis
-                    tickJob?.cancel()
-                    tickJob = scope.launch {
-                        while (isActive) {
-                            val rem = computeRemainingSeconds(endAtMillis, clock())
-                            _remainingSeconds.value = rem
-                            if (rem == 0) {
-                                onCountdownReachedZero()
-                                break
-                            }
-                            delay(TICK_INTERVAL_MS)
-                        }
-                    }
+                    _phase.value = TimerPhase.RUNNING
+                    startTicking(remaining, endAt = saved.endAtMillis)
+                    // Re-establish the alarm on this (possibly fresh) process instance —
+                    // idempotent: same PendingIntent request code + FLAG_UPDATE_CURRENT.
+                    completionAlarm.schedule(endAtMillis)
                 }
             }
             TimerPhase.PAUSED -> {

@@ -2,9 +2,16 @@
 <!--
     Data extraction rules for Glissanki.
     All practice data stays on-device; cloud backup included, device transfer included.
+    The timer_state DataStore is excluded from both — it's transient session state, and
+    restoring a stale snapshot could fabricate a phantom "session complete" notification
+    on a new/restored device (M22).
     See https://developer.android.com/about/versions/12/backup-restore#xml-changes
 -->
 <data-extraction-rules>
-    <cloud-backup />
-    <device-transfer />
+    <cloud-backup>
+        <exclude domain="file" path="datastore/timer_state.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/timer_state.preferences_pb" />
+    </device-transfer>
 </data-extraction-rules>

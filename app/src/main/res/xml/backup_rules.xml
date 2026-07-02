@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Backup rules for Glissanki.
-    All data is local-first; exclude nothing by default so full-backup works.
+    All data is local-first; the app ships its own JSON backup/restore (M16) for real user
+    data, so nothing here needs Android's auto-backup. The one exclusion is the timer_state
+    DataStore: it's transient session state, and restoring a stale snapshot onto a device
+    could fabricate a phantom "session complete" notification (M22).
     See https://developer.android.com/guide/topics/data/autobackup
 -->
-<full-backup-content />
+<full-backup-content>
+    <exclude domain="file" path="datastore/timer_state.preferences_pb" />
+</full-backup-content>

@@ -1,7 +1,14 @@
 package com.glissanki
 
 import android.app.Application
+import android.app.ForegroundServiceStartNotAllowedException
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.glissanki.di.AppContainer
 import com.glissanki.notifications.NotificationChannels
 import com.glissanki.service.PracticeTimerService
@@ -25,6 +32,16 @@ import kotlinx.coroutines.launch
  * - Watches [TimerController.phase] and starts [PracticeTimerService] whenever the
  *   timer transitions from IDLE to an active state (PREP / RUNNING / PAUSED). The
  *   service self-terminates when the phase returns to IDLE or reaches COMPLETED.
+ *
+ * ## M22 background-start guard
+ * `startForegroundService` throws [ForegroundServiceStartNotAllowedException] on API 31+
+ * when called while the app has no foreground activity — a real scenario here, since a
+ * restored RUNNING/PREP snapshot can flip the phase from IDLE before any Activity is
+ * visible (e.g. a background process restart). [startTimerServiceSafely] only starts the
+ * service while [ProcessLifecycleOwner] reports the app foregrounded; a lifecycle observer
+ * catches the service up the next time the app is actually brought to the foreground. The
+ * timer's own countdown state lives in [AppContainer.timerController] (app-scoped), so it
+ * keeps ticking correctly in the meantime — only the *notification* is delayed.
  */
 class GlissankiApplication : Application() {
 
@@ -50,13 +67,44 @@ class GlissankiApplication : Application() {
             var prevPhase = TimerPhase.IDLE
             container.timerController.phase.collect { phase ->
                 if (prevPhase == TimerPhase.IDLE && phase != TimerPhase.IDLE) {
-                    ContextCompat.startForegroundService(
-                        this@GlissankiApplication,
-                        PracticeTimerService.startIntent(this@GlissankiApplication),
-                    )
+                    startTimerServiceSafely()
                 }
                 prevPhase = phase
             }
+        }
+
+        // Catch the service up if it couldn't be started above because the app was
+        // backgrounded at the time (see class kdoc).
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                if (container.timerController.phase.value != TimerPhase.IDLE) {
+                    startTimerServiceSafely()
+                }
+            }
+        })
+    }
+
+    private fun startTimerServiceSafely() {
+        val isForeground = ProcessLifecycleOwner.get().lifecycle.currentState
+            .isAtLeast(Lifecycle.State.STARTED)
+        if (!isForeground) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            startForegroundServiceCatchingRejection()
+        } else {
+            ContextCompat.startForegroundService(this, PracticeTimerService.startIntent(this))
+        }
+    }
+
+    // Extracted so the API-31-only exception type is only referenced (and verified) on
+    // API levels where it can actually be thrown — avoids relying on ART's lazy class
+    // verification for a catch clause referencing a class absent on this app's minSdk 26.
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun startForegroundServiceCatchingRejection() {
+        try {
+            ContextCompat.startForegroundService(this, PracticeTimerService.startIntent(this))
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            // Defense in depth: the system's notion of "foreground" can race ours.
+            DebugLog.d("GlissankiApplication", "startForegroundService blocked by the system: $e")
         }
     }
 }

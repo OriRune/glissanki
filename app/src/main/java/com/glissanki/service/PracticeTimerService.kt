@@ -69,32 +69,16 @@ class PracticeTimerService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
-        when (intent?.action) {
-            ACTION_PAUSE -> {
-                controller.pause()
-                return START_NOT_STICKY
-            }
-            ACTION_RESUME -> {
-                controller.resume()
-                return START_NOT_STICKY
-            }
-            ACTION_CANCEL -> {
-                controller.cancel()
-                return START_NOT_STICKY
-            }
-        }
+        // The system requires startForeground() within 5s of startForegroundService(),
+        // regardless of which action arrives first (START, a PAUSE/RESUME/CANCEL button
+        // tap, or a null redelivery). Honor that promise unconditionally before doing
+        // anything else — see M22 (ForegroundServiceDidNotStartInTimeException fix).
+        ensureForeground()
 
-        // ACTION_START or null (START_STICKY restart with no pending intent):
-        // Must call startForeground promptly (within 5s of startForegroundService).
-        val phase = controller.phase.value
-        if (phase != TimerPhase.IDLE && !foregroundStarted) {
-            val remaining = controller.remainingSeconds.value
-            val title = buildTitle(controller.task.value, controller.songsById.value)
-            startForeground(
-                NotificationChannels.NOTIFICATION_ID_TIMER_RUNNING,
-                buildRunningNotification(this, phase, remaining, title),
-            )
-            foregroundStarted = true
+        when (intent?.action) {
+            ACTION_PAUSE -> controller.pause()
+            ACTION_RESUME -> controller.resume()
+            ACTION_CANCEL -> controller.cancel()
         }
 
         // Start the phase/countdown collector once per service instance.
@@ -103,7 +87,26 @@ class PracticeTimerService : LifecycleService() {
             startCollector()
         }
 
+        // If the action above (or an already-IDLE controller) left the timer idle,
+        // reconcile immediately rather than waiting for the collector's next emission.
+        if (controller.phase.value == TimerPhase.IDLE) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+
         return START_NOT_STICKY
+    }
+
+    private fun ensureForeground() {
+        if (foregroundStarted) return
+        val phase = controller.phase.value
+        val remaining = controller.remainingSeconds.value
+        val title = buildTitle(controller.task.value, controller.songsById.value)
+        startForeground(
+            NotificationChannels.NOTIFICATION_ID_TIMER_RUNNING,
+            buildRunningNotification(this, phase, remaining, title),
+        )
+        foregroundStarted = true
     }
 
     private var collectorStarted = false
@@ -136,6 +139,8 @@ class PracticeTimerService : LifecycleService() {
                     }
                     else -> {
                         // PREP / RUNNING / PAUSED — update the ongoing notification.
+                        // Foreground is always already established by ensureForeground()
+                        // at the top of onStartCommand, so this only ever updates in-place.
                         val title = buildTitle(state.task, state.songsById)
                         val notification = buildRunningNotification(
                             context = this@PracticeTimerService,
@@ -143,21 +148,10 @@ class PracticeTimerService : LifecycleService() {
                             remainingSeconds = state.remainingSeconds,
                             title = title,
                         )
-                        if (foregroundStarted) {
-                            // Update the existing foreground notification in-place.
-                            notificationManager.notify(
-                                NotificationChannels.NOTIFICATION_ID_TIMER_RUNNING,
-                                notification,
-                            )
-                        } else {
-                            // First emission before onStartCommand called startForeground —
-                            // promote to foreground now.
-                            startForeground(
-                                NotificationChannels.NOTIFICATION_ID_TIMER_RUNNING,
-                                notification,
-                            )
-                            foregroundStarted = true
-                        }
+                        notificationManager.notify(
+                            NotificationChannels.NOTIFICATION_ID_TIMER_RUNNING,
+                            notification,
+                        )
                     }
                 }
             }

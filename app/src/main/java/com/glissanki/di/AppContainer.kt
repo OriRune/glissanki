@@ -14,6 +14,7 @@ import com.glissanki.domain.scheduler.BasicPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
+import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,11 @@ class AppContainer(val context: Context) {
         DataStoreTimerStatePersistence(context)
     }
 
+    /** AlarmManager-backed completion-notification backstop (M22). */
+    val timerCompletionAlarmScheduler: AlarmManagerTimerCompletionAlarmScheduler by lazy {
+        AlarmManagerTimerCompletionAlarmScheduler(context)
+    }
+
     val timerController: TimerController by lazy {
         TimerController(
             scheduleRepository = scheduleRepository,
@@ -134,6 +140,7 @@ class AppContainer(val context: Context) {
             settingsRepository = settingsRepository,
             completePracticeSession = completePracticeSession,
             persistence = timerStatePersistence,
+            completionAlarm = timerCompletionAlarmScheduler,
         )
     }
 

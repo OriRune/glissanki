@@ -233,14 +233,30 @@ class StreakCalculatorTest {
     }
 
     @Test
-    fun `longestStreak vacation gap does not break run`() {
-        // Days 0-5 practiced, vacation covers day 3.
-        // Vacation days are transparent — they don't break the run and don't add to the count.
-        // Practiced days: 0, 1, 2, 4, 5 (5 days). Day 3 vacations-over and is skipped.
-        // Expected longest = 5 (not 6 — vacation day itself doesn't increment the counter).
-        val practiced = (0..5).map { TODAY.minusDays(it.toLong()) }.toSet()
+    fun `longestStreak vacation day with no log does not break run`() {
+        // Days 0,1,2,4,5 practiced; day 3 (vacation) has NO log. A vacation day with no
+        // practice is transparent — it doesn't break the run and doesn't add to the count.
+        // Expected longest = 5.
+        val practiced = setOf(0, 1, 2, 4, 5).map { TODAY.minusDays(it.toLong()) }.toSet()
         assertEquals(
             5,
+            longest(
+                practiced = practiced,
+                vacationEnabled = true,
+                vacationStart = TODAY.minusDays(3),
+                vacationEnd = TODAY.minusDays(3),
+            ),
+        )
+    }
+
+    @Test
+    fun `longestStreak practicing on a vacation day credits the streak`() {
+        // Days 0-5 practiced, INCLUDING day 3 which falls inside the vacation window.
+        // Report §2.1 item 6 fix: practicing during vacation must extend the streak rather
+        // than being silently ignored — expected longest = 6, not 5.
+        val practiced = (0..5).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(
+            6,
             longest(
                 practiced = practiced,
                 vacationEnabled = true,
@@ -279,5 +295,47 @@ class StreakCalculatorTest {
                 practiceDays = mondaysOnly,
             ),
         )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M21 regressions: 730-iteration cap removal, vacation credit (report §2.1 item 6)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `currentStreak practicing on a vacation day credits the streak`() {
+        // Days 0-4 practiced, including day 2 which falls inside the vacation window.
+        // Previously the vacation check ran before the practiced-date check, so this session
+        // was never inspected and contributed nothing — expected streak = 5, not 4.
+        val practiced = (0..4).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(
+            5,
+            streak(
+                practiced = practiced,
+                vacationEnabled = true,
+                vacationStart = TODAY.minusDays(2),
+                vacationEnd = TODAY.minusDays(2),
+            ),
+        )
+    }
+
+    @Test
+    fun `three-year daily streak reports correctly beyond the old 730-iteration cap`() {
+        // ~3 years of unbroken daily practice, all-days schedule. The old MAX_ITERATIONS = 730
+        // cap under-reported this as 730; the fix walks back to the earliest log instead.
+        val days = 3 * 365 + 1 // include a leap day's worth of slack
+        val practiced = (0 until days).map { TODAY.minusDays(it.toLong()) }.toSet()
+        assertEquals(days, streak(practiced = practiced))
+        assertEquals(days, longest(practiced = practiced))
+    }
+
+    @Test
+    fun `sparse weekly schedule streak is not truncated by the old cap`() {
+        // Practice Mondays only, unbroken for 150 consecutive Mondays (~2.9 years). Under the
+        // old 730-CALENDAR-DAY cap this only examined ~104 Mondays; the fix bounds the walk by
+        // the earliest log instead, so all 150 are counted.
+        val mondaysOnly = setOf(DayOfWeek.MONDAY)
+        val weeks = 150
+        val practiced = (0 until weeks).map { TODAY.minusDays(it.toLong() * 7) }.toSet()
+        assertEquals(weeks, streak(practiced = practiced, practiceDays = mondaysOnly))
     }
 }

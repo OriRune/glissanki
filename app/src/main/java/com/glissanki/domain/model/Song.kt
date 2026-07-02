@@ -1,6 +1,7 @@
 package com.glissanki.domain.model
 
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Domain model for a song in the user's repertoire.
@@ -27,4 +28,12 @@ data class Song(
     val updatedAt: Instant,
     /** Non-null when [status] is [SongStatus.RETIRED]. */
     val retiredAt: Instant?,
+    /**
+     * Calendar date the song was added to the repertoire — drives new-song urgency growth in
+     * the scheduler (see [com.glissanki.domain.scheduler.BasicPracticeScheduler]) so a
+     * never-practiced song's due-ness increases with calendar time instead of staying frozen.
+     * Defaults to the Unix epoch date as a sentinel for fixtures/tests that don't set it
+     * explicitly; production code always stamps a real value at song creation.
+     */
+    val dateAdded: LocalDate = LocalDate.of(1970, 1, 1),
 )

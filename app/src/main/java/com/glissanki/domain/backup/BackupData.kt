@@ -61,6 +61,8 @@ data class BackupSong(
     val createdAt: String,
     val updatedAt: String,
     val retiredAt: String?,
+    /** Defaulted so pre-M21 backups (which lack this field) still deserialize. */
+    val dateAdded: String = "1970-01-01",
 )
 
 @Serializable

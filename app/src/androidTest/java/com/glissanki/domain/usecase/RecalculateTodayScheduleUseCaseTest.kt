@@ -175,23 +175,45 @@ class RecalculateTodayScheduleUseCaseTest {
 
     @Test
     fun rerun_preservesCompletedTasks() = runTest {
+        // maxSessionsPerDay defaults to 1. M21 regression (report §2.1 item 2): previously the
+        // scheduler always started with a full slot budget on recalculation, so completing the
+        // day's one session and then recalculating re-inserted a fresh SCHEDULED task for the
+        // SAME song — 2 total sessions against a max of 1, and the just-completed song
+        // immediately re-offered. The fix subtracts today's COMPLETED count from the slot
+        // budget and excludes songs with a non-SCHEDULED task today, so no new slot is left.
         songRepo.createSong("Song A", "C", "Piano", 3)
         useCase()
         val tasks = scheduleRepo.getTasksForDate(fixedToday)
         scheduleRepo.markCompleted(tasks[0].id)
 
-        // Second run: SCHEDULED were already deleted (none remaining after mark); rerun adds fresh ones
         useCase()
         val tasksAfter = scheduleRepo.getTasksForDate(fixedToday)
 
-        // COMPLETED task is preserved (deletePendingForDate only removes SCHEDULED)
+        // COMPLETED task is preserved (deletePendingForDate only removes SCHEDULED).
         val completed = tasksAfter.filter { it.status == ScheduledTaskStatus.COMPLETED }
         assertEquals(1, completed.size)
-        // A new SCHEDULED task is also generated (song still due since only one practice slot
-        // and the completed task means the song now has a log-equivalent via its COMPLETED status;
-        // but since we have no real PracticeLog, the scheduler still sees the song as due)
+        // No new SCHEDULED task: the slot budget is exhausted by today's completion, and the
+        // completed song is not re-offered the same day.
         val scheduled = tasksAfter.filter { it.status == ScheduledTaskStatus.SCHEDULED }
-        assertEquals(1, scheduled.size)
+        assertEquals(0, scheduled.size)
+    }
+
+    @Test
+    fun rerun_afterCompletion_fillsRemainingBudgetWithADifferentSong() = runTest {
+        // Complement to rerun_preservesCompletedTasks: with budget left over, a *different*
+        // due song still fills the remaining slot(s) after one song completes today.
+        settingsRepo.setMaxSessions(2)
+        songRepo.createSong("Song A", "C", "Piano", 3)
+        songRepo.createSong("Song B", "C", "Guitar", 3)
+        useCase()
+        val firstRun = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(2, firstRun.size)
+        scheduleRepo.markCompleted(firstRun[0].id)
+
+        useCase()
+        val tasksAfter = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(1, tasksAfter.count { it.status == ScheduledTaskStatus.COMPLETED })
+        assertEquals(1, tasksAfter.count { it.status == ScheduledTaskStatus.SCHEDULED })
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -322,15 +344,20 @@ class RecalculateTodayScheduleUseCaseTest {
     @Test
     fun practicedSong_appearsAsOptionalReview_whenSecondSlotAvailable() = runTest {
         settingsRepo.setMaxSessions(2)
-        val songA = songRepo.createSong("Song A", "C", "Piano", 3)
+        // L3 (targetInterval=2) so "practiced yesterday" is not-due without being excluded by
+        // the M21 same-day floor (a song practiced TODAY is no longer offered as an optional
+        // review the same day — report §2.1 item 2).
+        val songA = songRepo.createSong(
+            "Song A", "C", "Piano", 3, masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+        )
         val songB = songRepo.createSong("Song B", "C", "Guitar", 3)
 
-        // Log a session for songA today → its urgency is 0 → not due
+        // Log a session for songA yesterday → not due, and not excluded by the same-day floor.
         practiceLogRepo.createPracticeLog(
             songId = songA,
             startedAt = fixedNow,
             completedAt = fixedNow,
-            practiceDate = fixedToday,
+            practiceDate = fixedToday.minusDays(1),
             durationMinutes = 25,
             rating = SessionRating.NORMAL,
             notes = "",

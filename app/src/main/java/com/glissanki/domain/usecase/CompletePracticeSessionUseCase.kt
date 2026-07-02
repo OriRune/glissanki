@@ -33,6 +33,13 @@ class CompletePracticeSessionUseCase(
     private val songRepository: SongRepository,
     private val practiceLogRepository: PracticeLogRepository,
     private val scheduleRepository: ScheduleRepository,
+    /**
+     * Injectable clock/date, mirroring [RecalculateTodayScheduleUseCase] — makes midnight
+     * rollover deterministic and testable (report §2.1 item 3) instead of hard-coding
+     * [Instant.now]/[LocalDate.now] directly in the completion logic.
+     */
+    private val now: () -> Instant = Instant::now,
+    private val today: () -> LocalDate = LocalDate::now,
 ) {
 
     /**
@@ -46,8 +53,8 @@ class CompletePracticeSessionUseCase(
      * 3. [SongRepository.updateSong] with `needsMoreFrequentPractice` changed — only when it differs.
      */
     suspend fun completeScheduled(task: ScheduledTask, completions: List<SongCompletionInput>) {
-        val now = Instant.now()
-        val practiceDate = LocalDate.now()
+        val now = now()
+        val practiceDate = today()
         for (slot in task.songs) {
             val song = songRepository.getSong(slot.songId) ?: continue
             val input = completions.firstOrNull { it.songId == slot.songId } ?: continue
@@ -93,7 +100,7 @@ class CompletePracticeSessionUseCase(
         needsMoreFrequentPractice: Boolean,
     ) {
         val song = songRepository.getSong(songId) ?: return
-        val now = Instant.now()
+        val now = now()
         practiceLogRepository.createPracticeLog(
             songId = songId,
             startedAt = now.minusSeconds(durationMinutes * 60L),

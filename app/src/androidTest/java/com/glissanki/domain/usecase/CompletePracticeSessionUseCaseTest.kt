@@ -315,6 +315,64 @@ class CompletePracticeSessionUseCaseTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // M21 regression: injected clock, not wall clock (report §2.1 item 3)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_usesInjectedClockNotWallClock() = runTest {
+        // Simulate completing at 00:05 with an injected "yesterday" date — the log must land
+        // on the injected date/instant, not the real wall-clock date. Previously
+        // CompletePracticeSessionUseCase hard-coded Instant.now()/LocalDate.now(), making
+        // midnight-rollover behaviour untestable and clock-dependent.
+        val injectedDate = LocalDate.of(2026, 6, 21)
+        val injectedNow = Instant.parse("2026-06-22T00:05:00Z")
+        val clockedUseCase = CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            now = { injectedNow },
+            today = { injectedDate },
+        )
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        clockedUseCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(1, logs.size)
+        assertEquals(injectedDate, logs[0].practiceDate)
+        assertEquals(injectedNow, logs[0].completedAt)
+    }
+
+    @Test
+    fun logUnscheduled_usesInjectedNowForTimestamps() = runTest {
+        val injectedNow = Instant.parse("2026-06-22T00:05:00Z")
+        val clockedUseCase = CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            now = { injectedNow },
+        )
+
+        clockedUseCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 30,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.of(2026, 6, 21),
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+        )
+
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(injectedNow, logs[0].completedAt)
+        assertEquals(injectedNow.minusSeconds(30 * 60L), logs[0].startedAt)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 

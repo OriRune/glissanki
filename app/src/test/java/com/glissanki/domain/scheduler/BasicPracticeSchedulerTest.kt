@@ -78,6 +78,7 @@ class BasicPracticeSchedulerTest {
         difficulty: Int = 3,
         masteryLevel: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
         needsMoreFrequentPractice: Boolean = false,
+        dateAdded: LocalDate = TODAY,
     ) = Song(
         id = id,
         title = "Test Song $id",
@@ -90,6 +91,7 @@ class BasicPracticeSchedulerTest {
         createdAt = Instant.EPOCH,
         updatedAt = Instant.EPOCH,
         retiredAt = null,
+        dateAdded = dateAdded,
     )
 
     private fun log(
@@ -350,8 +352,11 @@ class BasicPracticeSchedulerTest {
     @Test
     fun `unused capacity is filled with optional reviews`() = runTest {
         val due = song(id = "due")           // new song → due
-        val notDue = song(id = "not-due")    // practiced today → not due
-        val logs = listOf(log(songId = "not-due", practiceDate = TODAY))
+        // L3 (interval=2), practiced yesterday → not due, and NOT practiced today, so it
+        // remains eligible for the optional-review slot (see M21 same-day floor tests below
+        // for the "practiced today" exclusion case).
+        val notDue = song(id = "not-due", masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE)
+        val logs = listOf(log(songId = "not-due", practiceDate = TODAY.minusDays(1)))
         val settings = defaultSettings.copy(maxSessionsPerDay = 2)
         val drafts = scheduler.generateTodaySchedule(
             input(songs = listOf(due, notDue), logs = logs, settings = settings)
@@ -365,9 +370,10 @@ class BasicPracticeSchedulerTest {
 
     @Test
     fun `when no due songs exist all slots are optional reviews`() = runTest {
-        // Practiced today → baseUrgency = 0 → not due for any song
-        val s = song()
-        val logs = listOf(log(practiceDate = TODAY))
+        // L3 (interval=2), practiced yesterday → baseUrgency = 0.5 → not due, and not
+        // practiced today, so the same-day floor doesn't exclude it either.
+        val s = song(masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(1)))
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), logs = logs))
         assertEquals(1, drafts.size)
         assertTrue(drafts[0].isOptionalReview)
@@ -443,11 +449,13 @@ class BasicPracticeSchedulerTest {
     @Test
     fun `grouping applies to optional review slots too`() = runTest {
         val due = song(id = "due", masteryLevel = MasteryLevel.NEW_UNFAMILIAR) // L1 — not eligible for grouping
-        val opt1 = song(id = "opt1", masteryLevel = MasteryLevel.PERFORMANCE_READY) // L6, already practiced
-        val opt2 = song(id = "opt2", masteryLevel = MasteryLevel.PERFORMANCE_READY) // L6, already practiced
+        // L6 (interval=8), practiced yesterday (not today) — stable/not-due and not excluded
+        // by the same-day floor, so still eligible as a grouped optional review.
+        val opt1 = song(id = "opt1", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val opt2 = song(id = "opt2", masteryLevel = MasteryLevel.PERFORMANCE_READY)
         val logs = listOf(
-            log(id = "l1", songId = "opt1", practiceDate = TODAY),
-            log(id = "l2", songId = "opt2", practiceDate = TODAY),
+            log(id = "l1", songId = "opt1", practiceDate = TODAY.minusDays(1)),
+            log(id = "l2", songId = "opt2", practiceDate = TODAY.minusDays(1)),
         )
         val settings = defaultSettings.copy(maxSessionsPerDay = 2)
         val drafts = scheduler.generateTodaySchedule(
@@ -881,5 +889,107 @@ class BasicPracticeSchedulerTest {
             "Day 1: expected due session (simLastPracticed should not have advanced from optional review)",
             day1.sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } }
         )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M21 regressions — report §1.1 (new-song due fix) and §2.1 (slot budget,
+    // same-day handling, negative days-since, reversed vacation window)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `new song difficulty 1 is due on day one and stays due as days pass`() = runTest {
+        // Previously: score = 1.0 baseUrgency * 0.80 diffMod = 0.80 < 1.0 → permanently not due.
+        val s = song(id = "s1", difficulty = 1, dateAdded = TODAY)
+        val day0 = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)[0]
+        assertTrue("Difficulty-1 new song must be due on day one", day0.isDue)
+
+        val laterScores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY.plusDays(7))
+        assertTrue("Difficulty-1 new song must remain due a week later", laterScores[0].isDue)
+    }
+
+    @Test
+    fun `new song difficulty 2 is due on day one`() = runTest {
+        // score = 1.0 * 0.90 = 0.90 < 1.0 under the old score-only gate — also fixed.
+        val s = song(id = "s1", difficulty = 2, dateAdded = TODAY)
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)
+        assertTrue(scores[0].isDue)
+    }
+
+    @Test
+    fun `never-practiced song urgency grows daily from dateAdded instead of staying frozen`() = runTest {
+        val s = song(id = "s1", dateAdded = TODAY) // L1, targetInterval = 1
+        val day0 = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)[0]
+        val day5 = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY.plusDays(5))[0]
+        val day20 = scheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY.plusDays(20))[0]
+        assertEquals(1.0, day0.baseUrgency, 0.001)
+        assertTrue("Score must grow past day 0 (starvation fix)", day5.score > day0.score)
+        assertTrue("Score must keep growing", day20.score > day5.score)
+    }
+
+    @Test
+    fun `completed session today reduces remaining slot budget and is not re-offered`() = runTest {
+        // maxSessionsPerDay=2, one song already COMPLETED today, two more new songs due →
+        // only 1 more slot should be filled today (report §2.1 item 2).
+        val completedSong = song(id = "done")
+        val due1 = song(id = "due1")
+        val due2 = song(id = "due2")
+        val tasks = listOf(
+            missedTask(
+                id = "t-done",
+                songId = "done",
+                status = ScheduledTaskStatus.COMPLETED,
+                scheduledDate = TODAY,
+            )
+        )
+        val settings = defaultSettings.copy(maxSessionsPerDay = 2)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(completedSong, due1, due2), tasks = tasks, settings = settings)
+        )
+        assertEquals("Only 1 more slot should be filled (2 max - 1 completed)", 1, drafts.size)
+        assertTrue(
+            "The completed song must not be re-offered the same day",
+            drafts.none { draft -> draft.songs.any { it.songId == "done" } },
+        )
+    }
+
+    @Test
+    fun `song with a surviving DEFERRED task today is not duplicated as a fresh SCHEDULED draft`() = runTest {
+        val s = song(id = "s1")
+        val tasks = listOf(
+            missedTask(
+                id = "t-deferred",
+                songId = "s1",
+                status = ScheduledTaskStatus.DEFERRED,
+                scheduledDate = TODAY,
+            )
+        )
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), tasks = tasks))
+        assertTrue("Deferred song should not get a duplicate SCHEDULED draft", drafts.isEmpty())
+    }
+
+    @Test
+    fun `future-dated last practice clamps daysSince to zero instead of going negative`() = runTest {
+        // A log dated after "today" (clock rollback, or an edited/imported log) must not
+        // yield a negative baseUrgency (report §2.1 item 4).
+        val s = song(id = "s1")
+        val logs = listOf(log(practiceDate = TODAY.plusDays(3)))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        assertEquals(0, scores[0].daysSincePractice)
+        assertEquals(0.0, scores[0].baseUrgency, 0.001)
+        assertFalse(scores[0].isDue)
+    }
+
+    @Test
+    fun `reversed vacation window is normalized instead of failing open`() = runTest {
+        // start/end swapped — must still register as vacation for the inclusive span rather
+        // than silently matching no day at all (report §2.1 item 5).
+        val settings = defaultSettings.copy(
+            vacationModeEnabled = true,
+            vacationStartDate = TODAY.plusDays(2).toString(),
+            vacationEndDate = TODAY.toString(),
+        )
+        val s = song()
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), settings = settings))
+        assertTrue("Reversed vacation window should still register TODAY as vacation", drafts.isEmpty())
     }
 }

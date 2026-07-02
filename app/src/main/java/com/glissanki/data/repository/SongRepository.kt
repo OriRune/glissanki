@@ -13,6 +13,7 @@ import com.glissanki.domain.model.SongStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -32,6 +33,8 @@ class SongRepository(
     private val masteryHistoryDao: MasteryHistoryDao,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Injectable so tests can pin the "date added" stamp on newly created songs. */
+    private val today: () -> LocalDate = LocalDate::now,
     /**
      * Called after any write that affects scheduling (create, update, retire, restore, delete).
      * Defaults to a no-op so existing tests that don't wire the scheduler continue to compile.
@@ -116,6 +119,7 @@ class SongRepository(
                 createdAt = timestamp,
                 updatedAt = timestamp,
                 retiredAt = null,
+                dateAdded = today(),
             ).toEntity()
         )
         onDataChanged()

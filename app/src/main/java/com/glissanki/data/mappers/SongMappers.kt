@@ -5,6 +5,7 @@ import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import java.time.Instant
+import java.time.LocalDate
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entity → Domain
@@ -31,6 +32,10 @@ fun SongEntity.toDomain(): Song = Song(
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
     retiredAt = retiredAt?.let { Instant.ofEpochMilli(it) },
+    // Guarded like the enum fields above: a corrupt/malformed date string falls back to the
+    // local date of createdAt rather than crashing every Flow that maps this table.
+    dateAdded = runCatching { LocalDate.parse(dateAdded) }
+        .getOrDefault(Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneOffset.UTC).toLocalDate()),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -52,4 +57,5 @@ fun Song.toEntity(): SongEntity = SongEntity(
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
     retiredAt = retiredAt?.toEpochMilli(),
+    dateAdded = dateAdded.toString(),
 )

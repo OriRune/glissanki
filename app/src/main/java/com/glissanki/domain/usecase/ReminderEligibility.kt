@@ -19,7 +19,9 @@ import java.time.LocalDate
  * Returns true if [date] falls within the settings vacation window.
  *
  * Matches the private `isVacationDay` rule in `BasicPracticeScheduler`:
- * start and end are inclusive; malformed or null dates → false.
+ * start and end are inclusive; malformed or null dates → false. A reversed window
+ * (start after end) is normalized to its inclusive span rather than failing open to
+ * "never on vacation" (report §2.1 item 5).
  */
 fun isVacationDay(date: LocalDate, settings: Settings): Boolean {
     if (!settings.vacationModeEnabled) return false
@@ -27,7 +29,9 @@ fun isVacationDay(date: LocalDate, settings: Settings): Boolean {
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
     val end = settings.vacationEndDate
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
-    return !date.isBefore(start) && !date.isAfter(end)
+    val from = minOf(start, end)
+    val to = maxOf(start, end)
+    return !date.isBefore(from) && !date.isAfter(to)
 }
 
 /**

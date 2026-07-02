@@ -93,6 +93,13 @@ class ReminderEligibilityTest {
         assertFalse(isVacationDay(MONDAY, s))
     }
 
+    @Test fun `isVacationDay reversed window is normalized instead of failing open`() {
+        // M21 regression (report §2.1 item 5): start/end swapped must still register as
+        // vacation for the inclusive span, not silently match no day at all.
+        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-25", vacationEndDate = "2026-06-20")
+        assertTrue(isVacationDay(MONDAY, s)) // MONDAY = 2026-06-22, inside the normalized 06-20..06-25 span
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // shouldRemind
     // ─────────────────────────────────────────────────────────────────────────

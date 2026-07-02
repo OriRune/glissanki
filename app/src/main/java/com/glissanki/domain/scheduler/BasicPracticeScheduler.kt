@@ -51,7 +51,9 @@ class BasicPracticeScheduler : PracticeScheduler {
     override suspend fun generateTodaySchedule(input: SchedulerInput): List<ScheduledSessionDraft> {
         val scores = calculatePriorityScores(input, input.today)
         val songById = input.activeSongs.associateBy { it.id }
-        return buildSessionsForDate(scores, songById, input.settings, input.today)
+        return buildSessionsForDate(
+            scores, songById, input.settings, input.today, input.existingTasks, input.practiceLogs,
+        )
     }
 
     override suspend fun generateForecast(
@@ -116,7 +118,9 @@ class BasicPracticeScheduler : PracticeScheduler {
                 )
             }.sortedWith(scoreComparator)
 
-            val sessions = buildSessionsForDate(scores, songById, input.settings, cursor)
+            val sessions = buildSessionsForDate(
+                scores, songById, input.settings, cursor, input.existingTasks, input.practiceLogs,
+            )
 
             // Advance simulated state for DUE sessions only.
             // Optional-review sessions are NOT counted here because the forecast models
@@ -167,8 +171,13 @@ class BasicPracticeScheduler : PracticeScheduler {
     /**
      * Computes a [SongPriorityScore] for [song] on [date] given simulated (or real) state.
      *
-     * New songs with no [lastPracticed] date receive [daysSinceLastPractice] = [targetInterval],
-     * making their [baseUrgency] exactly 1.0 — immediately due.
+     * New songs with no [lastPracticed] date receive [daysSinceLastPractice] = [targetInterval]
+     * on their add day, growing by one for each calendar day since [Song.dateAdded] — so an
+     * unpracticed song's urgency keeps climbing instead of freezing at exactly 1.0 forever
+     * (report §1.1: previously a difficulty-1/2 new song's score never reached the 1.0 due
+     * threshold and could be starved indefinitely by overdue practiced songs). [isDue] is also
+     * forced true for never-practiced songs regardless of score, so difficulty no longer gates
+     * a brand-new song out of "Today" — this is the "new-song protection" fix.
      */
     private fun scoreFromSimState(
         song: Song,
@@ -179,9 +188,12 @@ class BasicPracticeScheduler : PracticeScheduler {
     ): SongPriorityScore {
         val targetInterval = SongPriorityScore.targetIntervalForLevel(song.masteryLevel.level)
         val daysSince = if (lastPracticed == null) {
-            targetInterval // new song: immediately due per spec
+            val daysSinceAdded = ChronoUnit.DAYS.between(song.dateAdded, date).toInt().coerceAtLeast(0)
+            targetInterval + daysSinceAdded
         } else {
-            ChronoUnit.DAYS.between(lastPracticed, date).toInt()
+            // Clamp: a future-dated log (clock rollback, edited/imported log, or a backward
+            // forecast start date) must not yield a negative baseUrgency (report §2.1 item 4).
+            ChronoUnit.DAYS.between(lastPracticed, date).toInt().coerceAtLeast(0)
         }
         val baseUrgency = daysSince.toDouble() / targetInterval
         val diffMod = 1.0 + ((song.difficulty.coerceIn(1, 5) - 3) * 0.10)
@@ -204,7 +216,7 @@ class BasicPracticeScheduler : PracticeScheduler {
             ratingModifier = ratingMod,
             missedModifier = missedMod,
             missedDueCount = missedDueCount,
-            isDue = score >= 1.0,
+            isDue = lastPracticed == null || score >= 1.0,
         )
     }
 
@@ -216,8 +228,17 @@ class BasicPracticeScheduler : PracticeScheduler {
      * Builds the session drafts for a single practice day.
      *
      * Selection order:
-     * 1. Due songs (score >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay] slots.
+     * 1. Due songs (score >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay]
+     *    slots, minus any sessions already [ScheduledTaskStatus.COMPLETED] for [date] (report
+     *    §2.1 item 2 — completing a session must not let a same-day recalculation exceed the
+     *    configured daily limit).
      * 2. Remaining slots filled with not-due songs as optional reviews.
+     *
+     * Both queues exclude any song that already has a non-[ScheduledTaskStatus.SCHEDULED] task
+     * for [date] (DEFERRED/COMPLETED/CANCELLED — prevents re-inserting a fresh SCHEDULED draft
+     * alongside a surviving DEFERRED row, and stops a just-completed song from being immediately
+     * re-offered as an optional review the same day) or a [PracticeLog] dated [date] (the
+     * same-day optional-review floor for unscheduled practice).
      *
      * Grouping: Level-6/7 songs are paired greedily. A grouped pair consumes one slot.
      * Songs that don't fit roll forward silently (v1 overload behaviour).
@@ -229,15 +250,25 @@ class BasicPracticeScheduler : PracticeScheduler {
         songById: Map<String, Song>,
         settings: Settings,
         date: LocalDate,
+        existingTasks: List<ScheduledTask>,
+        practiceLogs: List<PracticeLog>,
     ): List<ScheduledSessionDraft> {
         if (date.dayOfWeek !in settings.practiceDays) return emptyList()
         if (isVacationDay(date, settings)) return emptyList()
 
-        val due = scores.filter { it.isDue }
-        val notDue = scores.filterNot { it.isDue }
+        val tasksForDate = existingTasks.filter { it.scheduledDate == date }
+        val completedForDate = tasksForDate.count { it.status == ScheduledTaskStatus.COMPLETED }
+        val excludeSongIds = tasksForDate
+            .filter { it.status != ScheduledTaskStatus.SCHEDULED }
+            .flatMap { task -> task.songs.map { it.songId } }
+            .toSet() +
+            practiceLogs.filter { it.practiceDate == date }.map { it.songId }.toSet()
+
+        val due = scores.filter { it.isDue && it.songId !in excludeSongIds }
+        val notDue = scores.filterNot { it.isDue }.filter { it.songId !in excludeSongIds }
 
         val result = mutableListOf<ScheduledSessionDraft>()
-        var slotsRemaining = settings.maxSessionsPerDay
+        var slotsRemaining = (settings.maxSessionsPerDay - completedForDate).coerceAtLeast(0)
 
         // ── Due sessions ──────────────────────────────────────────────────────
         val dueQueue = ArrayDeque(due)
@@ -459,6 +490,11 @@ class BasicPracticeScheduler : PracticeScheduler {
      * Both [Settings.vacationStartDate] and [Settings.vacationEndDate] must be non-null, parseable
      * ISO-8601 strings; the window is inclusive on both ends. Returns false if either date is
      * missing, malformed, or vacation mode is disabled.
+     *
+     * A reversed window (start after end) is normalized to its inclusive span rather than
+     * failing open to "never on vacation" (report §2.1 item 5) — this is defense in depth;
+     * [com.glissanki.ui.screens.settings.SettingsViewModel] rejects a reversed window at input
+     * time so it should not reach here in practice.
      */
     private fun isVacationDay(date: LocalDate, settings: Settings): Boolean {
         if (!settings.vacationModeEnabled) return false
@@ -468,7 +504,9 @@ class BasicPracticeScheduler : PracticeScheduler {
         val end = settings.vacationEndDate
             ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: return false
-        return !date.isBefore(start) && !date.isAfter(end)
+        val from = minOf(start, end)
+        val to = maxOf(start, end)
+        return !date.isBefore(from) && !date.isAfter(to)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

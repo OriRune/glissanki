@@ -24,7 +24,7 @@ import com.glissanki.data.db.entities.SongEntity
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -53,6 +53,23 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the [dateAdded][com.glissanki.domain.model.Song.dateAdded] column to the songs
+         * table, backfilling existing rows to the local calendar date of [created_at] (rather
+         * than leaving the placeholder default) so the scheduler's new-song urgency growth
+         * (M21, report §1.1) has a real value to work from immediately after upgrade.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE songs ADD COLUMN date_added TEXT NOT NULL DEFAULT '1970-01-01'"
+                )
+                db.execSQL(
+                    "UPDATE songs SET date_added = date(created_at / 1000, 'unixepoch', 'localtime')"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -62,7 +79,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

@@ -238,6 +238,7 @@ private fun SongEntity.toBackup() = BackupSong(
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
     retiredAt = retiredAt?.let { Instant.ofEpochMilli(it).toString() },
+    dateAdded = dateAdded,
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
@@ -289,6 +290,7 @@ private fun BackupSong.toEntity() = SongEntity(
     createdAt = Instant.parse(createdAt).toEpochMilli(),
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
     retiredAt = retiredAt?.let { Instant.parse(it).toEpochMilli() },
+    dateAdded = dateAdded,
 )
 
 private fun BackupPracticeLog.toEntity() = PracticeLogEntity(

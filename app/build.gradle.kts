@@ -61,6 +61,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    sourceSets {
+        // Exposes the exported Room schemas (see the ksp room.schemaLocation arg below) as
+        // androidTest assets so MigrationTestHelper can load prior-version schemas by name
+        // (M21 — first Room migration test in the project).
+        getByName("androidTest").assets.srcDirs("$projectDir/schemas")
+    }
 }
 
 ksp {

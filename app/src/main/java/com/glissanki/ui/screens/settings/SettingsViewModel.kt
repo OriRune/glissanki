@@ -10,8 +10,12 @@ import com.glissanki.GlissankiApplication
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.domain.usecase.VacationWindowValidation
+import com.glissanki.domain.usecase.validateVacationWindow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -68,8 +72,31 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setVacationMode(enabled) }
     }
 
+    private val _vacationDateError = MutableStateFlow<String?>(null)
+
+    /**
+     * Transient validation error from the most recent [setVacationDates] call, or null.
+     * The picker UI (M25) surfaces this and calls [clearVacationDateError] on dismiss/retry.
+     */
+    val vacationDateError: StateFlow<String?> = _vacationDateError.asStateFlow()
+
+    /**
+     * Validates [startDate]/[endDate] (report §2.1 item 5) before persisting. An invalid or
+     * reversed window is rejected — nothing is written, and [vacationDateError] is set so the
+     * UI can surface it.
+     */
     fun setVacationDates(startDate: String?, endDate: String?) {
-        viewModelScope.launch { repo.setVacationDates(startDate, endDate) }
+        when (val result = validateVacationWindow(startDate, endDate)) {
+            is VacationWindowValidation.Invalid -> _vacationDateError.value = result.reason
+            VacationWindowValidation.Valid -> {
+                _vacationDateError.value = null
+                viewModelScope.launch { repo.setVacationDates(startDate, endDate) }
+            }
+        }
+    }
+
+    fun clearVacationDateError() {
+        _vacationDateError.value = null
     }
 
     fun setDeveloperModeEnabled(enabled: Boolean) {

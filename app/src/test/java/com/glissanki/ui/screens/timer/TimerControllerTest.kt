@@ -473,6 +473,7 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
     override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(emptyList())
     override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = emptyList()
     override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
+    override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
     override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
     override suspend fun deletePendingForDate(date: String) = Unit
     override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()

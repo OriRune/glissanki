@@ -61,33 +61,40 @@ class BackupRepository(
     // ─────────────────────────────────────────────────────────────────────────
 
     suspend fun exportBackup(): GlissankiBackup {
+        // Settings live in DataStore, not Room, so they're read outside the transaction below.
         val settings = settingsRepository.settings.first()
-        val songs = songDao.getAll()
-        val logs = practiceLogDao.getAll()
-        val history = masteryHistoryDao.getAll()
-        val taskEntities = scheduledTaskDao.getAll()
-        val tasks = taskEntities.map { task ->
-            val songRows = scheduledTaskDao.getSongsForTask(task.id)
-            BackupScheduledTask(
-                id = task.id,
-                scheduledDate = task.scheduledDate,
-                status = task.status,
-                isOptionalReview = task.isOptionalReview,
-                isGrouped = task.isGrouped,
-                createdAt = Instant.ofEpochMilli(task.createdAt).toString(),
-                updatedAt = Instant.ofEpochMilli(task.updatedAt).toString(),
-                songs = songRows.map { sr ->
-                    BackupScheduledTaskSong(
-                        taskId = sr.taskId,
-                        songId = sr.songId,
-                        allocatedMinutes = sr.allocatedMinutes,
-                        displayOrder = sr.displayOrder,
-                    )
-                },
-            )
+
+        val snapshot = database.withTransaction {
+            val songs = songDao.getAll()
+            val logs = practiceLogDao.getAll()
+            val history = masteryHistoryDao.getAll()
+            val taskEntities = scheduledTaskDao.getAll()
+            val taskSongsByTaskId = scheduledTaskDao.getAllTaskSongs().groupBy { it.taskId }
+            val tasks = taskEntities.map { task ->
+                BackupScheduledTask(
+                    id = task.id,
+                    scheduledDate = task.scheduledDate,
+                    status = task.status,
+                    isOptionalReview = task.isOptionalReview,
+                    isGrouped = task.isGrouped,
+                    createdAt = Instant.ofEpochMilli(task.createdAt).toString(),
+                    updatedAt = Instant.ofEpochMilli(task.updatedAt).toString(),
+                    songs = taskSongsByTaskId[task.id].orEmpty().map { sr ->
+                        BackupScheduledTaskSong(
+                            taskId = sr.taskId,
+                            songId = sr.songId,
+                            allocatedMinutes = sr.allocatedMinutes,
+                            displayOrder = sr.displayOrder,
+                        )
+                    },
+                )
+            }
+            ExportSnapshot(songs, logs, history, tasks)
         }
+        val (songs, logs, history, tasks) = snapshot
+
         return GlissankiBackup(
-            version = 1,
+            version = GlissankiBackup.CURRENT_VERSION,
             exportedAt = Instant.now().toString(),
             settings = settings.toBackup(),
             songs = songs.map { it.toBackup() },
@@ -105,8 +112,43 @@ class BackupRepository(
 
     fun parse(jsonString: String): Result<GlissankiBackup> = runCatching {
         val backup = json.decodeFromString<GlissankiBackup>(jsonString)
-        check(backup.version == 1) { "Unsupported backup version: ${backup.version}" }
+        check(backup.version in 1..GlissankiBackup.CURRENT_VERSION) {
+            "Unsupported backup version: ${backup.version} " +
+                "(this app reads up to version ${GlissankiBackup.CURRENT_VERSION})"
+        }
+        validateTimestamps(backup)
         backup
+    }
+
+    /**
+     * Verifies every ISO-8601 instant in [backup] parses, so [importBackup]'s destructive
+     * transaction is only ever entered with fully-valid data — a malformed timestamp must
+     * fail here, before anything is wiped, not partway through the import.
+     */
+    private fun validateTimestamps(backup: GlissankiBackup) {
+        fun requireInstant(value: String, description: String) {
+            runCatching { Instant.parse(value) }
+                .getOrElse { throw IllegalArgumentException("Invalid timestamp in $description: \"$value\"") }
+        }
+
+        backup.songs.forEach { s ->
+            requireInstant(s.createdAt, "song ${s.id} createdAt")
+            requireInstant(s.updatedAt, "song ${s.id} updatedAt")
+            s.retiredAt?.let { requireInstant(it, "song ${s.id} retiredAt") }
+        }
+        backup.practiceLogs.forEach { l ->
+            requireInstant(l.startedAt, "practice log ${l.id} startedAt")
+            requireInstant(l.completedAt, "practice log ${l.id} completedAt")
+            requireInstant(l.createdAt, "practice log ${l.id} createdAt")
+            requireInstant(l.updatedAt, "practice log ${l.id} updatedAt")
+        }
+        backup.masteryHistory.forEach { h ->
+            requireInstant(h.changedAt, "mastery history ${h.id} changedAt")
+        }
+        backup.scheduledTasks.forEach { t ->
+            requireInstant(t.createdAt, "scheduled task ${t.id} createdAt")
+            requireInstant(t.updatedAt, "scheduled task ${t.id} updatedAt")
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -186,21 +228,35 @@ class BackupRepository(
             .mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }
             .toSet()
             .ifEmpty { Settings.DEFAULT.practiceDays }
-        settingsRepository.setPracticeDays(practiceDays)
-        settingsRepository.setSessionLength(s.sessionLengthMinutes)
-        settingsRepository.setMaxSessions(s.maxSessionsPerDay)
-        settingsRepository.setNotificationsEnabled(s.notificationsEnabled)
-        settingsRepository.setNotificationTime(s.notificationHour, s.notificationMinute)
-        settingsRepository.setThemeMode(ThemeMode.fromName(s.themeMode))
-        settingsRepository.setPaletteId(s.paletteId)
-        settingsRepository.setVacationMode(s.vacationModeEnabled)
-        settingsRepository.setVacationDates(s.vacationStartDate, s.vacationEndDate)
-        settingsRepository.setDeveloperModeEnabled(s.developerModeEnabled)
-        settingsRepository.setDebugLoggingEnabled(s.debugLoggingEnabled)
-        settingsRepository.setRepertoireSortMode(RepertoireSortMode.fromName(s.repertoireSortMode))
-        settingsRepository.setMasteryIndicatorStyle(MasteryIndicatorStyle.fromName(s.masteryIndicatorStyle))
+        settingsRepository.applyImportedSettings(
+            practiceDays = practiceDays,
+            sessionLengthMinutes = s.sessionLengthMinutes,
+            maxSessionsPerDay = s.maxSessionsPerDay,
+            notificationsEnabled = s.notificationsEnabled,
+            notificationHour = s.notificationHour,
+            notificationMinute = s.notificationMinute,
+            themeMode = ThemeMode.fromName(s.themeMode),
+            paletteId = s.paletteId,
+            vacationModeEnabled = s.vacationModeEnabled,
+            vacationStartDate = s.vacationStartDate,
+            vacationEndDate = s.vacationEndDate,
+            developerModeEnabled = s.developerModeEnabled,
+            debugLoggingEnabled = s.debugLoggingEnabled,
+            repertoireSortMode = RepertoireSortMode.fromName(s.repertoireSortMode),
+            masteryIndicatorStyle = MasteryIndicatorStyle.fromName(s.masteryIndicatorStyle),
+            optionalReviewsEnabled = s.optionalReviewsEnabled,
+            userInstruments = s.userInstruments,
+        )
     }
 }
+
+/** A single consistent read of every Room table [BackupRepository.exportBackup] serialises. */
+private data class ExportSnapshot(
+    val songs: List<SongEntity>,
+    val logs: List<PracticeLogEntity>,
+    val history: List<MasteryHistoryEntity>,
+    val tasks: List<BackupScheduledTask>,
+)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entity → Backup
@@ -222,6 +278,8 @@ private fun Settings.toBackup() = BackupSettings(
     debugLoggingEnabled = debugLoggingEnabled,
     repertoireSortMode = repertoireSortMode.name,
     masteryIndicatorStyle = masteryIndicatorStyle.name,
+    optionalReviewsEnabled = optionalReviewsEnabled,
+    userInstruments = userInstruments,
 )
 
 private fun SongEntity.toBackup() = BackupSong(
@@ -239,6 +297,7 @@ private fun SongEntity.toBackup() = BackupSong(
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
     retiredAt = retiredAt?.let { Instant.ofEpochMilli(it).toString() },
     dateAdded = dateAdded,
+    scheduleDoubleSessions = scheduleDoubleSessions,
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
@@ -291,6 +350,7 @@ private fun BackupSong.toEntity() = SongEntity(
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
     retiredAt = retiredAt?.let { Instant.parse(it).toEpochMilli() },
     dateAdded = dateAdded,
+    scheduleDoubleSessions = scheduleDoubleSessions,
 )
 
 private fun BackupPracticeLog.toEntity() = PracticeLogEntity(

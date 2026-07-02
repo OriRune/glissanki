@@ -198,4 +198,58 @@ class SettingsRepository(
             prefs[USER_INSTRUMENTS] = instruments.joinToString(",")
         }
     }
+
+    /**
+     * Restores every backup-covered setting in a single [DataStore.edit] write and
+     * deliberately does NOT call [onDataChanged].
+     *
+     * Used by backup import ([com.glissanki.data.repository.BackupRepository.importBackup]),
+     * which triggers exactly one recalculation itself after this returns — going through the
+     * individual `setX` methods instead would fire a recalculation per notifying setter.
+     * [ONBOARDING_COMPLETE] is intentionally left untouched: a device that can perform an import
+     * has already completed onboarding.
+     */
+    suspend fun applyImportedSettings(
+        practiceDays: Set<DayOfWeek>,
+        sessionLengthMinutes: Int,
+        maxSessionsPerDay: Int,
+        notificationsEnabled: Boolean,
+        notificationHour: Int,
+        notificationMinute: Int,
+        themeMode: ThemeMode,
+        paletteId: String,
+        vacationModeEnabled: Boolean,
+        vacationStartDate: String?,
+        vacationEndDate: String?,
+        developerModeEnabled: Boolean,
+        debugLoggingEnabled: Boolean,
+        repertoireSortMode: RepertoireSortMode,
+        masteryIndicatorStyle: MasteryIndicatorStyle,
+        optionalReviewsEnabled: Boolean,
+        userInstruments: List<String>,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[PRACTICE_DAYS] = practiceDays.joinToString(",") { it.name }
+            prefs[SESSION_LENGTH_MINUTES] = sessionLengthMinutes
+            prefs[MAX_SESSIONS_PER_DAY] = maxSessionsPerDay
+            prefs[NOTIFICATIONS_ENABLED] = notificationsEnabled
+            prefs[NOTIFICATION_TIME_HOUR] = notificationHour
+            prefs[NOTIFICATION_TIME_MINUTE] = notificationMinute
+            prefs[THEME_MODE] = themeMode.name
+            prefs[PALETTE_ID] = paletteId
+            prefs[VACATION_MODE_ENABLED] = vacationModeEnabled
+            if (vacationStartDate != null) prefs[VACATION_START_DATE] = vacationStartDate
+            else prefs.remove(VACATION_START_DATE)
+            if (vacationEndDate != null) prefs[VACATION_END_DATE] = vacationEndDate
+            else prefs.remove(VACATION_END_DATE)
+            prefs[DEVELOPER_MODE_ENABLED] = developerModeEnabled
+            prefs[DEBUG_LOGGING_ENABLED] = debugLoggingEnabled
+            prefs[REPERTOIRE_SORT_MODE] = repertoireSortMode.name
+            prefs[MASTERY_INDICATOR_STYLE] = masteryIndicatorStyle.name
+            prefs[OPTIONAL_REVIEWS_ENABLED] = optionalReviewsEnabled
+            prefs[USER_INSTRUMENTS] = userInstruments.joinToString(",")
+        }
+        // Deliberately no onDataChanged() call — the caller (BackupRepository.importBackup)
+        // triggers exactly one recalculation itself after all data + settings are restored.
+    }
 }

@@ -5,8 +5,9 @@ import kotlinx.serialization.Serializable
 /**
  * Root container for a Glissanki backup file.
  *
- * Versioned at [version] = 1. Future versions must increment this value;
- * [BackupRepository.parse] rejects any backup whose version is not recognised.
+ * Versioned at [version]; the current writer version is [CURRENT_VERSION].
+ * [BackupRepository.parse] accepts any version from 1 through [CURRENT_VERSION]
+ * (older versions deserialize via the field defaults below) and rejects anything newer.
  *
  * All timestamps are ISO-8601 strings (from [java.time.Instant.toString]).
  * Enum values are serialized as their [Enum.name] strings for readability and
@@ -21,7 +22,12 @@ data class GlissankiBackup(
     val practiceLogs: List<BackupPracticeLog>,
     val masteryHistory: List<BackupMasteryHistoryEntry>,
     val scheduledTasks: List<BackupScheduledTask>,
-)
+) {
+    companion object {
+        /** Current backup format version written by [BackupRepository.exportBackup]. */
+        const val CURRENT_VERSION = 2
+    }
+}
 
 @Serializable
 data class BackupSettings(
@@ -44,6 +50,10 @@ data class BackupSettings(
     val repertoireSortMode: String = "ALPHABETICAL",
     /** Defaulted so older backups (which lack this field) still deserialize. */
     val masteryIndicatorStyle: String = "GRADUATED_OPACITY",
+    /** Defaulted so v1 backups (which lack this field) still deserialize. */
+    val optionalReviewsEnabled: Boolean = true,
+    /** Defaulted so v1 backups (which lack this field) still deserialize. */
+    val userInstruments: List<String> = emptyList(),
 )
 
 @Serializable
@@ -63,6 +73,8 @@ data class BackupSong(
     val retiredAt: String?,
     /** Defaulted so pre-M21 backups (which lack this field) still deserialize. */
     val dateAdded: String = "1970-01-01",
+    /** Defaulted so v1 backups (which lack this field) still deserialize. */
+    val scheduleDoubleSessions: Boolean = false,
 )
 
 @Serializable

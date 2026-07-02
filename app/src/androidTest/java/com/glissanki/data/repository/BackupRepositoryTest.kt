@@ -11,6 +11,7 @@ import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.settings.SettingsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -22,6 +23,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.DayOfWeek
 
 /**
  * Instrumented tests for [BackupRepository] destructive data-tool methods:
@@ -39,6 +41,7 @@ class BackupRepositoryTest {
 
     private lateinit var db: GlissankiDatabase
     private lateinit var repo: BackupRepository
+    private lateinit var settingsRepository: SettingsRepository
     private var recalcInvoked = false
 
     @Before
@@ -50,12 +53,10 @@ class BackupRepositoryTest {
             .build()
 
         // SettingsRepository needs a DataStore backed by a temp file.
-        // None of the three methods under test touch settingsRepository,
-        // but BackupRepository requires the dependency in its constructor.
         val testScope = TestScope(UnconfinedTestDispatcher())
         val dsFile = File(context.cacheDir, "backup_repo_test_${System.nanoTime()}.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create(scope = testScope) { dsFile }
-        val settingsRepository = SettingsRepository(dataStore)
+        settingsRepository = SettingsRepository(dataStore)
 
         recalcInvoked = false
         repo = BackupRepository(
@@ -78,7 +79,7 @@ class BackupRepositoryTest {
 
     private val now = 1_000_000L
 
-    private suspend fun insertSong(id: String = "song-1"): String {
+    private suspend fun insertSong(id: String = "song-1", scheduleDoubleSessions: Boolean = false): String {
         db.songDao().insert(
             SongEntity(
                 id = id,
@@ -88,6 +89,7 @@ class BackupRepositoryTest {
                 difficulty = 3,
                 masteryLevel = 3,
                 needsMoreFrequentPractice = false,
+                scheduleDoubleSessions = scheduleDoubleSessions,
                 status = "ACTIVE",
                 createdAt = now,
                 updatedAt = now,
@@ -310,4 +312,158 @@ class BackupRepositoryTest {
         assertEquals(songId, logs["log-attached"]!!.songId)
         assertNull(logs["log-time-only"]!!.songId)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M24: lossless round-trip, single recalculation, versioning, malformed input
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsAllSettingsAndScheduleDoubleSessions() = runTest {
+        settingsRepository.setPracticeDays(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY))
+        settingsRepository.setSessionLength(40)
+        settingsRepository.setOptionalReviewsEnabled(false)
+        settingsRepository.setUserInstruments(listOf("Violin", "Cello"))
+        insertSong(scheduleDoubleSessions = true)
+
+        val backup = repo.exportBackup()
+        assertEquals(false, backup.settings.optionalReviewsEnabled)
+        assertEquals(listOf("Violin", "Cello"), backup.settings.userInstruments)
+        assertTrue(backup.songs[0].scheduleDoubleSessions)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        settingsRepository.setOptionalReviewsEnabled(true)
+        settingsRepository.setUserInstruments(emptyList())
+
+        repo.importBackup(backup)
+
+        val restored = settingsRepository.settings.first()
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY), restored.practiceDays)
+        assertEquals(40, restored.sessionLengthMinutes)
+        assertEquals(false, restored.optionalReviewsEnabled)
+        assertEquals(listOf("Violin", "Cello"), restored.userInstruments)
+
+        val songs = db.songDao().getAll()
+        assertEquals(1, songs.size)
+        assertTrue(songs[0].scheduleDoubleSessions)
+    }
+
+    @Test
+    fun importBackup_triggersExactlyOneRecalculation() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val testScope = TestScope(UnconfinedTestDispatcher())
+        val dsFile = File(context.cacheDir, "backup_repo_test_counting_${System.nanoTime()}.preferences_pb")
+        val dataStore = PreferenceDataStoreFactory.create(scope = testScope) { dsFile }
+
+        var recalcCount = 0
+        val countingSettingsRepository = SettingsRepository(dataStore, onDataChanged = { recalcCount++ })
+        val countingRepo = BackupRepository(
+            database = db,
+            songDao = db.songDao(),
+            practiceLogDao = db.practiceLogDao(),
+            masteryHistoryDao = db.masteryHistoryDao(),
+            scheduledTaskDao = db.scheduledTaskDao(),
+            settingsRepository = countingSettingsRepository,
+            onRecalculate = { recalcCount++ },
+        )
+
+        insertSong()
+        val backup = countingRepo.exportBackup()
+        recalcCount = 0
+
+        countingRepo.importBackup(backup)
+
+        assertEquals(
+            "importBackup must trigger exactly one recalculation, not one per restored setting",
+            1,
+            recalcCount,
+        )
+    }
+
+    @Test
+    fun parse_v1Backup_appliesDefaultsForNewFields() = runTest {
+        val result = repo.parse(v1BackupJson())
+        assertTrue(result.isSuccess)
+        val backup = result.getOrThrow()
+
+        assertEquals(1, backup.version)
+        assertEquals(false, backup.songs[0].scheduleDoubleSessions)
+        assertEquals(true, backup.settings.optionalReviewsEnabled)
+        assertEquals(emptyList<String>(), backup.settings.userInstruments)
+
+        repo.importBackup(backup)
+
+        val songs = db.songDao().getAll()
+        assertEquals(false, songs[0].scheduleDoubleSessions)
+        val settings = settingsRepository.settings.first()
+        assertEquals(true, settings.optionalReviewsEnabled)
+        assertEquals(emptyList<String>(), settings.userInstruments)
+    }
+
+    @Test
+    fun parse_malformedTimestamp_returnsFailureAndLeavesExistingDataUntouched() = runTest {
+        insertSong(id = "existing-song")
+
+        val result = repo.parse(v1BackupJson(songCreatedAt = "not-a-timestamp"))
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            "Expected the failure message to name the bad timestamp",
+            result.exceptionOrNull()?.message?.contains("timestamp") == true,
+        )
+        // Production flow never calls importBackup unless parse() succeeded — the pre-existing
+        // row must still be exactly as it was, proving no partial wipe ever happened.
+        val songs = db.songDao().getAll()
+        assertEquals(1, songs.size)
+        assertEquals("existing-song", songs[0].id)
+    }
+
+    @Test
+    fun parse_versionGreaterThanCurrent_returnsFailure() = runTest {
+        val result = repo.parse(v1BackupJson(version = 3))
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message?.contains("Unsupported backup version") == true,
+        )
+    }
+
+    /** A minimal v1-shaped backup JSON (no scheduleDoubleSessions/optionalReviewsEnabled/userInstruments). */
+    private fun v1BackupJson(version: Int = 1, songCreatedAt: String = "2026-01-01T00:00:00Z") = """
+        {
+            "version": $version,
+            "exportedAt": "2026-01-01T00:00:00Z",
+            "settings": {
+                "practiceDays": ["MONDAY"],
+                "sessionLengthMinutes": 25,
+                "maxSessionsPerDay": 1,
+                "notificationsEnabled": false,
+                "notificationHour": 18,
+                "notificationMinute": 0,
+                "themeMode": "SYSTEM",
+                "paletteId": "glissanki",
+                "vacationModeEnabled": false,
+                "vacationStartDate": null,
+                "vacationEndDate": null,
+                "developerModeEnabled": false
+            },
+            "songs": [
+                {
+                    "id": "song-1",
+                    "title": "Clair de Lune",
+                    "composerArtist": "Debussy",
+                    "instrument": "Piano",
+                    "difficulty": 4,
+                    "masteryLevel": "FROM_MEMORY",
+                    "needsMoreFrequentPractice": false,
+                    "status": "ACTIVE",
+                    "createdAt": "$songCreatedAt",
+                    "updatedAt": "2026-06-01T00:00:00Z",
+                    "retiredAt": null
+                }
+            ],
+            "practiceLogs": [],
+            "masteryHistory": [],
+            "scheduledTasks": []
+        }
+    """.trimIndent()
 }

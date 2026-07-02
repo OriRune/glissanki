@@ -40,6 +40,9 @@ interface ScheduledTaskDao {
     @Query("SELECT * FROM scheduled_task_songs WHERE task_id = :taskId ORDER BY display_order ASC")
     suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity>
 
+    @Query("SELECT * FROM scheduled_task_songs ORDER BY task_id ASC, display_order ASC")
+    suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity>
+
     @Query("SELECT * FROM scheduled_task_songs WHERE task_id = :taskId ORDER BY display_order ASC")
     fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>>
 

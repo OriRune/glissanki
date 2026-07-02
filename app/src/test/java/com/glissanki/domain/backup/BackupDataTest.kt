@@ -318,6 +318,106 @@ class BackupDataTest {
     }
 
     @Test
+    fun `v2 backup with scheduleDoubleSessions, optionalReviewsEnabled, and userInstruments round-trips`() {
+        val song = BackupSong(
+            id = "s1",
+            title = "Clair de Lune",
+            composerArtist = "Debussy",
+            instrument = "Piano",
+            difficulty = 4,
+            masteryLevel = "FROM_MEMORY",
+            needsMoreFrequentPractice = false,
+            status = "ACTIVE",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            retiredAt = null,
+            scheduleDoubleSessions = true,
+        )
+        val settings = BackupSettings(
+            practiceDays = listOf("MONDAY"),
+            sessionLengthMinutes = 25,
+            maxSessionsPerDay = 1,
+            notificationsEnabled = false,
+            notificationHour = 18,
+            notificationMinute = 0,
+            themeMode = "SYSTEM",
+            paletteId = "glissanki",
+            vacationModeEnabled = false,
+            vacationStartDate = null,
+            vacationEndDate = null,
+            developerModeEnabled = false,
+            optionalReviewsEnabled = false,
+            userInstruments = listOf("Violin", "Baroque Guitar"),
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-02T00:00:00Z",
+            settings = settings,
+            songs = listOf(song),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals(2, GlissankiBackup.CURRENT_VERSION)
+        assertEquals(true, deserialized.songs[0].scheduleDoubleSessions)
+        assertEquals(false, deserialized.settings.optionalReviewsEnabled)
+        assertEquals(listOf("Violin", "Baroque Guitar"), deserialized.settings.userInstruments)
+    }
+
+    @Test
+    fun `v1-shaped backup missing scheduleDoubleSessions, optionalReviewsEnabled, and userInstruments deserializes to defaults`() {
+        val v1Json = """
+            {
+                "version": 1,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [
+                    {
+                        "id": "song-1",
+                        "title": "Clair de Lune",
+                        "composerArtist": "Debussy",
+                        "instrument": "Piano",
+                        "difficulty": 4,
+                        "masteryLevel": "FROM_MEMORY",
+                        "needsMoreFrequentPractice": false,
+                        "status": "ACTIVE",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z",
+                        "retiredAt": null
+                    }
+                ],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v1Json)
+
+        assertEquals(false, result.songs[0].scheduleDoubleSessions)
+        assertEquals(true, result.settings.optionalReviewsEnabled)
+        assertEquals(emptyList<String>(), result.settings.userInstruments)
+    }
+
+    @Test
     fun `backup with arranger and repertoireSortMode round-trips`() {
         val song = BackupSong(
             id = "s1",

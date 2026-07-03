@@ -150,7 +150,7 @@ class RecalculateTodayScheduleUseCaseTest {
     fun vacationDay_producesNoTasks() = runTest {
         songRepo.createSong("Test", "C", "Piano", 3)
         settingsRepo.setVacationMode(true)
-        settingsRepo.setVacationDates(fixedToday.toString(), fixedToday.toString())
+        settingsRepo.setVacationDates(fixedToday, fixedToday)
         useCase()
         val tasks = scheduleRepo.getTasksForDate(fixedToday)
         assertTrue(tasks.isEmpty())
@@ -368,6 +368,7 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
             masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
             wasScheduled = false,
+            scheduledTaskId = null,
         )
 
         useCase()

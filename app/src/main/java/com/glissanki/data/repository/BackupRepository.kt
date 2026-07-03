@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Handles JSON export and import of all app data.
@@ -238,8 +239,8 @@ class BackupRepository(
             themeMode = ThemeMode.fromName(s.themeMode),
             paletteId = s.paletteId,
             vacationModeEnabled = s.vacationModeEnabled,
-            vacationStartDate = s.vacationStartDate,
-            vacationEndDate = s.vacationEndDate,
+            vacationStartDate = s.vacationStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            vacationEndDate = s.vacationEndDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             developerModeEnabled = s.developerModeEnabled,
             debugLoggingEnabled = s.debugLoggingEnabled,
             repertoireSortMode = RepertoireSortMode.fromName(s.repertoireSortMode),
@@ -272,8 +273,8 @@ private fun Settings.toBackup() = BackupSettings(
     themeMode = themeMode.name,
     paletteId = paletteId,
     vacationModeEnabled = vacationModeEnabled,
-    vacationStartDate = vacationStartDate,
-    vacationEndDate = vacationEndDate,
+    vacationStartDate = vacationStartDate?.toString(),
+    vacationEndDate = vacationEndDate?.toString(),
     developerModeEnabled = developerModeEnabled,
     debugLoggingEnabled = debugLoggingEnabled,
     repertoireSortMode = repertoireSortMode.name,

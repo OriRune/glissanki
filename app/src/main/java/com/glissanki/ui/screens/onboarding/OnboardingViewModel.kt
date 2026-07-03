@@ -3,14 +3,10 @@ package com.glissanki.ui.screens.onboarding
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.Settings
+import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -148,11 +144,8 @@ class OnboardingViewModel(
         private const val KEY_DAYS = "draft_practiceDays"
         private const val KEY_INSTRUMENTS = "draft_selectedInstruments"
 
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                OnboardingViewModel(app.container.settingsRepository, createSavedStateHandle())
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
+            OnboardingViewModel(app.container.settingsRepository, handle)
         }
     }
 }

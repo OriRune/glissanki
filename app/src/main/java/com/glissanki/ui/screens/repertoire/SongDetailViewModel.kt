@@ -2,12 +2,7 @@ package com.glissanki.ui.screens.repertoire
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryHistoryEntry
@@ -15,6 +10,7 @@ import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.components.EditLogForm
+import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -167,17 +163,14 @@ class SongDetailViewModel(
     companion object {
         private const val ARG_SONG_ID = "songId"
 
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                SongDetailViewModel(
-                    songRepository = app.container.songRepository,
-                    practiceLogRepository = app.container.practiceLogRepository,
-                    songId = requireNotNull(createSavedStateHandle()[ARG_SONG_ID]) {
-                        "SongDetailViewModel requires a non-null songId"
-                    },
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
+            SongDetailViewModel(
+                songRepository = app.container.songRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+                songId = requireNotNull(handle[ARG_SONG_ID]) {
+                    "SongDetailViewModel requires a non-null songId"
+                },
+            )
         }
     }
 }

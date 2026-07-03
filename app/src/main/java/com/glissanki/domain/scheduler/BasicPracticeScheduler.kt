@@ -7,6 +7,7 @@ import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.usecase.isVacationDay
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -43,6 +44,50 @@ import java.time.temporal.ChronoUnit
  * - Deterministic output: score ties are broken by (targetInterval asc, songId asc).
  */
 class BasicPracticeScheduler : PracticeScheduler {
+
+    companion object {
+        // ── Scoring modifiers (M30, report §6 — previously inline literals) ────
+        private const val DIFFICULTY_MODIFIER_STEP = 0.10
+        private const val DIFFICULTY_PIVOT = 3
+        private const val NEEDS_FREQUENT_PRACTICE_MODIFIER = 1.35
+        private const val HARD_RATING_MODIFIER = 1.25
+        private const val NORMAL_RATING_MODIFIER = 1.0
+        private const val EASY_RATING_MODIFIER = 0.85
+        private const val MISSED_PENALTY_STEP = 0.15
+        private const val MISSED_PENALTY_CAP = 1.60
+        private const val DUE_THRESHOLD = 1.0
+
+        // ── Grouping (§ isGroupable) — GROUPING_MAX_SCORE is numerically equal to
+        // HARD_RATING_MODIFIER today but is a conceptually independent tuning knob (an urgency
+        // ceiling, not a rating check) — kept as its own constant so changing one doesn't
+        // silently change the other's behavior.
+        private const val GROUPING_MIN_MASTERY_LEVEL = 6
+        private const val GROUPING_MAX_SCORE = 1.25
+
+        // ── Grouped-session minute floor (§ makeGroupedDraft) ───────────────────
+        private const val GROUPED_MIN_MINUTES_PER_SONG = 10
+        private const val GROUPED_FLOOR_TOTAL_MINUTES = 20
+
+        /**
+         * Baseline target practice interval (in days) for each mastery level.
+         *
+         * Moved here from [PracticeScheduler] (M30, report §6 — the interval table is a scoring
+         * constant like the others above, not part of the scheduler's interface/DTO contract).
+         * Source: Technical Architecture Specification §"Baseline Target Intervals" single-integer
+         * table (the formula divides by this value, so single integers are used even though the
+         * user-facing ranges from the Development Spec are slightly wider).
+         */
+        private fun targetIntervalForLevel(level: Int): Int = when (level) {
+            1 -> 1
+            2 -> 1
+            3 -> 2
+            4 -> 3
+            5 -> 5
+            6 -> 8
+            7 -> 12
+            else -> 1 // defensive; MasteryLevel is constrained to 1..7
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Public interface
@@ -186,7 +231,7 @@ class BasicPracticeScheduler : PracticeScheduler {
         missedDueCount: Int,
         rating: SessionRating,
     ): SongPriorityScore {
-        val targetInterval = SongPriorityScore.targetIntervalForLevel(song.masteryLevel.level)
+        val targetInterval = targetIntervalForLevel(song.masteryLevel.level)
         val daysSince = if (lastPracticed == null) {
             val daysSinceAdded = ChronoUnit.DAYS.between(song.dateAdded, date).toInt().coerceAtLeast(0)
             targetInterval + daysSinceAdded
@@ -196,14 +241,14 @@ class BasicPracticeScheduler : PracticeScheduler {
             ChronoUnit.DAYS.between(lastPracticed, date).toInt().coerceAtLeast(0)
         }
         val baseUrgency = daysSince.toDouble() / targetInterval
-        val diffMod = 1.0 + ((song.difficulty.coerceIn(1, 5) - 3) * 0.10)
-        val needsMod = if (song.needsMoreFrequentPractice) 1.35 else 1.0
+        val diffMod = 1.0 + ((song.difficulty.coerceIn(1, 5) - DIFFICULTY_PIVOT) * DIFFICULTY_MODIFIER_STEP)
+        val needsMod = if (song.needsMoreFrequentPractice) NEEDS_FREQUENT_PRACTICE_MODIFIER else 1.0
         val ratingMod = when (rating) {
-            SessionRating.HARD -> 1.25
-            SessionRating.NORMAL -> 1.0
-            SessionRating.EASY -> 0.85
+            SessionRating.HARD -> HARD_RATING_MODIFIER
+            SessionRating.NORMAL -> NORMAL_RATING_MODIFIER
+            SessionRating.EASY -> EASY_RATING_MODIFIER
         }
-        val missedMod = minOf(1.60, 1.0 + (missedDueCount * 0.15))
+        val missedMod = minOf(MISSED_PENALTY_CAP, 1.0 + (missedDueCount * MISSED_PENALTY_STEP))
         val score = baseUrgency * diffMod * needsMod * ratingMod * missedMod
         return SongPriorityScore(
             songId = song.id,
@@ -216,7 +261,8 @@ class BasicPracticeScheduler : PracticeScheduler {
             ratingModifier = ratingMod,
             missedModifier = missedMod,
             missedDueCount = missedDueCount,
-            isDue = lastPracticed == null || score >= 1.0,
+            rating = rating,
+            isDue = lastPracticed == null || score >= DUE_THRESHOLD,
         )
     }
 
@@ -354,13 +400,17 @@ class BasicPracticeScheduler : PracticeScheduler {
      * Grouping requires stability: the song must be at a high mastery level AND currently
      * not signalling instability via rating, the needs-more-frequent-practice flag, or a
      * high urgency score.
+     *
+     * Checks [SongPriorityScore.rating] directly (M30, report §6 — was
+     * `score.ratingModifier < 1.25`, a fragile proxy for "not HARD" that silently breaks if
+     * [HARD_RATING_MODIFIER] ever changes).
      */
     private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
-        song.masteryLevel.level >= 6 &&
+        song.masteryLevel.level >= GROUPING_MIN_MASTERY_LEVEL &&
             !song.needsMoreFrequentPractice &&
             !song.scheduleDoubleSessions &&   // double-session songs always get their own slot
-            score.ratingModifier < 1.25 &&   // mostRecentRating != HARD
-            score.score < 1.25
+            score.rating != SessionRating.HARD &&
+            score.score < GROUPING_MAX_SCORE
 
     private fun makeSoloDraft(
         date: LocalDate,
@@ -407,10 +457,11 @@ class BasicPracticeScheduler : PracticeScheduler {
     ): ScheduledSessionDraft {
         val len = settings.sessionLengthMinutes
         val half = len / 2
-        val (firstMin, secondMin, duration) = if (half >= 10) {
+        val (firstMin, secondMin, duration) = if (half >= GROUPED_MIN_MINUTES_PER_SONG) {
             Triple(len - half, half, len)
         } else {
-            Triple(10, 10, 20) // floor overrides configured length
+            // floor overrides configured length
+            Triple(GROUPED_MIN_MINUTES_PER_SONG, GROUPED_MIN_MINUTES_PER_SONG, GROUPED_FLOOR_TOTAL_MINUTES)
         }
         return ScheduledSessionDraft(
             date = date,
@@ -483,31 +534,6 @@ class BasicPracticeScheduler : PracticeScheduler {
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers — settings
     // ─────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Returns true when [date] falls within the user's vacation window.
-     *
-     * Both [Settings.vacationStartDate] and [Settings.vacationEndDate] must be non-null, parseable
-     * ISO-8601 strings; the window is inclusive on both ends. Returns false if either date is
-     * missing, malformed, or vacation mode is disabled.
-     *
-     * A reversed window (start after end) is normalized to its inclusive span rather than
-     * failing open to "never on vacation" (report §2.1 item 5) — this is defense in depth;
-     * [com.glissanki.ui.screens.settings.SettingsViewModel] rejects a reversed window at input
-     * time so it should not reach here in practice.
-     */
-    private fun isVacationDay(date: LocalDate, settings: Settings): Boolean {
-        if (!settings.vacationModeEnabled) return false
-        val start = settings.vacationStartDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: return false
-        val end = settings.vacationEndDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: return false
-        val from = minOf(start, end)
-        val to = maxOf(start, end)
-        return !date.isBefore(from) && !date.isAfter(to)
-    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Comparator

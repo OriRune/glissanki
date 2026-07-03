@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
+import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -20,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 /**
  * JVM unit tests for [SettingsRepository].
@@ -169,15 +171,23 @@ class SettingsRepositoryTest {
 
     @Test
     fun `setVacationDates persists ISO date strings`() = testScope.runTest {
-        repo.setVacationDates("2026-07-01", "2026-07-14")
+        repo.setVacationDates(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 14))
         val settings = repo.settings.first()
-        assertEquals("2026-07-01", settings.vacationStartDate)
-        assertEquals("2026-07-14", settings.vacationEndDate)
+        assertEquals(LocalDate.of(2026, 7, 1), settings.vacationStartDate)
+        assertEquals(LocalDate.of(2026, 7, 14), settings.vacationEndDate)
+    }
+
+    @Test
+    fun `corrupt stored vacation date parses to null instead of crashing`() = testScope.runTest {
+        // M30, report §6: vacationStartDate is now LocalDate? parsed once at this read boundary —
+        // a corrupt stored value must degrade to null, not throw.
+        dataStore.edit { it[VACATION_START_DATE] = "not-a-date" }
+        assertNull(repo.settings.first().vacationStartDate)
     }
 
     @Test
     fun `setVacationDates with null clears dates`() = testScope.runTest {
-        repo.setVacationDates("2026-07-01", "2026-07-14")
+        repo.setVacationDates(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 14))
         repo.setVacationDates(null, null)
         val settings = repo.settings.first()
         assertNull(settings.vacationStartDate)

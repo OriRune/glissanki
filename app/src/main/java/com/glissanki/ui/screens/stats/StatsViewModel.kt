@@ -2,11 +2,7 @@ package com.glissanki.ui.screens.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
@@ -18,6 +14,7 @@ import com.glissanki.domain.usecase.SongTotal
 import com.glissanki.domain.usecase.StatsAggregator
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.domain.usecase.WeeklyBucket
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -108,10 +105,6 @@ class StatsViewModel(
     ) { logs, songs, masteryHistory, settings ->
         val songsById = songs.associateBy { it.id }
         val practicedDates = logs.map { it.practiceDate }.toSet()
-        val vacationStart = settings.vacationStartDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val vacationEnd = settings.vacationEndDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
         StatsUiState(
             totalMinutes = logs.sumOf { it.durationMinutes },
@@ -121,16 +114,16 @@ class StatsViewModel(
                 practiceDays = settings.practiceDays,
                 today = today,
                 vacationEnabled = settings.vacationModeEnabled,
-                vacationStart = vacationStart,
-                vacationEnd = vacationEnd,
+                vacationStart = settings.vacationStartDate,
+                vacationEnd = settings.vacationEndDate,
             ),
             longestStreak = StreakCalculator.longestStreak(
                 practicedDates = practicedDates,
                 practiceDays = settings.practiceDays,
                 today = today,
                 vacationEnabled = settings.vacationModeEnabled,
-                vacationStart = vacationStart,
-                vacationEnd = vacationEnd,
+                vacationStart = settings.vacationStartDate,
+                vacationEnd = settings.vacationEndDate,
             ),
             activeCount = songs.count { it.status == SongStatus.ACTIVE },
             retiredCount = songs.count { it.status == SongStatus.RETIRED },
@@ -149,15 +142,12 @@ class StatsViewModel(
     )
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                StatsViewModel(
-                    songRepository = app.container.songRepository,
-                    practiceLogRepository = app.container.practiceLogRepository,
-                    settingsRepository = app.container.settingsRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            StatsViewModel(
+                songRepository = app.container.songRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+                settingsRepository = app.container.settingsRepository,
+            )
         }
     }
 }

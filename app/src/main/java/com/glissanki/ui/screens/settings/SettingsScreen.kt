@@ -63,7 +63,6 @@ import com.glissanki.ui.theme.GlissankiPalettes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Settings screen — displays and edits all app settings backed by DataStore.
@@ -482,27 +481,19 @@ private fun PalettePickerSection(
 // Vacation date pickers (Settings-specific — not reused in onboarding)
 // ─────────────────────────────────────────────────────────────────────────────
 
-private val ISO_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+private fun epochMillisToLocalDate(millis: Long?): LocalDate? =
+    millis?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
 
-private fun epochMillisToIso(millis: Long?): String? =
-    millis?.let {
-        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(ISO_DATE_FMT)
-    }
-
-private fun isoToEpochMillis(iso: String?): Long? =
-    iso?.let {
-        runCatching {
-            LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }.getOrNull()
-    }
+private fun localDateToEpochMillis(date: LocalDate?): Long? =
+    date?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VacationDatesRow(
-    startDate: String?,
-    endDate: String?,
+    startDate: LocalDate?,
+    endDate: LocalDate?,
     errorMessage: String?,
-    onDatesChanged: (String?, String?) -> Unit,
+    onDatesChanged: (LocalDate?, LocalDate?) -> Unit,
     onRetry: () -> Unit,
 ) {
     var showStartPicker by rememberSaveable { mutableStateOf(false) }
@@ -522,7 +513,7 @@ private fun VacationDatesRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = startDate ?: "Not set",
+            text = startDate?.toString() ?: "Not set",
             style = MaterialTheme.typography.bodyLarge,
             color = if (startDate != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -543,7 +534,7 @@ private fun VacationDatesRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = endDate ?: "Not set",
+            text = endDate?.toString() ?: "Not set",
             style = MaterialTheme.typography.bodyLarge,
             color = if (endDate != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -562,15 +553,15 @@ private fun VacationDatesRow(
     if (showStartPicker) {
         // Created fresh each time the dialog opens so it always reflects the latest stored
         // date, not whatever was stored the first time this row composed.
-        val startState = rememberDatePickerState(initialSelectedDateMillis = isoToEpochMillis(startDate))
+        val startState = rememberDatePickerState(initialSelectedDateMillis = localDateToEpochMillis(startDate))
         DatePickerDialog(
             onDismissRequest = { showStartPicker = false },
             confirmButton = {
                 TextButton(onClick = {
                     // Confirming without picking a new date must not clear the stored one.
-                    val iso = epochMillisToIso(startState.selectedDateMillis) ?: startDate
+                    val picked = epochMillisToLocalDate(startState.selectedDateMillis) ?: startDate
                     onRetry()
-                    onDatesChanged(iso, endDate)
+                    onDatesChanged(picked, endDate)
                     showStartPicker = false
                 }) { Text("OK") }
             },
@@ -583,14 +574,14 @@ private fun VacationDatesRow(
     }
 
     if (showEndPicker) {
-        val endState = rememberDatePickerState(initialSelectedDateMillis = isoToEpochMillis(endDate))
+        val endState = rememberDatePickerState(initialSelectedDateMillis = localDateToEpochMillis(endDate))
         DatePickerDialog(
             onDismissRequest = { showEndPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    val iso = epochMillisToIso(endState.selectedDateMillis) ?: endDate
+                    val picked = epochMillisToLocalDate(endState.selectedDateMillis) ?: endDate
                     onRetry()
-                    onDatesChanged(startDate, iso)
+                    onDatesChanged(startDate, picked)
                     showEndPicker = false
                 }) { Text("OK") }
             },

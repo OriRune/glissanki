@@ -2,11 +2,7 @@ package com.glissanki.ui.screens.scheduling
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -15,6 +11,7 @@ import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.SchedulerInput
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,17 +87,14 @@ class SchedulingViewModel(
     )
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                SchedulingViewModel(
-                    scheduleRepository = app.container.scheduleRepository,
-                    practiceLogRepository = app.container.practiceLogRepository,
-                    songRepository = app.container.songRepository,
-                    settingsRepository = app.container.settingsRepository,
-                    practiceScheduler = app.container.practiceScheduler,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            SchedulingViewModel(
+                scheduleRepository = app.container.scheduleRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+                songRepository = app.container.songRepository,
+                settingsRepository = app.container.settingsRepository,
+                practiceScheduler = app.container.practiceScheduler,
+            )
         }
     }
 }

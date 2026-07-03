@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.util.formatMinutes
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import java.time.format.DateTimeFormatter
@@ -210,14 +211,3 @@ private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM 
 
 private fun formatDate(log: com.glissanki.domain.model.PracticeLog): String =
     runCatching { log.practiceDate.format(dateFormatter) }.getOrDefault(log.practiceDate.toString())
-
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-}

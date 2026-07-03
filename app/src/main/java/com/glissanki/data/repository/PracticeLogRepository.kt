@@ -13,6 +13,7 @@ import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.repository.PracticeLogRepository as DomainPracticeLogRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -51,7 +52,7 @@ class PracticeLogRepository(
      * Defaults to a no-op so existing tests continue to compile without change.
      */
     private val onDataChanged: suspend () -> Unit = {},
-) {
+) : DomainPracticeLogRepository {
 
     private suspend fun <R> inTransaction(block: suspend () -> R): R =
         database?.withTransaction { block() } ?: block()
@@ -85,7 +86,7 @@ class PracticeLogRepository(
      *    [MasteryChangeSource.PRACTICE_COMPLETION].
      * 2. The parent song's stored mastery level is updated to [masteryLevelAfter].
      */
-    suspend fun createPracticeLog(
+    override suspend fun createPracticeLog(
         songId: String?,
         startedAt: Instant,
         completedAt: Instant,
@@ -96,7 +97,7 @@ class PracticeLogRepository(
         masteryLevelBefore: MasteryLevel,
         masteryLevelAfter: MasteryLevel,
         wasScheduled: Boolean,
-        scheduledTaskId: String? = null,
+        scheduledTaskId: String?,
     ): String {
         val id = newId()
         val timestamp = now()
@@ -294,7 +295,7 @@ class PracticeLogRepository(
     // -------------------------------------------------------------------------
 
     /** Returns a one-shot snapshot of all practice logs (newest first). Used by the scheduler. */
-    suspend fun getAllLogs(): List<PracticeLog> =
+    override suspend fun getAllLogs(): List<PracticeLog> =
         practiceLogDao.getAll().mapNotNull { it.toDomain() }
 
     /** Total practice minutes across all logs, or 0 if no logs exist. */

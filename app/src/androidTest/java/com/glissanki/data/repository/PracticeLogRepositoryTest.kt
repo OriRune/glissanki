@@ -444,6 +444,7 @@ class PracticeLogRepositoryTest {
                 masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
                 masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS,
                 wasScheduled = false,
+                scheduledTaskId = null,
             )
             fail("Expected the injected mastery-history failure to propagate")
         } catch (e: IllegalStateException) {
@@ -488,5 +489,6 @@ class PracticeLogRepositoryTest {
         masteryLevelBefore = masteryBefore,
         masteryLevelAfter = masteryAfter,
         wasScheduled = false,
+        scheduledTaskId = null,
     )
 }

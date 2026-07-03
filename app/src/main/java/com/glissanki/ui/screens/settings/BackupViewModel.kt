@@ -4,13 +4,10 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.BackupRepository
 import com.glissanki.domain.backup.GlissankiBackup
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -209,14 +206,11 @@ class BackupViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                BackupViewModel(
-                    application = app,
-                    backupRepository = app.container.backupRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            BackupViewModel(
+                application = app,
+                backupRepository = app.container.backupRepository,
+            )
         }
     }
 }

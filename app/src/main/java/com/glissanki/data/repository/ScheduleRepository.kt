@@ -7,6 +7,7 @@ import com.glissanki.data.mappers.toDomain
 import com.glissanki.data.mappers.toEntity
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.repository.ScheduleRepository as DomainScheduleRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -36,7 +37,7 @@ class ScheduleRepository(
      * [inTransaction] falls back to running the block un-transacted in that case.
      */
     private val database: GlissankiDatabase? = null,
-) {
+) : DomainScheduleRepository {
 
     private suspend fun <R> inTransaction(block: suspend () -> R): R =
         database?.withTransaction { block() } ?: block()
@@ -71,7 +72,7 @@ class ScheduleRepository(
      * statuses). Used by the scheduler to build [com.glissanki.domain.scheduler.SchedulerInput]
      * so it can compute per-song missed/deferred counts over the full history.
      */
-    suspend fun getAllTasks(): List<ScheduledTask> =
+    override suspend fun getAllTasks(): List<ScheduledTask> =
         scheduledTaskDao.getAllWithSongs().mapNotNull { it.toDomain() }
 
     /**
@@ -103,7 +104,7 @@ class ScheduleRepository(
      * used by [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase] so a recalculation
      * either fully replaces today's schedule or leaves it untouched, never half-deleted.
      */
-    suspend fun replaceScheduledForDate(date: LocalDate, tasks: List<ScheduledTask>) {
+    override suspend fun replaceScheduledForDate(date: LocalDate, tasks: List<ScheduledTask>) {
         inTransaction {
             deletePendingForDate(date)
             tasks.forEach { insertTask(it) }
@@ -111,7 +112,7 @@ class ScheduleRepository(
     }
 
     /** Marks a task as [ScheduledTaskStatus.COMPLETED]. */
-    suspend fun markCompleted(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.COMPLETED)
+    override suspend fun markCompleted(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.COMPLETED)
 
     /** Marks a task as [ScheduledTaskStatus.DEFERRED]. */
     suspend fun markDeferred(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.DEFERRED)

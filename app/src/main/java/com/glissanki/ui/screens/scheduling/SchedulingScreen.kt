@@ -29,6 +29,7 @@ import com.glissanki.domain.scheduler.ForecastDay
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.util.formatMinutes
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -38,17 +39,6 @@ import java.time.format.DateTimeFormatter
 
 private val dayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d")
 private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
-
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen

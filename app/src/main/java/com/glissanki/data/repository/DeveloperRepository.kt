@@ -263,8 +263,7 @@ class DeveloperRepository(
         } else {
             val start = today()
             val end = start.plusDays(6)
-            val fmt = DateTimeFormatter.ISO_LOCAL_DATE
-            settingsRepository.setVacationDates(start.format(fmt), end.format(fmt))
+            settingsRepository.setVacationDates(start, end)
             settingsRepository.setVacationMode(true)
         }
     }

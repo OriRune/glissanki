@@ -2,16 +2,13 @@ package com.glissanki.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.domain.usecase.VacationWindowValidation
 import com.glissanki.domain.usecase.validateVacationWindow
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 /**
  * ViewModel for the Settings screen.
@@ -99,7 +97,7 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
      * reversed window is rejected — nothing is written, and [vacationDateError] is set so the
      * UI can surface it.
      */
-    fun setVacationDates(startDate: String?, endDate: String?) {
+    fun setVacationDates(startDate: LocalDate?, endDate: LocalDate?) {
         when (val result = validateVacationWindow(startDate, endDate)) {
             is VacationWindowValidation.Invalid -> _vacationDateError.value = result.reason
             VacationWindowValidation.Valid -> {
@@ -135,11 +133,8 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
          * [GlissankiApplication.container]. Passed to [androidx.lifecycle.viewmodel.compose.viewModel]
          * as the default factory parameter on [SettingsScreen].
          */
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                SettingsViewModel(app.container.settingsRepository)
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            SettingsViewModel(app.container.settingsRepository)
         }
     }
 }

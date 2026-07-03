@@ -42,11 +42,8 @@ object StreakCalculator {
         vacationStart: LocalDate?,
         vacationEnd: LocalDate?,
     ): DayResult {
-        val onVacation = vacationEnabled &&
-            vacationStart != null &&
-            vacationEnd != null &&
-            !date.isBefore(vacationStart) &&
-            !date.isAfter(vacationEnd)
+        // Shared with BasicPracticeScheduler/ReminderEligibility (M30, report §6) — was inlined here too.
+        val onVacation = isVacationDay(date, vacationEnabled, vacationStart, vacationEnd)
 
         if (onVacation) {
             return if (date in practicedDates) DayResult.COUNTED else DayResult.SKIP

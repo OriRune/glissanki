@@ -535,8 +535,8 @@ class BasicPracticeSchedulerTest {
     fun `vacation day returns empty in generateTodaySchedule`() = runTest {
         val settings = defaultSettings.copy(
             vacationModeEnabled = true,
-            vacationStartDate = TODAY.toString(),
-            vacationEndDate = TODAY.toString(),
+            vacationStartDate = TODAY,
+            vacationEndDate = TODAY,
         )
         val s = song()
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), settings = settings))
@@ -615,8 +615,8 @@ class BasicPracticeSchedulerTest {
         val s = song()
         val settings = defaultSettings.copy(
             vacationModeEnabled = true,
-            vacationStartDate = TODAY.toString(),
-            vacationEndDate = TODAY.plusDays(2).toString(),
+            vacationStartDate = TODAY,
+            vacationEndDate = TODAY.plusDays(2),
         )
         val forecast = scheduler.generateForecast(
             input(songs = listOf(s), settings = settings),
@@ -987,8 +987,8 @@ class BasicPracticeSchedulerTest {
         // than silently matching no day at all (report §2.1 item 5).
         val settings = defaultSettings.copy(
             vacationModeEnabled = true,
-            vacationStartDate = TODAY.plusDays(2).toString(),
-            vacationEndDate = TODAY.toString(),
+            vacationStartDate = TODAY.plusDays(2),
+            vacationEndDate = TODAY,
         )
         val s = song()
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s), settings = settings))

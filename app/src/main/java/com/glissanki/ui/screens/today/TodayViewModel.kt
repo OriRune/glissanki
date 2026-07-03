@@ -2,11 +2,7 @@ package com.glissanki.ui.screens.today
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -30,6 +26,7 @@ import com.glissanki.ui.components.EditLogForm
 import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.ui.screens.timer.TimerPhase
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,17 +113,13 @@ class TodayViewModel(
         today,
     ) { logs, settings, today ->
         val practicedDates = logs.map { it.practiceDate }.toSet()
-        val vacationStart = settings.vacationStartDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val vacationEnd = settings.vacationEndDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         StreakCalculator.currentStreak(
             practicedDates = practicedDates,
             practiceDays = settings.practiceDays,
             today = today,
             vacationEnabled = settings.vacationModeEnabled,
-            vacationStart = vacationStart,
-            vacationEnd = vacationEnd,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -500,19 +493,16 @@ class TodayViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                TodayViewModel(
-                    scheduleRepository = app.container.scheduleRepository,
-                    practiceLogRepository = app.container.practiceLogRepository,
-                    songRepository = app.container.songRepository,
-                    settingsRepository = app.container.settingsRepository,
-                    practiceScheduler = app.container.practiceScheduler,
-                    completePracticeSession = app.container.completePracticeSession,
-                    timerController = app.container.timerController,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            TodayViewModel(
+                scheduleRepository = app.container.scheduleRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+                songRepository = app.container.songRepository,
+                settingsRepository = app.container.settingsRepository,
+                practiceScheduler = app.container.practiceScheduler,
+                completePracticeSession = app.container.completePracticeSession,
+                timerController = app.container.timerController,
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
+import com.glissanki.domain.repository.SongRepository as DomainSongRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -51,7 +52,7 @@ class SongRepository(
      * [com.glissanki.domain.usecase.ScheduleRecalculator]).
      */
     private val onDataChanged: suspend () -> Unit = {},
-) {
+) : DomainSongRepository {
 
     private suspend fun <R> inTransaction(block: suspend () -> R): R =
         database?.withTransaction { block() } ?: block()
@@ -89,11 +90,11 @@ class SongRepository(
     // -------------------------------------------------------------------------
 
     /** Returns a snapshot of all active songs. */
-    suspend fun getActiveSongs(): List<Song> =
+    override suspend fun getActiveSongs(): List<Song> =
         songDao.getByStatus(SongStatus.ACTIVE.name).map { it.toDomain() }
 
     /** Returns a snapshot of the song with [id], or null if not found. */
-    suspend fun getSong(id: String): Song? =
+    override suspend fun getSong(id: String): Song? =
         songDao.getById(id)?.toDomain()
 
     // -------------------------------------------------------------------------
@@ -144,7 +145,7 @@ class SongRepository(
      * If [Song.masteryLevel] has changed since the last save, a [MasteryHistoryEntry] is
      * recorded with source [MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE].
      */
-    suspend fun updateSong(song: Song) {
+    override suspend fun updateSong(song: Song) {
         val timestamp = now()
 
         inTransaction {

@@ -2,6 +2,7 @@ package com.glissanki.domain.scheduler
 
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import java.time.LocalDate
@@ -84,29 +85,14 @@ data class SongPriorityScore(
     val ratingModifier: Double,
     val missedModifier: Double,
     val missedDueCount: Int,
+    /**
+     * The rating this score was computed from (M30, report §6 — added so grouping eligibility
+     * can check the rating directly instead of proxying through [ratingModifier]'s numeric value).
+     */
+    val rating: SessionRating,
     /** True when [score] >= 1.0 (eligible as a real "due" session, not optional review). */
     val isDue: Boolean,
-) {
-    companion object {
-        /**
-         * Baseline target practice interval (in days) for each mastery level.
-         *
-         * Source: Technical Architecture Specification §"Baseline Target Intervals" single-integer
-         * table (the formula divides by this value, so single integers are used even though the
-         * user-facing ranges from the Development Spec are slightly wider).
-         */
-        fun targetIntervalForLevel(level: Int): Int = when (level) {
-            1 -> 1
-            2 -> 1
-            3 -> 2
-            4 -> 3
-            5 -> 5
-            6 -> 8
-            7 -> 12
-            else -> 1 // defensive; MasteryLevel is constrained to 1..7
-        }
-    }
-}
+)
 
 /**
  * The scheduling engine interface.

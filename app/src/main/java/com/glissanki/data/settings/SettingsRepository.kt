@@ -25,10 +25,12 @@ import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.domain.repository.SettingsRepository as DomainSettingsRepository
 import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 /**
  * Delimiter for [PreferenceKeys.USER_INSTRUMENTS] (M29, report §3.3). The ASCII Unit Separator
@@ -59,13 +61,13 @@ class SettingsRepository(
      * max sessions, vacation mode/dates). Defaults to a no-op so existing tests compile unchanged.
      */
     private val onDataChanged: suspend () -> Unit = {},
-) {
+) : DomainSettingsRepository {
 
     /**
      * Observes all settings as a single snapshot. Missing keys resolve to the
      * defaults declared in [Settings.DEFAULT].
      */
-    val settings: Flow<Settings> = dataStore.data.map { prefs ->
+    override val settings: Flow<Settings> = dataStore.data.map { prefs ->
         val defaults = Settings.DEFAULT
 
         val practiceDaysRaw = prefs[PRACTICE_DAYS]
@@ -89,8 +91,8 @@ class SettingsRepository(
             themeMode              = ThemeMode.fromName(prefs[THEME_MODE]),
             paletteId              = prefs[PALETTE_ID]               ?: DEFAULT_PALETTE_ID,
             vacationModeEnabled    = prefs[VACATION_MODE_ENABLED]    ?: defaults.vacationModeEnabled,
-            vacationStartDate      = prefs[VACATION_START_DATE],
-            vacationEndDate        = prefs[VACATION_END_DATE],
+            vacationStartDate      = parseVacationDate(prefs[VACATION_START_DATE]),
+            vacationEndDate        = parseVacationDate(prefs[VACATION_END_DATE]),
             onboardingComplete     = prefs[ONBOARDING_COMPLETE]      ?: defaults.onboardingComplete,
             developerModeEnabled   = prefs[DEVELOPER_MODE_ENABLED]   ?: defaults.developerModeEnabled,
             debugLoggingEnabled    = prefs[DEBUG_LOGGING_ENABLED]    ?: defaults.debugLoggingEnabled,
@@ -113,6 +115,14 @@ class SettingsRepository(
         val delimiter = if (raw.contains(INSTRUMENT_DELIMITER)) INSTRUMENT_DELIMITER else ","
         return raw.split(delimiter).map { it.trim() }.filter { it.isNotBlank() }
     }
+
+    /**
+     * Parses a stored vacation-date preference to [LocalDate] (M30, report §6 — was a raw
+     * `String?` re-parsed by every consumer). An unparseable stored value degrades to `null`
+     * ("no vacation set") rather than crashing, consistent with M29's fail-safe-parsing theme.
+     */
+    private fun parseVacationDate(raw: String?): LocalDate? =
+        raw?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     // -------------------------------------------------------------------------
     // Setters
@@ -178,16 +188,13 @@ class SettingsRepository(
         onDataChanged()
     }
 
-    /**
-     * Persists vacation date range. Pass null for either date to clear it.
-     * Dates must be ISO 8601 strings ("yyyy-MM-dd") when non-null.
-     */
-    suspend fun setVacationDates(startDate: String?, endDate: String?) {
+    /** Persists vacation date range. Pass null for either date to clear it. */
+    suspend fun setVacationDates(startDate: LocalDate?, endDate: LocalDate?) {
         dataStore.edit { prefs ->
-            if (startDate != null) prefs[VACATION_START_DATE] = startDate
+            if (startDate != null) prefs[VACATION_START_DATE] = startDate.toString()
             else prefs.remove(VACATION_START_DATE)
 
-            if (endDate != null) prefs[VACATION_END_DATE] = endDate
+            if (endDate != null) prefs[VACATION_END_DATE] = endDate.toString()
             else prefs.remove(VACATION_END_DATE)
         }
         onDataChanged()
@@ -260,8 +267,8 @@ class SettingsRepository(
         themeMode: ThemeMode,
         paletteId: String,
         vacationModeEnabled: Boolean,
-        vacationStartDate: String?,
-        vacationEndDate: String?,
+        vacationStartDate: LocalDate?,
+        vacationEndDate: LocalDate?,
         developerModeEnabled: Boolean,
         debugLoggingEnabled: Boolean,
         repertoireSortMode: RepertoireSortMode,
@@ -279,9 +286,9 @@ class SettingsRepository(
             prefs[THEME_MODE] = themeMode.name
             prefs[PALETTE_ID] = paletteId
             prefs[VACATION_MODE_ENABLED] = vacationModeEnabled
-            if (vacationStartDate != null) prefs[VACATION_START_DATE] = vacationStartDate
+            if (vacationStartDate != null) prefs[VACATION_START_DATE] = vacationStartDate.toString()
             else prefs.remove(VACATION_START_DATE)
-            if (vacationEndDate != null) prefs[VACATION_END_DATE] = vacationEndDate
+            if (vacationEndDate != null) prefs[VACATION_END_DATE] = vacationEndDate.toString()
             else prefs.remove(VACATION_END_DATE)
             prefs[DEVELOPER_MODE_ENABLED] = developerModeEnabled
             prefs[DEBUG_LOGGING_ENABLED] = debugLoggingEnabled

@@ -4,11 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.DbCounts
 import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.SongRepository
@@ -16,6 +12,7 @@ import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.scheduler.SongPriorityScore
+import com.glissanki.ui.util.glissankiViewModelFactory
 import com.glissanki.util.DebugLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -218,16 +215,13 @@ class DeveloperViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                DeveloperViewModel(
-                    application = app,
-                    devRepository = app.container.developerRepository,
-                    settingsRepository = app.container.settingsRepository,
-                    songRepository = app.container.songRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            DeveloperViewModel(
+                application = app,
+                devRepository = app.container.developerRepository,
+                settingsRepository = app.container.settingsRepository,
+                songRepository = app.container.songRepository,
+            )
         }
     }
 }

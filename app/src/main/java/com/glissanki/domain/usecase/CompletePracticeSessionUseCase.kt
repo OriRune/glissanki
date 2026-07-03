@@ -1,12 +1,12 @@
 package com.glissanki.domain.usecase
 
-import com.glissanki.data.repository.PracticeLogRepository
-import com.glissanki.data.repository.ScheduleRepository
-import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.domain.repository.PracticeLogRepository
+import com.glissanki.domain.repository.ScheduleRepository
+import com.glissanki.domain.repository.SongRepository
 import java.time.Instant
 import java.time.LocalDate
 

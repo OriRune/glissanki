@@ -1,7 +1,15 @@
 package com.glissanki.domain.model
 
-import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import java.time.DayOfWeek
+import java.time.LocalDate
+
+/**
+ * Fallback palette id used by [Settings.DEFAULT] (M30, report §6 — domain must not import
+ * `ui.theme`). Must match [com.glissanki.ui.theme.DEFAULT_PALETTE_ID]'s value; kept as an
+ * independent literal here rather than an import, since palette identity is a UI/theme-catalog
+ * concept that domain only needs a stable default string for.
+ */
+private const val FALLBACK_PALETTE_ID = "parchment_journal"
 
 /**
  * Immutable snapshot of all app settings.
@@ -18,10 +26,11 @@ import java.time.DayOfWeek
  * @param notificationHour   Hour of day for the reminder (24-hour, 0–23). Default 18.
  * @param notificationMinute Minute for the reminder (0–59). Default 0.
  * @param themeMode          App appearance mode. Default [ThemeMode.SYSTEM].
- * @param paletteId          Id of the active color palette. Default [DEFAULT_PALETTE_ID].
+ * @param paletteId          Id of the active color palette. Default matches
+ *                           [com.glissanki.ui.theme.DEFAULT_PALETTE_ID].
  * @param vacationModeEnabled Whether vacation mode is active (suppresses scheduling).
- * @param vacationStartDate  ISO date string ("yyyy-MM-dd") or null.
- * @param vacationEndDate    ISO date string ("yyyy-MM-dd") or null.
+ * @param vacationStartDate  Inclusive vacation window start, or null.
+ * @param vacationEndDate    Inclusive vacation window end, or null.
  * @param onboardingComplete Whether the user has completed the onboarding flow.
  * @param developerModeEnabled Whether developer tools are accessible.
  * @param debugLoggingEnabled  Whether verbose debug logging is emitted to Logcat.
@@ -42,8 +51,8 @@ data class Settings(
     val themeMode: ThemeMode,
     val paletteId: String,
     val vacationModeEnabled: Boolean,
-    val vacationStartDate: String?,
-    val vacationEndDate: String?,
+    val vacationStartDate: LocalDate?,
+    val vacationEndDate: LocalDate?,
     val onboardingComplete: Boolean,
     val developerModeEnabled: Boolean,
     val debugLoggingEnabled: Boolean,
@@ -62,7 +71,7 @@ data class Settings(
             notificationHour = 18,
             notificationMinute = 0,
             themeMode = ThemeMode.SYSTEM,
-            paletteId = DEFAULT_PALETTE_ID,
+            paletteId = FALLBACK_PALETTE_ID,
             vacationModeEnabled = false,
             vacationStartDate = null,
             vacationEndDate = null,

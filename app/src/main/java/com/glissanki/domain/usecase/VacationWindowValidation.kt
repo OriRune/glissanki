@@ -13,35 +13,22 @@ sealed interface VacationWindowValidation {
 /**
  * Validates a vacation date window **before** it's persisted (report §2.1 item 5).
  *
- * Rejects unparseable ISO-8601 strings and a reversed window (start after end) at input time,
- * rather than letting a malformed or reversed window silently fail open — previously
- * [com.glissanki.domain.scheduler.BasicPracticeScheduler.isVacationDay] and
- * [ReminderEligibility.isVacationDay] would treat a reversed window as "never vacation" with no
- * warning to the user. Those functions now also normalize a reversed window defensively, but
- * this stops one from being saved in the first place.
+ * Rejects a reversed window (start after end) at input time, rather than letting one silently
+ * fail open — [com.glissanki.domain.scheduler.BasicPracticeScheduler.isVacationDay] and
+ * [ReminderEligibility.isVacationDay] also normalize a reversed window defensively, but this
+ * stops one from being saved in the first place.
  *
  * A null [startDate] or [endDate] is always valid — clearing one or both sides of the window
  * (or a picker flow that has set only one side so far) is not an error; [isVacationDay]
  * variants already treat "either date missing" as "not on vacation."
+ *
+ * (M30, report §6: dates are now parsed once at the [com.glissanki.data.settings.
+ * SettingsRepository] read boundary, so this validator only needs the reversed-window check —
+ * it no longer parses ISO strings itself.)
  */
-fun validateVacationWindow(startDate: String?, endDate: String?): VacationWindowValidation {
-    val start = if (startDate != null) {
-        runCatching { LocalDate.parse(startDate) }.getOrNull()
-            ?: return VacationWindowValidation.Invalid("Start date is not a valid date.")
-    } else {
-        null
-    }
-
-    val end = if (endDate != null) {
-        runCatching { LocalDate.parse(endDate) }.getOrNull()
-            ?: return VacationWindowValidation.Invalid("End date is not a valid date.")
-    } else {
-        null
-    }
-
-    if (start != null && end != null && start.isAfter(end)) {
+fun validateVacationWindow(startDate: LocalDate?, endDate: LocalDate?): VacationWindowValidation {
+    if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
         return VacationWindowValidation.Invalid("Start date must be on or before the end date.")
     }
-
     return VacationWindowValidation.Valid
 }

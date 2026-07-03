@@ -74,6 +74,7 @@ import com.glissanki.ui.components.aggregateMasteryLevel
 import com.glissanki.ui.components.label
 import com.glissanki.ui.screens.timer.TimerPhase
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.util.formatMinutes
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -84,18 +85,6 @@ import java.time.format.DateTimeFormatter
 
 /** Short day+date format, e.g. "Mon, Jun 22". */
 private val shortDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
-
-/** Formats total minutes as a human-readable string: 0 → "0m", 40 → "40m", 135 → "2h 15m". */
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-}
 
 /** Page index that maps to [TodayViewModel.today]. All other pages are ± offsets from this. */
 private const val BASE_PAGE = Int.MAX_VALUE / 2

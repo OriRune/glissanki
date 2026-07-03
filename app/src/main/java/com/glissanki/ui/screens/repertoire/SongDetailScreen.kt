@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
@@ -55,6 +55,7 @@ import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.theme.glissanki
+import com.glissanki.ui.util.formatMinutes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -150,107 +151,125 @@ fun SongDetailScreen(
             return@Scaffold
         }
 
-        Column(
+        val currentSong = song
+
+        // M30 (report §6): single top-level LazyColumn — was a Column + verticalScroll that
+        // eagerly composed the whole practice/mastery history. Nesting a LazyColumn for just the
+        // history sections inside that verticalScroll would crash (infinite-height constraint),
+        // so the whole screen body converts to one LazyColumn instead.
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .padding(innerPadding)
                 .padding(vertical = Spacing.s),
         ) {
-            // ── Metadata ──────────────────────────────────────────────────────
-            val currentSong = song
+            // ── Metadata + NMFP toggle ──────────────────────────────────────────
             if (currentSong != null) {
-                SectionHeader("Info")
-                if (currentSong.status == SongStatus.RETIRED) {
-                    DetailRow(label = "Status", value = "Retired")
-                }
-                if (currentSong.composerArtist.isNotBlank()) {
-                    DetailRow(label = "Composer / artist", value = currentSong.composerArtist)
-                }
-                if (currentSong.arranger.isNotBlank()) {
-                    DetailRow(label = "Arranger", value = currentSong.arranger)
-                }
-                if (currentSong.instrument.isNotBlank()) {
-                    DetailRow(label = "Instrument", value = currentSong.instrument)
-                }
-                DetailRow(label = "Difficulty", value = currentSong.difficulty.toString())
-                // Mastery level — framed chip for detail context
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = Spacing.screenHorizontal,
-                        vertical = Spacing.rowVertical,
-                    ),
-                ) {
-                    Text(
-                        text = "Mastery level",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    MasteryChip(
-                        level = currentSong.masteryLevel,
-                        modifier = Modifier.padding(top = Spacing.xs),
-                    )
-                }
+                item {
+                    Column {
+                        SectionHeader("Info")
+                        if (currentSong.status == SongStatus.RETIRED) {
+                            DetailRow(label = "Status", value = "Retired")
+                        }
+                        if (currentSong.composerArtist.isNotBlank()) {
+                            DetailRow(label = "Composer / artist", value = currentSong.composerArtist)
+                        }
+                        if (currentSong.arranger.isNotBlank()) {
+                            DetailRow(label = "Arranger", value = currentSong.arranger)
+                        }
+                        if (currentSong.instrument.isNotBlank()) {
+                            DetailRow(label = "Instrument", value = currentSong.instrument)
+                        }
+                        DetailRow(label = "Difficulty", value = currentSong.difficulty.toString())
+                        // Mastery level — framed chip for detail context
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = Spacing.screenHorizontal,
+                                vertical = Spacing.rowVertical,
+                            ),
+                        ) {
+                            Text(
+                                text = "Mastery level",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            MasteryChip(
+                                level = currentSong.masteryLevel,
+                                modifier = Modifier.padding(top = Spacing.xs),
+                            )
+                        }
 
-                Spacer(modifier = Modifier.height(Spacing.s))
+                        Spacer(modifier = Modifier.height(Spacing.s))
 
-                // ── NMFP toggle ───────────────────────────────────────────────
-                SwitchRow(
-                    label = "Needs more frequent practice",
-                    checked = currentSong.needsMoreFrequentPractice,
-                    onCheckedChange = { viewModel.toggleNeedsMoreFrequentPractice() },
-                )
+                        SwitchRow(
+                            label = "Needs more frequent practice",
+                            checked = currentSong.needsMoreFrequentPractice,
+                            onCheckedChange = { viewModel.toggleNeedsMoreFrequentPractice() },
+                        )
+
+                        Spacer(modifier = Modifier.height(Spacing.s))
+                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(Spacing.s))
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.s))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(Spacing.s))
-
             // ── Stats ─────────────────────────────────────────────────────────
-            SectionHeader("Stats")
-            val totalMinutes = practiceLogs.sumOf { it.durationMinutes }
-            DetailRow(label = "Sessions", value = practiceLogs.size.toString())
-            DetailRow(label = "Total practice time", value = formatMinutes(totalMinutes))
+            item {
+                Column {
+                    SectionHeader("Stats")
+                    val totalMinutes = practiceLogs.sumOf { it.durationMinutes }
+                    DetailRow(label = "Sessions", value = practiceLogs.size.toString())
+                    DetailRow(label = "Total practice time", value = formatMinutes(totalMinutes))
 
-            Spacer(modifier = Modifier.height(Spacing.s))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(Spacing.s))
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(Spacing.s))
+
+                    SectionHeader("Practice history")
+                }
+            }
 
             // ── Practice history ──────────────────────────────────────────────
-            SectionHeader("Practice history")
-            // Phase C — EmptyState with icon instead of inline Text
             if (practiceLogs.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Outlined.MusicNote,
-                    title = "No practice sessions yet",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.l),
-                )
+                item {
+                    EmptyState(
+                        icon = Icons.Outlined.MusicNote,
+                        title = "No practice sessions yet",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Spacing.l),
+                    )
+                }
             } else {
-                practiceLogs.forEach { log ->
+                items(practiceLogs) { log ->
                     PracticeLogRow(log = log, onClick = { viewModel.requestEditLog(log) })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
                 }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.s))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(Spacing.s))
-
             // ── Mastery history ───────────────────────────────────────────────
-            SectionHeader("Mastery history")
-            // Phase C — EmptyState with icon instead of inline Text
+            item {
+                Column {
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    SectionHeader("Mastery history")
+                }
+            }
+
             if (masteryHistory.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Outlined.History,
-                    title = "No mastery changes yet",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.l),
-                )
+                item {
+                    EmptyState(
+                        icon = Icons.Outlined.History,
+                        title = "No mastery changes yet",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Spacing.l),
+                    )
+                }
             } else {
-                masteryHistory.forEach { entry ->
+                items(masteryHistory) { entry ->
                     MasteryHistoryRow(entry)
                     HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
                 }
@@ -258,40 +277,44 @@ fun SongDetailScreen(
 
             // ── Actions ───────────────────────────────────────────────────────
             if (currentSong != null) {
-                Spacer(modifier = Modifier.height(Spacing.l))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(Spacing.l))
+                item {
+                    Column {
+                        Spacer(modifier = Modifier.height(Spacing.l))
+                        HorizontalDivider()
+                        Spacer(modifier = Modifier.height(Spacing.l))
 
-                if (currentSong.status == SongStatus.ACTIVE) {
-                    OutlinedButton(
-                        onClick = { viewModel.retire(onSuccess = onBack) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.screenHorizontal),
-                    ) { Text("Retire") }
-                } else {
-                    OutlinedButton(
-                        onClick = { viewModel.restore(onSuccess = onBack) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.screenHorizontal),
-                    ) { Text("Restore to Active") }
+                        if (currentSong.status == SongStatus.ACTIVE) {
+                            OutlinedButton(
+                                onClick = { viewModel.retire(onSuccess = onBack) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.screenHorizontal),
+                            ) { Text("Retire") }
+                        } else {
+                            OutlinedButton(
+                                onClick = { viewModel.restore(onSuccess = onBack) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.screenHorizontal),
+                            ) { Text("Restore to Active") }
+                        }
+
+                        Spacer(modifier = Modifier.height(Spacing.s))
+
+                        Button(
+                            onClick = { showDeleteDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.glissanki.warningMuted.copy(alpha = 0.14f),
+                                contentColor = MaterialTheme.glissanki.warningMuted,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.screenHorizontal),
+                        ) { Text("Delete song") }
+
+                        Spacer(modifier = Modifier.height(Spacing.xl))
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(Spacing.s))
-
-                Button(
-                    onClick = { showDeleteDialog = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.glissanki.warningMuted.copy(alpha = 0.14f),
-                        contentColor = MaterialTheme.glissanki.warningMuted,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.screenHorizontal),
-                ) { Text("Delete song") }
-
-                Spacer(modifier = Modifier.height(Spacing.xl))
             }
         }
     }
@@ -365,17 +388,6 @@ private fun formatDate(isoDate: String): String =
 
 private fun formatInstant(instant: Instant): String =
     instant.atZone(ZoneId.systemDefault()).toLocalDate().format(dateFormatter)
-
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-}
 
 private fun MasteryChangeSource.displayLabel(): String = when (this) {
     MasteryChangeSource.PRACTICE_COMPLETION -> "After practice"

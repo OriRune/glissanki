@@ -3,17 +3,13 @@ package com.glissanki.ui.screens.repertoire
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
+import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -225,17 +221,13 @@ class SongEditViewModel(
         private const val KEY_SEEDED = "draft_seeded"
         private const val KEY_PREFILLED = "draft_prefilled"
 
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                val handle = createSavedStateHandle()
-                SongEditViewModel(
-                    repo = app.container.songRepository,
-                    settingsRepo = app.container.settingsRepository,
-                    songId = handle[ARG_SONG_ID],
-                    savedStateHandle = handle,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
+            SongEditViewModel(
+                repo = app.container.songRepository,
+                settingsRepo = app.container.settingsRepository,
+                songId = handle[ARG_SONG_ID],
+                savedStateHandle = handle,
+            )
         }
     }
 }

@@ -2,15 +2,12 @@ package com.glissanki.ui.screens.repertoire
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -72,14 +69,11 @@ class RepertoireViewModel(
     }
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                RepertoireViewModel(
-                    songRepo = app.container.songRepository,
-                    settingsRepo = app.container.settingsRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            RepertoireViewModel(
+                songRepo = app.container.songRepository,
+                settingsRepo = app.container.settingsRepository,
+            )
         }
     }
 }

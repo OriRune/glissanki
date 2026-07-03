@@ -15,11 +15,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +85,8 @@ fun SongDetailScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val practiceLogs by viewModel.practiceLogs.collectAsStateWithLifecycle()
     val masteryHistory by viewModel.masteryHistory.collectAsStateWithLifecycle()
+    val setlistsForSong by viewModel.setlistsForSong.collectAsStateWithLifecycle()
+    val allSetlists by viewModel.allSetlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -90,7 +95,47 @@ fun SongDetailScreen(
     }
 
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    // Dialog visibility only — each checkbox toggle writes immediately (no draft to preserve).
+    var showAddToSetlistDialog by rememberSaveable { mutableStateOf(false) }
     val editLogState by viewModel.editLogForm.state.collectAsStateWithLifecycle()
+
+    if (showAddToSetlistDialog) {
+        val memberIds = setlistsForSong.map { it.id }.toSet()
+        AlertDialog(
+            onDismissRequest = { showAddToSetlistDialog = false },
+            title = { Text(stringResource(R.string.song_detail_add_to_setlist)) },
+            text = {
+                if (allSetlists.isEmpty()) {
+                    Text(stringResource(R.string.setlists_empty))
+                } else {
+                    Column {
+                        allSetlists.forEach { setlist ->
+                            val isMember = setlist.id in memberIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) {
+                                        viewModel.toggleSetlistMembership(setlist.id, isMember)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = isMember,
+                                    onCheckedChange = { viewModel.toggleSetlistMembership(setlist.id, isMember) },
+                                )
+                                Text(text = setlist.name, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddToSetlistDialog = false }) {
+                    Text(stringResource(R.string.common_confirm))
+                }
+            },
+        )
+    }
 
     editLogState?.let { state ->
         // Include the log's current song even if it's retired (not in activeSongs).
@@ -141,6 +186,15 @@ fun SongDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showAddToSetlistDialog = true },
+                        enabled = song != null,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = stringResource(R.string.song_detail_add_to_setlist),
+                        )
+                    }
                     TextButton(
                         onClick = { song?.id?.let { onEdit(it) } },
                         enabled = song != null,
@@ -245,6 +299,24 @@ fun SongDetailScreen(
                                 Spacer(modifier = Modifier.height(Spacing.xs))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                                     currentSong.tags.forEach { tag -> InfoChip(text = tag) }
+                                }
+                            }
+                        }
+                        if (setlistsForSong.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = Spacing.screenHorizontal,
+                                    vertical = Spacing.rowVertical,
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.song_detail_label_setlists),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(Spacing.xs))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                    setlistsForSong.forEach { setlist -> InfoChip(text = setlist.name) }
                                 }
                             }
                         }

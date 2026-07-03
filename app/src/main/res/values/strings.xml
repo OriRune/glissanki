@@ -15,6 +15,8 @@
     <string name="err_restore_song">Couldn\'t restore song</string>
     <string name="err_delete_song">Couldn\'t delete song</string>
     <string name="err_save_song">Couldn\'t save song</string>
+    <string name="err_save_setlist">Couldn\'t save setlist</string>
+    <string name="err_delete_setlist">Couldn\'t delete setlist</string>
 
     <!-- Backup / destructive data tools (BackupViewModel.State) -->
     <string name="backup_export_success">Backup exported successfully.</string>
@@ -375,6 +377,7 @@
     <string name="repertoire_swipe_retire_label">Retire</string>
     <string name="repertoire_retire_snackbar">Song retired</string>
     <string name="repertoire_retire_undo">Undo</string>
+    <string name="repertoire_open_setlists_description">Setlists</string>
 
     <!-- Song Detail screen -->
     <string name="song_detail_delete_dialog_title">Delete this song?</string>
@@ -392,6 +395,8 @@
     <string name="song_detail_label_notes">Notes</string>
     <string name="song_detail_section_reference_links">Reference links</string>
     <string name="song_detail_label_tags">Tags</string>
+    <string name="song_detail_label_setlists">Setlists</string>
+    <string name="song_detail_add_to_setlist">Add to setlist</string>
     <string name="song_detail_label_mastery_level">Mastery level</string>
     <string name="song_detail_label_needs_more_practice">Needs more frequent practice</string>
     <string name="song_detail_section_stats">Stats</string>
@@ -433,4 +438,23 @@
     <string name="song_edit_tag_hint">Add a tag</string>
     <string name="song_edit_add_tag">Add tag</string>
     <string name="song_edit_remove_tag">Remove tag: %1$s</string>
+
+    <!-- Setlists screens (M35d) -->
+    <string name="setlists_title">Setlists</string>
+    <string name="setlists_empty">No setlists yet</string>
+    <string name="setlist_create">New setlist</string>
+    <string name="setlist_name_hint">Setlist name</string>
+    <string name="setlist_rename">Rename setlist</string>
+    <string name="setlist_delete">Delete setlist</string>
+    <string name="setlist_delete_confirm">This permanently removes the setlist. Its songs are not affected.</string>
+    <string name="setlist_add_songs">Add songs</string>
+    <string name="setlist_remove_song">Remove from setlist</string>
+    <string name="setlist_move_up">Move up</string>
+    <string name="setlist_move_down">Move down</string>
+    <string name="setlist_empty">No songs in this setlist yet</string>
+
+    <plurals name="setlist_song_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
 </resources>

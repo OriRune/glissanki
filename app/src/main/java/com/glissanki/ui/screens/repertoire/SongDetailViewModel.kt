@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glissanki.R
 import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.Setlist
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.components.EditLogForm
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 class SongDetailViewModel(
     private val songRepository: SongRepository,
     private val practiceLogRepository: PracticeLogRepository,
+    private val setlistRepository: SetlistRepository,
     private val songId: String,
 ) : ViewModel() {
 
@@ -64,6 +67,36 @@ class SongDetailViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
         )
+
+    /** Setlists this song currently belongs to (M35d), for the read-only membership chips. */
+    val setlistsForSong: StateFlow<List<Setlist>> = setlistRepository
+        .observeSetlistsForSong(songId).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    /** Every setlist, for the "Add to setlist" dialog's checkbox list. */
+    val allSetlists: StateFlow<List<Setlist>> = setlistRepository.observeSetlists().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /** Toggles this song's membership in [setlistId] — writes immediately, no draft needed. */
+    fun toggleSetlistMembership(setlistId: String, isMember: Boolean) {
+        viewModelScope.launch {
+            try {
+                if (isMember) {
+                    setlistRepository.removeSongFromSetlist(setlistId, songId)
+                } else {
+                    setlistRepository.addSongToSetlist(setlistId, songId)
+                }
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_save_setlist)
+            }
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Edit-log dialog state (report §4.1) — see [EditLogForm]
@@ -168,6 +201,7 @@ class SongDetailViewModel(
             SongDetailViewModel(
                 songRepository = app.container.songRepository,
                 practiceLogRepository = app.container.practiceLogRepository,
+                setlistRepository = app.container.setlistRepository,
                 songId = requireNotNull(handle[ARG_SONG_ID]) {
                     "SongDetailViewModel requires a non-null songId"
                 },

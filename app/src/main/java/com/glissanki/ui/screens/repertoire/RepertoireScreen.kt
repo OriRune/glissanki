@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.DropdownMenu
@@ -95,6 +96,7 @@ fun RepertoireScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onAddSong: () -> Unit = {},
     onSongClick: (String) -> Unit = {},
+    onOpenSetlists: () -> Unit = {},
     viewModel: RepertoireViewModel = viewModel(factory = RepertoireViewModel.Factory),
 ) {
     val groupedActiveSongs by viewModel.groupedActiveSongs.collectAsStateWithLifecycle()
@@ -131,6 +133,12 @@ fun RepertoireScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.repertoire_title)) },
                 actions = {
+                    IconButton(onClick = onOpenSetlists) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
+                            contentDescription = stringResource(R.string.repertoire_open_setlists_description),
+                        )
+                    }
                     IconButton(onClick = { sortMenuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Filled.Sort,

@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 6`() {
-        assertEquals(6, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 7`() {
+        assertEquals(7, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -821,6 +821,74 @@ class BackupDataTest {
         val result = json.decodeFromString<GlissankiBackup>(v5Json)
 
         assertEquals(emptyList<String>(), result.songs[0].tags)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v7 — setlists (M35d)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v7 backup with setlists round-trips`() {
+        val setlist = BackupSetlist(
+            id = "sl1",
+            name = "Autumn Recital",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            songs = listOf(
+                BackupSetlistSong(setlistId = "sl1", songId = "s1", displayOrder = 0),
+                BackupSetlistSong(setlistId = "sl1", songId = "s2", displayOrder = 1),
+            ),
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-03T00:00:00Z",
+            settings = defaultSettings(),
+            songs = emptyList(),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+            setlists = listOf(setlist),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("Autumn Recital", deserialized.setlists[0].name)
+        assertEquals(2, deserialized.setlists[0].songs.size)
+        assertEquals("s2", deserialized.setlists[0].songs[1].songId)
+    }
+
+    @Test
+    fun `v6-shaped backup missing setlists deserializes to an empty list`() {
+        val v6Json = """
+            {
+                "version": 6,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v6Json)
+
+        assertEquals(emptyList<BackupSetlist>(), result.setlists)
     }
 
     private fun defaultSettings() = BackupSettings(

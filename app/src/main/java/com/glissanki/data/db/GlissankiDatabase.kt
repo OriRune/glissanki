@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
+import com.glissanki.data.db.dao.SetlistDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
 import com.glissanki.data.db.dao.SongTagDao
@@ -17,6 +18,8 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SetlistEntity
+import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
 import com.glissanki.data.db.entities.SongTagEntity
@@ -38,8 +41,10 @@ import java.time.LocalDate
         ScheduledTaskSongEntity::class,
         SongSchedulingStateEntity::class,
         SongTagEntity::class,
+        SetlistEntity::class,
+        SetlistSongEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -51,6 +56,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun songSchedulingStateDao(): SongSchedulingStateDao
     abstract fun songTagDao(): SongTagDao
+    abstract fun setlistDao(): SetlistDao
 
     companion object {
         private const val DATABASE_NAME = "glissanki.db"
@@ -297,6 +303,40 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the `setlists` + `setlist_songs` tables (M35d —
+         * [com.glissanki.domain.model.Setlist]). `setlists` carries its own identity (unlike the
+         * plain-string `song_tags`); `setlist_songs` is an ordered junction with a `display_order`
+         * column, mirroring `scheduled_task_songs`. No backfill needed: setlists start empty.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `setlists` (
+                        `id` TEXT NOT NULL, `name` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `setlist_songs` (
+                        `setlist_id` TEXT NOT NULL, `song_id` TEXT NOT NULL,
+                        `display_order` INTEGER NOT NULL,
+                        PRIMARY KEY(`setlist_id`, `song_id`),
+                        FOREIGN KEY(`setlist_id`) REFERENCES `setlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_setlist_songs_song_id` ON `setlist_songs` (`song_id`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -308,7 +348,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     DATABASE_NAME,
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                 )
                     .build().also { instance = it }
             }

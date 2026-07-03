@@ -5,6 +5,7 @@ import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
+import com.glissanki.data.db.dao.SetlistDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
 import com.glissanki.data.db.dao.SongTagDao
@@ -12,6 +13,8 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SetlistEntity
+import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
 import com.glissanki.data.db.entities.SongTagEntity
@@ -23,6 +26,8 @@ import com.glissanki.domain.backup.BackupPracticeLog
 import com.glissanki.domain.backup.BackupReferenceLink
 import com.glissanki.domain.backup.BackupScheduledTask
 import com.glissanki.domain.backup.BackupScheduledTaskSong
+import com.glissanki.domain.backup.BackupSetlist
+import com.glissanki.domain.backup.BackupSetlistSong
 import com.glissanki.domain.backup.BackupSettings
 import com.glissanki.domain.backup.BackupSong
 import com.glissanki.domain.backup.BackupSongSchedulingState
@@ -64,6 +69,8 @@ class BackupRepository(
     private val songSchedulingStateDao: SongSchedulingStateDao? = null,
     /** M35c — null in tests predating tags; tags are skipped (exported/imported as empty). */
     private val songTagDao: SongTagDao? = null,
+    /** M35d — null in tests predating setlists; setlists are skipped (exported/imported as empty). */
+    private val setlistDao: SetlistDao? = null,
     private val onRecalculate: suspend () -> Unit = {},
 ) {
 
@@ -110,9 +117,28 @@ class BackupRepository(
             // from the junction table and nested onto each BackupSong below, mirroring how
             // taskSongsByTaskId is nested onto BackupScheduledTask above.
             val tagsBySongId = songTagDao?.getAll().orEmpty().groupBy { it.songId }
-            ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId)
+            // M35d: setlists mirror the scheduled-task shape — an identity row plus its nested
+            // junction rows, grouped the same way as taskSongsByTaskId above.
+            val setlistEntities = setlistDao?.getAll().orEmpty()
+            val setlistSongsBySetlistId = setlistDao?.getAllSetlistSongs().orEmpty().groupBy { it.setlistId }
+            val setlists = setlistEntities.map { setlist ->
+                BackupSetlist(
+                    id = setlist.id,
+                    name = setlist.name,
+                    createdAt = Instant.ofEpochMilli(setlist.createdAt).toString(),
+                    updatedAt = Instant.ofEpochMilli(setlist.updatedAt).toString(),
+                    songs = setlistSongsBySetlistId[setlist.id].orEmpty().map { sr ->
+                        BackupSetlistSong(
+                            setlistId = sr.setlistId,
+                            songId = sr.songId,
+                            displayOrder = sr.displayOrder,
+                        )
+                    },
+                )
+            }
+            ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists)
         }
-        val (songs, logs, history, tasks, schedulingStates, tagsBySongId) = snapshot
+        val (songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists) = snapshot
 
         return GlissankiBackup(
             version = GlissankiBackup.CURRENT_VERSION,
@@ -123,6 +149,7 @@ class BackupRepository(
             masteryHistory = history.map { it.toBackup() },
             scheduledTasks = tasks,
             schedulingStates = schedulingStates.map { it.toBackup() },
+            setlists = setlists,
         )
     }
 
@@ -171,6 +198,10 @@ class BackupRepository(
             requireInstant(t.createdAt, "scheduled task ${t.id} createdAt")
             requireInstant(t.updatedAt, "scheduled task ${t.id} updatedAt")
         }
+        backup.setlists.forEach { s ->
+            requireInstant(s.createdAt, "setlist ${s.id} createdAt")
+            requireInstant(s.updatedAt, "setlist ${s.id} updatedAt")
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -218,6 +249,8 @@ class BackupRepository(
             masteryHistoryDao.deleteAll()
             practiceLogDao.deleteAll()
             songTagDao?.deleteAll()
+            setlistDao?.deleteAllSetlistSongs()
+            setlistDao?.deleteAll()
             songDao.deleteAll()
         }
         onRecalculate()
@@ -231,6 +264,8 @@ class BackupRepository(
             masteryHistoryDao.deleteAll()
             practiceLogDao.deleteAll()
             songTagDao?.deleteAll()
+            setlistDao?.deleteAllSetlistSongs()
+            setlistDao?.deleteAll()
             songDao.deleteAll()
             songSchedulingStateDao?.deleteAll()
 
@@ -248,6 +283,14 @@ class BackupRepository(
             backup.scheduledTasks.forEach { bt ->
                 scheduledTaskDao.insertTask(bt.toTaskEntity())
                 bt.songs.forEach { bs -> scheduledTaskDao.insertTaskSong(bs.toEntity()) }
+            }
+            // M35d: setlists reference songs, so they're inserted after backup.songs above
+            // (parent setlist row before its own junction rows, same ordering as scheduled tasks).
+            setlistDao?.let { dao ->
+                backup.setlists.forEach { bs ->
+                    dao.insertSetlist(bs.toEntity())
+                    bs.songs.forEach { row -> dao.insertSetlistSong(row.toEntity()) }
+                }
             }
 
             // M33: restore serialized states from a v3 backup directly; a v1/v2 backup (or a v3
@@ -314,6 +357,7 @@ private data class ExportSnapshot(
     val tasks: List<BackupScheduledTask>,
     val schedulingStates: List<SongSchedulingStateEntity>,
     val tagsBySongId: Map<String, List<SongTagEntity>>,
+    val setlists: List<BackupSetlist>,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -486,4 +530,17 @@ private fun BackupSongSchedulingState.toEntity() = SongSchedulingStateEntity(
     hardRatingStreak = hardRatingStreak,
     easyRatingStreak = easyRatingStreak,
     lastUpdatedDate = lastUpdatedDate,
+)
+
+private fun BackupSetlist.toEntity() = SetlistEntity(
+    id = id,
+    name = name,
+    createdAt = Instant.parse(createdAt).toEpochMilli(),
+    updatedAt = Instant.parse(updatedAt).toEpochMilli(),
+)
+
+private fun BackupSetlistSong.toEntity() = SetlistSongEntity(
+    setlistId = setlistId,
+    songId = songId,
+    displayOrder = displayOrder,
 )

@@ -6,6 +6,7 @@ import com.glissanki.data.repository.BackupRepository
 import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.repository.SongSchedulingStateRepository
 import com.glissanki.data.settings.SettingsRepository
@@ -110,6 +111,11 @@ class AppContainer(val context: Context) {
         ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao(), database = database)
     }
 
+    /** Named, ordered song collections (M35d). Setlists don't affect scheduling. */
+    val setlistRepository: SetlistRepository by lazy {
+        SetlistRepository(setlistDao = database.setlistDao(), database = database)
+    }
+
     /** Read-side access to per-song adaptive-scheduling state (M33). */
     val songSchedulingStateRepository: SongSchedulingStateRepository by lazy {
         SongSchedulingStateRepository(songSchedulingStateDao = database.songSchedulingStateDao())
@@ -192,6 +198,7 @@ class AppContainer(val context: Context) {
             settingsRepository = settingsRepository,
             songSchedulingStateDao = database.songSchedulingStateDao(),
             songTagDao = database.songTagDao(),
+            setlistDao = database.setlistDao(),
             onRecalculate = { scheduleRecalculator.request("backup") },
         )
     }

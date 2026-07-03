@@ -4,7 +4,10 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SetlistEntity
+import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.relations.SetlistWithSongs
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ReferenceLink
@@ -262,6 +265,66 @@ class MappersTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // SetlistSong (M35d)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `SetlistSongEntity round-trips through toDomain and toEntity`() {
+        val entity = SetlistSongEntity(setlistId = "sl1", songId = "s1", displayOrder = 0)
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Setlist (aggregate) (M35d)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `SetlistEntity round-trips through toDomain(empty) and toEntity`() {
+        val entity = setlistEntity()
+        assertEquals(entity, entity.toDomain(emptyList()).toEntity())
+    }
+
+    @Test
+    fun `Setlist toDomain includes all provided song rows`() {
+        val songs = listOf(
+            SetlistSongEntity(setlistId = "sl1", songId = "s1", displayOrder = 0),
+            SetlistSongEntity(setlistId = "sl1", songId = "s2", displayOrder = 1),
+        )
+        val domain = setlistEntity().toDomain(songs)
+        assertEquals(2, domain.songs.size)
+        assertEquals("s1", domain.songs[0].songId)
+        assertEquals("s2", domain.songs[1].songId)
+    }
+
+    @Test
+    fun `Setlist toDomain sorts song rows by displayOrder regardless of input order`() {
+        // @Relation doesn't guarantee row order, so the mapper must sort defensively.
+        val songs = listOf(
+            SetlistSongEntity(setlistId = "sl1", songId = "s2", displayOrder = 1),
+            SetlistSongEntity(setlistId = "sl1", songId = "s1", displayOrder = 0),
+        )
+        val domain = setlistEntity().toDomain(songs)
+        assertEquals("s1", domain.songs[0].songId)
+        assertEquals("s2", domain.songs[1].songId)
+    }
+
+    @Test
+    fun `Setlist toEntity does not include songs`() {
+        // Only the setlist entity fields round-trip — songs are persisted separately.
+        val entity = setlistEntity()
+        val songs = listOf(SetlistSongEntity(setlistId = "sl1", songId = "s1", displayOrder = 0))
+        val roundTripped = entity.toDomain(songs).toEntity()
+        assertEquals(entity, roundTripped)
+    }
+
+    @Test
+    fun `SetlistWithSongs toDomain matches the explicit toDomain(songRows) overload`() {
+        val songs = listOf(SetlistSongEntity(setlistId = "sl1", songId = "s1", displayOrder = 0))
+        val relation = SetlistWithSongs(setlist = setlistEntity(), songs = songs)
+        assertEquals(setlistEntity().toDomain(songs), relation.toDomain())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -315,5 +378,12 @@ class MappersTest {
         id = id, scheduledDate = scheduledDate, status = status,
         isOptionalReview = false, isGrouped = false,
         createdAt = 1_000_000L, updatedAt = 1_000_000L,
+    )
+
+    private fun setlistEntity(
+        id: String = "sl1",
+        name: String = "Autumn Recital",
+    ) = SetlistEntity(
+        id = id, name = name, createdAt = 1_000_000L, updatedAt = 1_000_000L,
     )
 }

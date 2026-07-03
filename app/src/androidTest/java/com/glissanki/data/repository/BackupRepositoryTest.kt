@@ -9,6 +9,8 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SetlistEntity
+import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
 import com.glissanki.data.db.entities.SongTagEntity
@@ -72,6 +74,7 @@ class BackupRepositoryTest {
             settingsRepository = settingsRepository,
             songSchedulingStateDao = db.songSchedulingStateDao(),
             songTagDao = db.songTagDao(),
+            setlistDao = db.setlistDao(),
             onRecalculate = { recalcInvoked = true },
         )
     }
@@ -490,6 +493,39 @@ class BackupRepositoryTest {
 
         val restoredTags = db.songTagDao().getAll().filter { it.songId == songId }.map { it.tag }
         assertEquals(setOf("recital", "sight-reading"), restoredTags.toSet())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M35d: setlists backup v7 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSetlists() = runTest {
+        val songId = insertSong()
+        db.setlistDao().insertSetlist(
+            SetlistEntity(id = "sl1", name = "Autumn Recital", createdAt = now, updatedAt = now)
+        )
+        db.setlistDao().insertSetlistSong(
+            SetlistSongEntity(setlistId = "sl1", songId = songId, displayOrder = 0)
+        )
+
+        val backup = repo.exportBackup()
+        val exportedSetlist = backup.setlists.first { it.id == "sl1" }
+        assertEquals("Autumn Recital", exportedSetlist.name)
+        assertEquals(listOf(songId), exportedSetlist.songs.map { it.songId })
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.setlistDao().deleteAllSetlistSongs()
+        db.setlistDao().deleteAll()
+        assertTrue(db.setlistDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restored = db.setlistDao().getAll()
+        assertEquals(1, restored.size)
+        assertEquals("Autumn Recital", restored[0].name)
+        val restoredSongs = db.setlistDao().getAllSetlistSongs().filter { it.setlistId == "sl1" }
+        assertEquals(listOf(songId), restoredSongs.map { it.songId })
     }
 
     @Test

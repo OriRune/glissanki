@@ -28,10 +28,15 @@ data class GlissankiBackup(
      * song's state by replaying its imported log history when this list is empty.
      */
     val schedulingStates: List<BackupSongSchedulingState> = emptyList(),
+    /**
+     * Named, ordered song collections (M35d) — see [com.glissanki.domain.model.Setlist].
+     * Defaulted so pre-M35d backups (which lack this field) still deserialize.
+     */
+    val setlists: List<BackupSetlist> = emptyList(),
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 6
+        const val CURRENT_VERSION = 7
     }
 }
 
@@ -164,4 +169,21 @@ data class BackupSongSchedulingState(
     val hardRatingStreak: Int,
     val easyRatingStreak: Int,
     val lastUpdatedDate: String?,
+)
+
+/** A named, ordered song collection (M35d) — see [com.glissanki.domain.model.Setlist]. */
+@Serializable
+data class BackupSetlist(
+    val id: String,
+    val name: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val songs: List<BackupSetlistSong>,
+)
+
+@Serializable
+data class BackupSetlistSong(
+    val setlistId: String,
+    val songId: String,
+    val displayOrder: Int,
 )

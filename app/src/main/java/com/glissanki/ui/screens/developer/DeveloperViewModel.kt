@@ -17,6 +17,7 @@ import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.util.DebugLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel for [DeveloperToolsScreen].
@@ -135,10 +137,12 @@ class DeveloperViewModel(
                 val snapshot = devRepository.buildDebugSnapshot()
                 DebugLog.d("DeveloperViewModel", "Debug snapshot:\n$snapshot")
                 android.util.Log.i("GlissankiDebug", snapshot)
-                val cr = getApplication<Application>().contentResolver
-                cr.openOutputStream(uri)?.use { out ->
-                    out.write(snapshot.toByteArray(Charsets.UTF_8))
-                } ?: error("Cannot open output stream for URI: $uri")
+                withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(snapshot.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
             }.onSuccess {
                 _actionState.value = ActionState.Success("Debug data exported.")
             }.onFailure { e ->

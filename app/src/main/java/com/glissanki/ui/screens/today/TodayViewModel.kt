@@ -30,15 +30,23 @@ import com.glissanki.ui.components.EditLogForm
 import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.ui.screens.timer.TimerPhase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -50,9 +58,10 @@ import java.util.UUID
  *    [forecastFor] is a suspend function called via `produceState` for future pages.
  * 3. **Actions** — complete/defer/skip a session, add sessions, log unscheduled practice.
  *
- * The [today] field is set at construction time and never changes. If the user keeps the app
- * open past midnight without relaunching, the ViewModel retains the original date — this is
- * acceptable for M9; midnight-rollover handling is out of scope.
+ * [today] is a reactive [StateFlow] (report §4.2, M28): it's refreshed on lifecycle-resume via
+ * [refreshDate] and by an internal midnight ticker, so an app left open across midnight rolls
+ * over to the new day without needing a relaunch. All internal reads use `today.value` at the
+ * point of use (never captured once), so writes and lookups always target the live date.
  *
  * All write actions are fire-and-forget via [viewModelScope]; the UI reacts to the updated
  * Flows rather than waiting on return values.
@@ -72,8 +81,26 @@ class TodayViewModel(
     /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
     val events: Flow<String> get() = snackbar.events
 
-    /** The date this ViewModel was created for — treated as immutable for the VM's lifetime. */
-    val today: LocalDate = LocalDate.now()
+    private val _today = MutableStateFlow(LocalDate.now())
+
+    /** The current date, refreshed on resume and at each local midnight (see class KDoc). */
+    val today: StateFlow<LocalDate> = _today.asStateFlow()
+
+    /** Re-reads the clock. Call from the screen on lifecycle RESUME. */
+    fun refreshDate() {
+        _today.value = LocalDate.now()
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                val now = LocalDateTime.now()
+                val nextMidnight = now.toLocalDate().plusDays(1).atTime(LocalTime.MIDNIGHT)
+                delay(ChronoUnit.MILLIS.between(now, nextMidnight))
+                _today.value = LocalDate.now()
+            }
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Global state
@@ -86,7 +113,8 @@ class TodayViewModel(
     val streak: StateFlow<Int> = combine(
         practiceLogRepository.observeAllLogs,
         settingsRepository.settings,
-    ) { logs, settings ->
+        today,
+    ) { logs, settings, today ->
         val practicedDates = logs.map { it.practiceDate }.toSet()
         val vacationStart = settings.vacationStartDate
             ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -220,7 +248,7 @@ class TodayViewModel(
      * its song list and duration when the user navigates to that tab.
      * No-op if a timer is already running (IDLE guard is in the controller).
      */
-    fun stageTimerTask(taskId: String) = timerController.stageTask(taskId)
+    fun stageTimerTask(taskId: String) = timerController.stageTask(taskId, today.value)
 
     /** Cancels the active timer without writing a log. Called before staging a new task. */
     fun cancelActiveTimer() = timerController.cancel()
@@ -251,18 +279,21 @@ class TodayViewModel(
      * on non-practice or vacation days.
      *
      * This is a suspend function — callers should invoke it via `produceState` so it doesn't
-     * block the composition.
+     * block the composition. The scheduler compute runs on [Dispatchers.Default] (report §4.2,
+     * mirrors [com.glissanki.ui.screens.scheduling.SchedulingViewModel]'s `flowOn(Dispatchers.Default)`)
+     * so it never blocks the main thread.
      */
-    suspend fun forecastFor(date: LocalDate): List<ScheduledSessionDraft> {
-        val daysBetween = java.time.temporal.ChronoUnit.DAYS.between(today, date).toInt()
-        if (daysBetween <= 0) return emptyList()
-        val input = buildSchedulerInput() ?: return emptyList()
+    suspend fun forecastFor(date: LocalDate): List<ScheduledSessionDraft> = withContext(Dispatchers.Default) {
+        val today = today.value
+        val daysBetween = ChronoUnit.DAYS.between(today, date).toInt()
+        if (daysBetween <= 0) return@withContext emptyList()
+        val input = buildSchedulerInput(today) ?: return@withContext emptyList()
         val forecast = practiceScheduler.generateForecast(
             input = input,
             startDate = today,
             days = daysBetween + 1,
         )
-        return forecast.find { it.date == date }?.sessions ?: emptyList()
+        forecast.find { it.date == date }?.sessions ?: emptyList()
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -370,13 +401,14 @@ class TodayViewModel(
     fun addNextRecommended() {
         viewModelScope.launch {
             try {
-                val input = buildSchedulerInput() ?: return@launch
+                val today = today.value
+                val input = buildSchedulerInput(today) ?: return@launch
                 val scores = practiceScheduler.calculatePriorityScores(input, today)
                 val existingSongIds = scheduleRepository.getTasksForDate(today)
                     .flatMap { t -> t.songs.map { it.songId } }
                     .toSet()
                 val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
-                insertManualTask(topSong.songId, input.settings.sessionLengthMinutes)
+                insertManualTask(topSong.songId, input.settings.sessionLengthMinutes, today)
             } catch (e: Exception) {
                 snackbar.tryEmit("Couldn't add session")
             }
@@ -428,7 +460,7 @@ class TodayViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     /** Builds a [SchedulerInput] snapshot from all four repositories. Returns null on failure. */
-    private suspend fun buildSchedulerInput(): SchedulerInput? = runCatching {
+    private suspend fun buildSchedulerInput(today: LocalDate = this.today.value): SchedulerInput? = runCatching {
         SchedulerInput(
             activeSongs = songRepository.getActiveSongs(),
             practiceLogs = practiceLogRepository.getAllLogs(),
@@ -438,8 +470,8 @@ class TodayViewModel(
         )
     }.getOrNull()
 
-    /** Persists a single-song SCHEDULED task for today. */
-    private suspend fun insertManualTask(songId: String, allocatedMinutes: Int) {
+    /** Persists a single-song SCHEDULED task for [today]. */
+    private suspend fun insertManualTask(songId: String, allocatedMinutes: Int, today: LocalDate = this.today.value) {
         val taskId = UUID.randomUUID().toString()
         val now = Instant.now()
         scheduleRepository.insertTask(

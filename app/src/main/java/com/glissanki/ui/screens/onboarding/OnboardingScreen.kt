@@ -1,5 +1,10 @@
 package com.glissanki.ui.screens.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -43,8 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.theme.Spacing
@@ -96,6 +103,24 @@ fun OnboardingScreen(
     val selectedInstruments by viewModel.selectedInstruments.collectAsStateWithLifecycle()
 
     val step by viewModel.step.collectAsStateWithLifecycle()
+
+    // Requests POST_NOTIFICATIONS in context, right when the user opts in on this step —
+    // not on cold start (report §4.3 item 8, M28). Below API 33 the permission doesn't exist,
+    // so the request is simply never launched.
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Settings screen reflects the actual OS grant independently of this draft. */ }
+    val onNotificationsEnabledChange: (Boolean) -> Unit = { enabled ->
+        viewModel.setNotificationsEnabled(enabled)
+        if (enabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -160,7 +185,7 @@ fun OnboardingScreen(
                         enabled = notificationsEnabled,
                         hour = notifHour,
                         minute = notifMinute,
-                        onEnabledChange = { viewModel.setNotificationsEnabled(it) },
+                        onEnabledChange = onNotificationsEnabledChange,
                         onTimeSet = { h, m -> viewModel.setNotificationTime(h, m) },
                     )
                     5 -> InstrumentsStep(

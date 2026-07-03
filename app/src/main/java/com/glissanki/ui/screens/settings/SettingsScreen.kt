@@ -1,5 +1,10 @@
 package com.glissanki.ui.screens.settings
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,10 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,7 +44,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.components.ConfirmDialog
@@ -81,6 +92,21 @@ fun SettingsScreen(
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
 
     val today = remember { LocalDate.now().toString() }
+
+    // Real OS notification-permission/channel state (report §4.3 item 8, M28) — independent of
+    // the settings.notificationsEnabled DataStore flag, which only reflects the app's own intent.
+    val context = LocalContext.current
+    var notificationsGranted by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    // Refresh on resume so returning from system settings (after granting/revoking) updates this.
+    LifecycleResumeEffect(Unit) {
+        notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -189,7 +215,16 @@ fun SettingsScreen(
         SwitchRow(
             label = "Daily reminder",
             checked = settings.notificationsEnabled,
-            onCheckedChange = { viewModel.setNotificationsEnabled(it) },
+            onCheckedChange = { enabled ->
+                viewModel.setNotificationsEnabled(enabled)
+                if (enabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
         )
         if (settings.notificationsEnabled) {
             NotificationTimeRow(
@@ -197,6 +232,9 @@ fun SettingsScreen(
                 minute = settings.notificationMinute,
                 onTimeSet = { h, m -> viewModel.setNotificationTime(h, m) },
             )
+            if (!notificationsGranted) {
+                NotificationBlockedWarning(onOpenSettings = { openNotificationSettings(context) })
+            }
         }
 
         SettingsDivider()
@@ -251,6 +289,18 @@ fun SettingsScreen(
         SettingsDivider()
 
         SectionHeader("Data")
+        if (isBackupBusy) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(Spacing.s))
+                Text("Working…", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         DataActionRow(
             label = "Export backup",
             description = "Save all songs and practice data to a JSON file",
@@ -289,6 +339,36 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(Spacing.xl))
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notification permission warning
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun NotificationBlockedWarning(onOpenSettings: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Notifications are blocked in system settings — reminders won't appear.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onOpenSettings) { Text("Open settings") }
+    }
+}
+
+/** Deep-links to this app's system notification settings (report §4.3 item 8, M28). */
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    context.startActivity(intent)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

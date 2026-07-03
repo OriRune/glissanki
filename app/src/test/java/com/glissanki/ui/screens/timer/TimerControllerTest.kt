@@ -31,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
 
 /**
  * JVM unit tests for [TimerController] (M22 — first test coverage for this class).
@@ -51,7 +52,10 @@ class TimerControllerTest {
 
     private var fileCounter = 0
 
-    private fun TestScope.buildController(saved: SavedTimerState? = null): Triple<TimerController, FakeTimerStatePersistence, FakeTimerCompletionAlarmScheduler> {
+    private fun TestScope.buildController(
+        saved: SavedTimerState? = null,
+        scheduledTaskDao: ScheduledTaskDao = FakeScheduledTaskDao(),
+    ): Triple<TimerController, FakeTimerStatePersistence, FakeTimerCompletionAlarmScheduler> {
         val persistence = FakeTimerStatePersistence(saved)
         val alarmScheduler = FakeTimerCompletionAlarmScheduler()
         val settingsRepository = SettingsRepository(
@@ -61,7 +65,7 @@ class TimerControllerTest {
             ),
         )
         val songRepository = SongRepository(FakeSongDao(), FakeMasteryHistoryDao())
-        val scheduleRepository = ScheduleRepository(FakeScheduledTaskDao())
+        val scheduleRepository = ScheduleRepository(scheduledTaskDao)
         val practiceLogRepository = PracticeLogRepository(FakePracticeLogDao(), FakeSongDao(), FakeMasteryHistoryDao())
         val completePracticeSession = CompletePracticeSessionUseCase(
             songRepository = songRepository,
@@ -181,6 +185,41 @@ class TimerControllerTest {
 
         assertEquals(TimerPhase.IDLE, controller.phase.value)
         assertEquals(0, controller.remainingSeconds.value)
+        assertNull(controller.task.value)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Task staging (M28 — stageTask takes an explicit date, not a live LocalDate.now() read)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun stageTask_looksUpTasksForThePassedDate_notLiveNow() = runTest {
+        val stagedDate = LocalDate.of(2024, 1, 10)
+        val otherDate = LocalDate.of(2024, 1, 11)
+        val taskOnStagedDate = ScheduledTaskEntity(
+            id = "task-1",
+            scheduledDate = stagedDate.toString(),
+            status = "SCHEDULED",
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+        val dao = FakeScheduledTaskDaoWithTasks(mapOf(stagedDate.toString() to listOf(taskOnStagedDate)))
+        val (controller, _, _) = buildController(scheduledTaskDao = dao)
+        runCurrent()
+
+        controller.stageTask("task-1", stagedDate)
+        runCurrent()
+        assertEquals("task-1", controller.task.value?.id)
+
+        controller.cancel()
+        runCurrent()
+
+        // The task only exists under stagedDate — staging with a different date must not find
+        // it, proving the lookup uses the passed date rather than a live LocalDate.now() read.
+        controller.stageTask("task-1", otherDate)
+        runCurrent()
         assertNull(controller.task.value)
     }
 
@@ -478,6 +517,33 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun deletePendingForDate(date: String) = Unit
     override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
     override suspend fun getAll(): List<ScheduledTaskEntity> = emptyList()
+    override suspend fun deleteAllTaskSongs() = Unit
+    override suspend fun deleteAll() = Unit
+    override suspend fun count(): Int = 0
+    override suspend fun countTaskSongs(): Int = 0
+    override suspend fun deleteTasksByIdPrefix(prefix: String) = Unit
+    override suspend fun deleteTaskSongsByTaskIdPrefix(prefix: String) = Unit
+    override suspend fun deleteTaskSongsBySongIdPrefix(prefix: String) = Unit
+}
+
+/** Like [FakeScheduledTaskDao], but returns caller-supplied tasks keyed by ISO date string. */
+private class FakeScheduledTaskDaoWithTasks(
+    private val tasksByDate: Map<String, List<ScheduledTaskEntity>>,
+) : ScheduledTaskDao {
+    override suspend fun insertTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun insertTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
+    override suspend fun updateTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun deleteTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun deleteTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
+    override suspend fun getTaskById(id: String): ScheduledTaskEntity? = null
+    override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(tasksByDate[date].orEmpty())
+    override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = tasksByDate[date].orEmpty()
+    override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
+    override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
+    override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
+    override suspend fun deletePendingForDate(date: String) = Unit
+    override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
+    override suspend fun getAll(): List<ScheduledTaskEntity> = tasksByDate.values.flatten()
     override suspend fun deleteAllTaskSongs() = Unit
     override suspend fun deleteAll() = Unit
     override suspend fun count(): Int = 0

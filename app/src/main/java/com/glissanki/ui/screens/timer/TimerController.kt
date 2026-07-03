@@ -265,16 +265,21 @@ class TimerController(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Loads and stages a scheduled task identified by [taskId] for today.
+     * Loads and stages a scheduled task identified by [taskId] for [date].
+     *
+     * [date] is passed in by the caller (rather than read from [LocalDate.now] here) so it
+     * matches whatever date the caller's own task list is showing — important across a
+     * midnight rollover, where a live `now()` read here could resolve a different date than
+     * the list the user staged the task from (report §4.2).
      *
      * No-op if the timer is not IDLE — call [cancel] first to discard an active session.
      * The staged task is cleared by [resetToIdle] (which runs on cancel / completion /
      * dismissal), returning the controller to standalone mode for the next session.
      */
-    fun stageTask(taskId: String) {
+    fun stageTask(taskId: String, date: LocalDate) {
         if (_phase.value != TimerPhase.IDLE) return
         scope.launch {
-            _task.value = scheduleRepository.getTasksForDate(LocalDate.now())
+            _task.value = scheduleRepository.getTasksForDate(date)
                 .firstOrNull { it.id == taskId }
         }
     }

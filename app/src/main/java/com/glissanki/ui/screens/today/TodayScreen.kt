@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.domain.model.PracticeLog
@@ -125,10 +126,18 @@ fun TodayScreen(
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
 
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
         viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+
+    // Re-reads the clock on resume so returning to the app after midnight rolls `today` over
+    // without waiting for the ViewModel's own midnight ticker (report §4.2, M28).
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshDate()
+        onPauseOrDispose {}
     }
 
     // Holds the taskId the user tapped when a timer was already active. Non-null = show dialog.
@@ -163,7 +172,7 @@ fun TodayScreen(
 
     val pagerState = rememberPagerState(initialPage = BASE_PAGE, pageCount = { Int.MAX_VALUE })
     val coroutineScope = rememberCoroutineScope()
-    val currentDate = viewModel.today.plusDays((pagerState.currentPage - BASE_PAGE).toLong())
+    val currentDate = today.plusDays((pagerState.currentPage - BASE_PAGE).toLong())
 
     Scaffold(
         topBar = {
@@ -185,7 +194,7 @@ fun TodayScreen(
 
             DateNavigationRow(
                 date = currentDate,
-                today = viewModel.today,
+                today = today,
                 onPrevious = {
                     coroutineScope.launch {
                         pagerState.animateScrollToPage(pagerState.currentPage - 1)
@@ -207,10 +216,10 @@ fun TodayScreen(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val pageDate = viewModel.today.plusDays((page - BASE_PAGE).toLong())
+                val pageDate = today.plusDays((page - BASE_PAGE).toLong())
                 DayPage(
                     date = pageDate,
-                    today = viewModel.today,
+                    today = today,
                     songsById = songsById,
                     activeSongs = activeSongs,
                     viewModel = viewModel,

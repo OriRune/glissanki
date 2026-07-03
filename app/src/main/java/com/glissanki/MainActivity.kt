@@ -1,9 +1,6 @@
 package com.glissanki
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -60,13 +57,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Request POST_NOTIFICATIONS permission on API 33+. If denied, the app still works
-        // — NotificationManagerCompat.notify() silently no-ops without the permission.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-            }
-        }
+        // POST_NOTIFICATIONS is requested in context from the onboarding notifications step
+        // (report §4.3 item 8, M28) — not here on cold start. See OnboardingScreen.kt.
 
         pendingNavTarget = intent?.getStringExtra(EXTRA_NAV_TARGET)
         intent?.removeExtra(EXTRA_NAV_TARGET)

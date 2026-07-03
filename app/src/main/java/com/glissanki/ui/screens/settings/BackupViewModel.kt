@@ -11,10 +11,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.BackupRepository
 import com.glissanki.domain.backup.GlissankiBackup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel for the backup export / import actions and destructive data tools on the Settings screen.
@@ -78,11 +80,13 @@ class BackupViewModel(
             _state.value = State.Loading
             runCatching {
                 val backup = backupRepository.exportBackup()
-                val json = backupRepository.serialize(backup)
-                val cr = getApplication<Application>().contentResolver
-                cr.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                } ?: error("Cannot open output stream for URI: $uri")
+                withContext(Dispatchers.IO) {
+                    val json = backupRepository.serialize(backup)
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
             }.onSuccess {
                 _state.value = State.Success("Backup exported successfully.")
             }.onFailure { e ->
@@ -99,11 +103,13 @@ class BackupViewModel(
         viewModelScope.launch {
             _state.value = State.Loading
             runCatching {
-                val cr = getApplication<Application>().contentResolver
-                val jsonText = cr.openInputStream(uri)?.use { inp ->
-                    inp.readBytes().toString(Charsets.UTF_8)
-                } ?: error("Cannot open file for URI: $uri")
-                backupRepository.parse(jsonText).getOrThrow()
+                withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    val jsonText = cr.openInputStream(uri)?.use { inp ->
+                        inp.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("Cannot open file for URI: $uri")
+                    backupRepository.parse(jsonText).getOrThrow()
+                }
             }.onSuccess { backup ->
                 _state.value = State.AwaitingConfirmation(
                     backup = backup,

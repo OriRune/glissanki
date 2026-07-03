@@ -50,6 +50,7 @@ class DeveloperRepositoryTest {
         val songRepository = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             database = db,
         )
         val practiceLogRepository = PracticeLogRepository(

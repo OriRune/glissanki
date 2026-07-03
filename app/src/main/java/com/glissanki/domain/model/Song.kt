@@ -46,4 +46,13 @@ data class Song(
     val notes: String = "",
     /** User-added reference links (M35b) — e.g. a performance video, a score, a tutorial. */
     val referenceLinks: List<ReferenceLink> = emptyList(),
+    /**
+     * Lightweight free-form tags (M35c) — e.g. "recital", "sight-reading". Unlike [notes] and
+     * [referenceLinks], tags are **not** a `songs` column: they live in the `song_tags` junction
+     * table and are populated by [com.glissanki.data.repository.SongRepository]'s observe flows,
+     * not by [com.glissanki.data.mappers.SongEntity.toDomain]. Writes go through
+     * [com.glissanki.data.repository.SongRepository.setSongTags], never through `updateSong` —
+     * see that repository's KDoc for why.
+     */
+    val tags: List<String> = emptyList(),
 )

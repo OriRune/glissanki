@@ -21,6 +21,7 @@ class RepertoireFilterTest {
         title: String,
         composerArtist: String = "Bach",
         arranger: String = "",
+        tags: List<String> = emptyList(),
     ) = Song(
         id = id,
         title = title,
@@ -34,13 +35,14 @@ class RepertoireFilterTest {
         createdAt = Instant.EPOCH,
         updatedAt = Instant.EPOCH,
         retiredAt = null,
+        tags = tags,
     )
 
     private val songs = listOf(
-        song("1", "Moonlight Sonata", composerArtist = "Beethoven"),
-        song("2", "Clair de Lune", composerArtist = "Debussy", arranger = "Hough"),
+        song("1", "Moonlight Sonata", composerArtist = "Beethoven", tags = listOf("recital")),
+        song("2", "Clair de Lune", composerArtist = "Debussy", arranger = "Hough", tags = listOf("recital", "sight-reading")),
         song("3", "Fur Elise", composerArtist = "Beethoven"),
-        song("4", "Arabesque No. 1", composerArtist = "Debussy"),
+        song("4", "Arabesque No. 1", composerArtist = "Debussy", tags = listOf("Sight-Reading")),
     )
 
     @Test
@@ -94,5 +96,43 @@ class RepertoireFilterTest {
         val groups = groupSongs(filtered, RepertoireSortMode.ALPHABETICAL)
         assertEquals(1, groups.size)
         assertEquals(setOf("Clair de Lune", "Arabesque No. 1"), groups[0].songs.map { it.title }.toSet())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M35c: tag filter (AND semantics)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `empty selectedTags returns the full list unchanged`() {
+        assertEquals(songs, filterSongs(songs, "", selectedTags = emptySet()))
+    }
+
+    @Test
+    fun `single tag narrows to songs carrying that tag`() {
+        val result = filterSongs(songs, "", selectedTags = setOf("recital"))
+        assertEquals(setOf("Moonlight Sonata", "Clair de Lune"), result.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `multiple selected tags require ALL of them (AND, not OR)`() {
+        val result = filterSongs(songs, "", selectedTags = setOf("recital", "sight-reading"))
+        assertEquals(listOf("Clair de Lune"), result.map { it.title })
+    }
+
+    @Test
+    fun `tag matching is case-insensitive`() {
+        val result = filterSongs(songs, "", selectedTags = setOf("SIGHT-READING"))
+        assertEquals(setOf("Clair de Lune", "Arabesque No. 1"), result.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `tag filter combines with search query`() {
+        val result = filterSongs(songs, "Debussy", selectedTags = setOf("recital"))
+        assertEquals(listOf("Clair de Lune"), result.map { it.title })
+    }
+
+    @Test
+    fun `an unused tag yields an empty list`() {
+        assertTrue(filterSongs(songs, "", selectedTags = setOf("wedding")).isEmpty())
     }
 }

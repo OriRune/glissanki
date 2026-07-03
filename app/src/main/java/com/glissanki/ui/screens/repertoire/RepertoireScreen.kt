@@ -7,15 +7,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +66,7 @@ import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.components.DifficultyChip
 import com.glissanki.ui.components.EmptyState
+import com.glissanki.ui.components.InfoChip
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.SectionHeader
@@ -95,6 +101,8 @@ fun RepertoireScreen(
     val retiredSongs by viewModel.retiredSongs.collectAsStateWithLifecycle()
     val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val distinctTags by viewModel.distinctTags.collectAsStateWithLifecycle()
+    val selectedTags by viewModel.selectedTags.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -175,8 +183,10 @@ fun RepertoireScreen(
         val activeSongs = groupedActiveSongs!!.flatMap { it.songs }
         val retired = retiredSongs ?: emptyList()
 
-        // Phase C — EmptyState with icon when there are no songs at all (blank query, first run)
-        if (query.isBlank() && activeSongs.isEmpty() && retired.isEmpty()) {
+        // Phase C — EmptyState with icon when there are no songs at all (blank query, no tag
+        // filter selected, first run). A tag filter narrowing everything out is a "no results"
+        // case below, not "no songs yet" — so selectedTags must be empty here too.
+        if (query.isBlank() && selectedTags.isEmpty() && activeSongs.isEmpty() && retired.isEmpty()) {
             EmptyState(
                 icon = Icons.Outlined.LibraryMusic,
                 title = stringResource(R.string.repertoire_empty_title),
@@ -195,8 +205,24 @@ fun RepertoireScreen(
                     .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
             )
 
-            // Phase D — no results for the current search query
-            if (query.isNotBlank() && activeSongs.isEmpty() && retired.isEmpty()) {
+            // Tag filter chips (M35c) — shown only once the repertoire has at least one tag.
+            if (distinctTags.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+                ) {
+                    items(distinctTags, key = { it }) { tag ->
+                        FilterChip(
+                            selected = tag in selectedTags,
+                            onClick = { viewModel.toggleTag(tag) },
+                            label = { Text(tag) },
+                        )
+                    }
+                }
+            }
+
+            // Phase D — no results for the current search query and/or tag filter
+            if ((query.isNotBlank() || selectedTags.isNotEmpty()) && activeSongs.isEmpty() && retired.isEmpty()) {
                 EmptyState(
                     icon = Icons.Outlined.SearchOff,
                     title = stringResource(R.string.repertoire_no_search_results_title),
@@ -376,6 +402,14 @@ private fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DifficultyChip(difficulty = song.difficulty)
+            }
+            if (song.tags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    song.tags.forEach { tag -> InfoChip(text = tag) }
+                }
             }
         }
     }

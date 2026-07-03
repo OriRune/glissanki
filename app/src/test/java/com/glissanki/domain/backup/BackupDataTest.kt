@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 5`() {
-        assertEquals(5, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 6`() {
+        assertEquals(6, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -738,6 +738,89 @@ class BackupDataTest {
 
         assertEquals("", result.songs[0].notes)
         assertEquals(emptyList<BackupReferenceLink>(), result.songs[0].referenceLinks)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v6 — tags (M35c)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v6 backup with tags round-trips`() {
+        val song = BackupSong(
+            id = "s1",
+            title = "Clair de Lune",
+            composerArtist = "Debussy",
+            instrument = "Piano",
+            difficulty = 4,
+            masteryLevel = "FROM_MEMORY",
+            needsMoreFrequentPractice = false,
+            status = "ACTIVE",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            retiredAt = null,
+            tags = listOf("recital", "sight-reading"),
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-03T00:00:00Z",
+            settings = defaultSettings(),
+            songs = listOf(song),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals(listOf("recital", "sight-reading"), deserialized.songs[0].tags)
+    }
+
+    @Test
+    fun `v5-shaped backup missing tags deserializes to an empty list`() {
+        val v5Json = """
+            {
+                "version": 5,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [
+                    {
+                        "id": "song-1",
+                        "title": "Clair de Lune",
+                        "composerArtist": "Debussy",
+                        "instrument": "Piano",
+                        "difficulty": 4,
+                        "masteryLevel": "FROM_MEMORY",
+                        "needsMoreFrequentPractice": false,
+                        "status": "ACTIVE",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z",
+                        "retiredAt": null
+                    }
+                ],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v5Json)
+
+        assertEquals(emptyList<String>(), result.songs[0].tags)
     }
 
     private fun defaultSettings() = BackupSettings(

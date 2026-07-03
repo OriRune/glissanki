@@ -11,6 +11,7 @@ import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
+import com.glissanki.data.db.entities.SongTagEntity
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.SchedulerEngine
@@ -70,6 +71,7 @@ class BackupRepositoryTest {
             scheduledTaskDao = db.scheduledTaskDao(),
             settingsRepository = settingsRepository,
             songSchedulingStateDao = db.songSchedulingStateDao(),
+            songTagDao = db.songTagDao(),
             onRecalculate = { recalcInvoked = true },
         )
     }
@@ -89,6 +91,7 @@ class BackupRepositoryTest {
         estimatedDurationMinutes: Int? = null,
         notes: String = "",
         referenceLinks: List<ReferenceLink> = emptyList(),
+        tags: List<String> = emptyList(),
     ): String {
         db.songDao().insert(
             SongEntity(
@@ -109,6 +112,8 @@ class BackupRepositoryTest {
                 referenceLinks = referenceLinks,
             ),
         )
+        // M35c: tags live in a separate junction table, not on SongEntity itself.
+        tags.forEach { tag -> db.songTagDao().insert(SongTagEntity(songId = id, tag = tag)) }
         return id
     }
 
@@ -464,6 +469,27 @@ class BackupRepositoryTest {
         val restoredSong = db.songDao().getById(songId)
         assertEquals("Watch the pedaling", restoredSong?.notes)
         assertEquals(links, restoredSong?.referenceLinks)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M35c: tags backup v6 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsTags() = runTest {
+        val songId = insertSong(tags = listOf("recital", "sight-reading"))
+
+        val backup = repo.exportBackup()
+        assertEquals(setOf("recital", "sight-reading"), backup.songs.first { it.id == songId }.tags.toSet())
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.songTagDao().deleteForSong(songId)
+        assertTrue(db.songTagDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredTags = db.songTagDao().getAll().filter { it.songId == songId }.map { it.tag }
+        assertEquals(setOf("recital", "sight-reading"), restoredTags.toSet())
     }
 
     @Test

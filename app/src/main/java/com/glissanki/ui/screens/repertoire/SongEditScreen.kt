@@ -2,21 +2,27 @@ package com.glissanki.ui.screens.repertoire
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -27,13 +33,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.glissanki.ui.components.SwitchRow
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,7 +76,7 @@ import com.glissanki.ui.theme.Spacing
  * `SavedStateHandle`, so in-progress input survives rotation and process death — this
  * composable holds no local draft state of its own.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SongEditScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -89,6 +99,8 @@ fun SongEditScreen(
     val estimatedDurationMinutes by viewModel.estimatedDurationMinutes.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val referenceLinks by viewModel.referenceLinks.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val distinctTags by viewModel.distinctTags.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -254,6 +266,67 @@ fun SongEditScreen(
                     modifier = Modifier.padding(end = Spacing.xs),
                 )
                 Text(stringResource(R.string.song_edit_add_link))
+            }
+
+            // ── Tags (optional, M35c) ───────────────────────────────────────────
+            Spacer(modifier = Modifier.height(Spacing.m))
+            SectionHeader(stringResource(R.string.song_edit_section_tags))
+            var tagInput by remember { mutableStateOf("") }
+            if (tags.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    tags.forEach { tag ->
+                        InputChip(
+                            selected = false,
+                            onClick = { viewModel.removeTag(tag) },
+                            label = { Text(tag) },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.song_edit_remove_tag, tag),
+                                    modifier = Modifier.size(InputChipDefaults.IconSize),
+                                )
+                            },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(Spacing.xs))
+            }
+            OutlinedTextField(
+                value = tagInput,
+                onValueChange = { tagInput = it },
+                label = { Text(stringResource(R.string.song_edit_tag_hint)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = {
+                    viewModel.addTag(tagInput)
+                    tagInput = ""
+                }),
+                trailingIcon = {
+                    IconButton(onClick = { viewModel.addTag(tagInput); tagInput = "" }) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.song_edit_add_tag),
+                        )
+                    }
+                },
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // Suggestion chips for tags already used elsewhere in the repertoire, excluding
+            // ones already on this song — tapping adds them without retyping.
+            val tagSuggestions = distinctTags.filterNot { suggestion ->
+                tags.any { it.equals(suggestion, ignoreCase = true) }
+            }
+            if (tagSuggestions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Spacing.xs))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    tagSuggestions.forEach { suggestion ->
+                        AssistChip(onClick = { viewModel.addTag(suggestion) }, label = { Text(suggestion) })
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(Spacing.xl))

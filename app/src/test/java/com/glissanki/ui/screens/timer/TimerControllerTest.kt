@@ -5,11 +5,13 @@ import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongTagDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongTagEntity
 import com.glissanki.data.db.relations.ScheduledTaskWithSongs
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
@@ -65,7 +67,7 @@ class TimerControllerTest {
                 produceFile = { tempFolder.newFile("timer_test_${fileCounter++}.preferences_pb") },
             ),
         )
-        val songRepository = SongRepository(FakeSongDao(), FakeMasteryHistoryDao())
+        val songRepository = SongRepository(FakeSongDao(), FakeMasteryHistoryDao(), FakeSongTagDao())
         val scheduleRepository = ScheduleRepository(scheduledTaskDao)
         val practiceLogRepository = PracticeLogRepository(FakePracticeLogDao(), FakeSongDao(), FakeMasteryHistoryDao())
         val completePracticeSession = CompletePracticeSessionUseCase(
@@ -500,6 +502,16 @@ private class FakeMasteryHistoryDao : MasteryHistoryDao {
     override suspend fun deleteAll() = Unit
     override suspend fun count(): Int = 0
     override suspend fun deleteBySongIdPrefix(prefix: String) = Unit
+}
+
+private class FakeSongTagDao : SongTagDao {
+    override suspend fun insert(tag: SongTagEntity) = Unit
+    override suspend fun deleteForSong(songId: String) = Unit
+    override fun observeAll(): Flow<List<SongTagEntity>> = flowOf(emptyList())
+    override fun observeTagsForSong(songId: String): Flow<List<String>> = flowOf(emptyList())
+    override fun observeDistinctTags(): Flow<List<String>> = flowOf(emptyList())
+    override suspend fun getAll(): List<SongTagEntity> = emptyList()
+    override suspend fun deleteAll() = Unit
 }
 
 private class FakeScheduledTaskDao : ScheduledTaskDao {

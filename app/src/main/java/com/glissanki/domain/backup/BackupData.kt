@@ -31,7 +31,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 5
+        const val CURRENT_VERSION = 6
     }
 }
 
@@ -91,6 +91,12 @@ data class BackupSong(
     val notes: String = "",
     /** Defaulted so pre-M35b backups (which lack this field) still deserialize. */
     val referenceLinks: List<BackupReferenceLink> = emptyList(),
+    /**
+     * Free-form tags (M35c) — see [com.glissanki.domain.model.Song.tags]. Plain strings, not a
+     * DTO, since a tag has no independent identity in the junction table either. Defaulted so
+     * pre-M35c backups (which lack this field) still deserialize.
+     */
+    val tags: List<String> = emptyList(),
 )
 
 /** A single reference link on a song (M35b) — see [com.glissanki.domain.model.ReferenceLink]. */

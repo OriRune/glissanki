@@ -63,6 +63,7 @@ class RepertoireViewModelTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = { "id-${++idCounter}" },
             database = db,
@@ -187,5 +188,91 @@ class RepertoireViewModelTest {
         // Song is untouched — still active.
         val active = songRepo.observeActiveSongs.first()
         assertEquals(songId, active.first().id)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tag filter (M35c) — toggle, AND semantics, combines with query, process-death survival
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun toggleTag_selectsThenDeselects() = runTest(mainDispatcher) {
+        val vm = newVm()
+        assertTrue(vm.selectedTags.value.isEmpty())
+
+        vm.toggleTag("recital")
+        assertEquals(setOf("recital"), vm.selectedTags.value)
+
+        vm.toggleTag("recital")
+        assertTrue(vm.selectedTags.value.isEmpty())
+    }
+
+    @Test
+    fun selectedTags_survivesAcrossFreshVmFromSameHandle() = runTest(mainDispatcher) {
+        val handle = SavedStateHandle()
+        val vm1 = newVm(handle)
+        vm1.toggleTag("recital")
+        vm1.toggleTag("gig")
+
+        // Simulate process death: a brand-new VM instance, constructed from the SAME handle.
+        val vm2 = newVm(handle)
+
+        assertEquals(setOf("recital", "gig"), vm2.selectedTags.value)
+    }
+
+    @Test
+    fun toggleTag_narrowsGroupedActiveSongsToThoseCarryingTheTag() = runTest(mainDispatcher) {
+        songRepo.createSong(
+            title = "Moonlight Sonata", composerArtist = "Beethoven", instrument = "Piano",
+            difficulty = 3, tags = listOf("recital"),
+        )
+        songRepo.createSong(
+            title = "Clair de Lune", composerArtist = "Debussy", instrument = "Piano",
+            difficulty = 3, tags = listOf("sight-reading"),
+        )
+
+        val vm = newVm()
+        vm.groupedActiveSongs.first { it != null && it.flatMap { g -> g.songs }.size == 2 }
+
+        vm.toggleTag("recital")
+
+        val groups = vm.groupedActiveSongs.first { it != null && it.flatMap { g -> g.songs }.size == 1 }
+        assertEquals(listOf("Moonlight Sonata"), groups!!.flatMap { it.songs }.map { it.title })
+    }
+
+    @Test
+    fun toggleTag_combinesWithSearchQuery() = runTest(mainDispatcher) {
+        songRepo.createSong(
+            title = "Moonlight Sonata", composerArtist = "Beethoven", instrument = "Piano",
+            difficulty = 3, tags = listOf("recital"),
+        )
+        songRepo.createSong(
+            title = "Fur Elise", composerArtist = "Beethoven", instrument = "Piano",
+            difficulty = 3,
+        )
+
+        val vm = newVm()
+        vm.groupedActiveSongs.first { it != null && it.flatMap { g -> g.songs }.size == 2 }
+
+        vm.setQuery("Beethoven")
+        vm.toggleTag("recital")
+
+        val groups = vm.groupedActiveSongs.first { it != null && it.flatMap { g -> g.songs }.size == 1 }
+        assertEquals(listOf("Moonlight Sonata"), groups!!.flatMap { it.songs }.map { it.title })
+    }
+
+    @Test
+    fun distinctTags_reflectsAllTagsAcrossRepertoire() = runTest(mainDispatcher) {
+        songRepo.createSong(
+            title = "Moonlight Sonata", composerArtist = "Beethoven", instrument = "Piano",
+            difficulty = 3, tags = listOf("recital"),
+        )
+        songRepo.createSong(
+            title = "Clair de Lune", composerArtist = "Debussy", instrument = "Piano",
+            difficulty = 3, tags = listOf("gig"),
+        )
+
+        val vm = newVm()
+        val distinct = vm.distinctTags.first { it.size == 2 }
+        assertEquals(setOf("recital", "gig"), distinct.toSet())
     }
 }

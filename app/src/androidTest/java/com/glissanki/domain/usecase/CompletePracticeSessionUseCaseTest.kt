@@ -61,6 +61,7 @@ class CompletePracticeSessionUseCaseTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = sharedNewId,
             database = db,

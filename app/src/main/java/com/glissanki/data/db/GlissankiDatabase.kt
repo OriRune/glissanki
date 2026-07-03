@@ -12,12 +12,14 @@ import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
+import com.glissanki.data.db.dao.SongTagDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
+import com.glissanki.data.db.entities.SongTagEntity
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.SessionRating
@@ -35,8 +37,9 @@ import java.time.LocalDate
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
         SongSchedulingStateEntity::class,
+        SongTagEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -47,6 +50,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
     abstract fun masteryHistoryDao(): MasteryHistoryDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun songSchedulingStateDao(): SongSchedulingStateDao
+    abstract fun songTagDao(): SongTagDao
 
     companion object {
         private const val DATABASE_NAME = "glissanki.db"
@@ -271,6 +275,28 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the `song_tags` junction table (M35c — [com.glissanki.domain.model.Song.tags]).
+         * A tag is just a `(song_id, tag)` row with no independent identity — see
+         * [SongTagEntity]'s KDoc. No backfill needed: existing songs simply start untagged.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `song_tags` (
+                        `song_id` TEXT NOT NULL, `tag` TEXT NOT NULL,
+                        PRIMARY KEY(`song_id`, `tag`),
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_song_tags_tag` ON `song_tags` (`tag`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -282,7 +308,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     DATABASE_NAME,
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
                 )
                     .build().also { instance = it }
             }

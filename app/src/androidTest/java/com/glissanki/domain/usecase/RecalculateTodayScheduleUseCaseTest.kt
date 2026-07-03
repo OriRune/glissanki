@@ -78,6 +78,7 @@ class RecalculateTodayScheduleUseCaseTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = sharedNewId,
             database = db,
@@ -230,6 +231,7 @@ class RecalculateTodayScheduleUseCaseTest {
         val wiredSongRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = { "hooked-${++hookCallCount}" },
             database = db,

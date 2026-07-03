@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +57,7 @@ import com.glissanki.domain.model.SongStatus
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.EditLogDialog
 import com.glissanki.ui.components.EmptyState
+import com.glissanki.ui.components.InfoChip
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.MasteryChip
 import com.glissanki.ui.components.RatingChip
@@ -67,7 +70,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SongDetailScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -224,6 +227,24 @@ fun SongDetailScreen(
                                 )
                                 currentSong.referenceLinks.forEach { link ->
                                     ReferenceLinkRow(link)
+                                }
+                            }
+                        }
+                        if (currentSong.tags.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = Spacing.screenHorizontal,
+                                    vertical = Spacing.rowVertical,
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.song_detail_label_tags),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(Spacing.xs))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                    currentSong.tags.forEach { tag -> InfoChip(text = tag) }
                                 }
                             }
                         }

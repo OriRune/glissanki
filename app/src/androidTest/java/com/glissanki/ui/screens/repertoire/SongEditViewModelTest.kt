@@ -79,6 +79,7 @@ class SongEditViewModelTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = { "id-${++idCounter}" },
             database = db,
@@ -242,13 +243,85 @@ class SongEditViewModelTest {
         )
 
         val vm = newVm(songId = songId)
-        // referenceLinks is the last field the KEY_SEEDED-guarded init block assigns (after
-        // notes), so waiting on it also guarantees notes has already been seeded.
+        // referenceLinks is seeded before tags (see the KEY_SEEDED-guarded init block), so
+        // waiting on it also guarantees notes has already been seeded — it's not the LAST field
+        // seeded anymore (tags is, since M35c), but it's still seeded strictly after notes.
         vm.referenceLinks.first { it.isNotEmpty() }
 
         assertEquals("Watch the pedaling", vm.notes.value)
         assertEquals(1, vm.referenceLinks.value.size)
         assertEquals("Performance", vm.referenceLinks.value[0].label)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tags (M35c) — add / remove + process-death survival + edit-mode seed
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun addTag_appendsTrimmedTag() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        assertTrue(vm.tags.value.isEmpty())
+
+        vm.addTag("  recital  ")
+
+        assertEquals(listOf("recital"), vm.tags.value)
+    }
+
+    @Test
+    fun addTag_blankInput_isIgnored() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.addTag("   ")
+        assertTrue(vm.tags.value.isEmpty())
+    }
+
+    @Test
+    fun addTag_caseInsensitiveDuplicate_isIgnored() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.addTag("Recital")
+        vm.addTag("recital")
+        assertEquals(listOf("Recital"), vm.tags.value)
+    }
+
+    @Test
+    fun removeTag_removesMatchingEntry() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.addTag("recital")
+        vm.addTag("gig")
+
+        vm.removeTag("recital")
+
+        assertEquals(listOf("gig"), vm.tags.value)
+    }
+
+    @Test
+    fun tags_surviveAcrossFreshVmFromSameHandle() = runTest(mainDispatcher) {
+        val handle = SavedStateHandle()
+        val vm1 = newVm(songId = null, handle = handle)
+        vm1.addTag("recital")
+        vm1.addTag("gig")
+
+        // Simulate process death: a brand-new VM instance, constructed from the SAME handle.
+        val vm2 = newVm(songId = null, handle = handle)
+
+        assertEquals(listOf("recital", "gig"), vm2.tags.value)
+    }
+
+    @Test
+    fun editMode_seedsTagsFromRoom() = runTest(mainDispatcher) {
+        val songId = songRepo.createSong(
+            title = "Nocturne",
+            composerArtist = "Chopin",
+            instrument = "Piano",
+            difficulty = 3,
+            tags = listOf("recital", "sight-reading"),
+        )
+
+        val vm = newVm(songId = songId)
+        // tags is the LAST field the KEY_SEEDED-guarded init block assigns, so waiting on it
+        // guarantees every other seeded field has already landed too.
+        vm.tags.first { it.isNotEmpty() }
+
+        assertEquals(setOf("recital", "sight-reading"), vm.tags.value.toSet())
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -297,6 +370,50 @@ class SongEditViewModelTest {
         assertEquals("Watch the pedaling", song.notes)
         assertEquals(1, song.referenceLinks.size)
         assertEquals(ReferenceLink("Performance", "https://example.com/video"), song.referenceLinks[0])
+    }
+
+    @Test
+    fun save_addMode_persistsTags() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.setTitle("Nocturne")
+        vm.setInstrument("Piano")
+        vm.addTag("recital")
+        vm.addTag("gig")
+
+        val succeeded = CompletableDeferred<Boolean>()
+        vm.save(onSuccess = { succeeded.complete(true) })
+        assertTrue(succeeded.await())
+
+        val song = songRepo.observeAllSongs.first().first()
+        assertEquals(setOf("recital", "gig"), song.tags.toSet())
+    }
+
+    @Test
+    fun save_editMode_replacesTagsViaSetSongTags() = runTest(mainDispatcher) {
+        val songId = songRepo.createSong(
+            title = "Original",
+            composerArtist = "Composer",
+            instrument = "Piano",
+            difficulty = 2,
+            tags = listOf("recital"),
+        )
+
+        val vm = newVm(songId = songId)
+        vm.title.first { it.isNotEmpty() }
+        vm.tags.first { it.isNotEmpty() }
+        vm.song.first { it != null }
+
+        vm.removeTag("recital")
+        vm.addTag("gig")
+
+        val succeeded = CompletableDeferred<Boolean>()
+        vm.save(onSuccess = { succeeded.complete(true) })
+        assertTrue(succeeded.await())
+
+        // getSong() intentionally doesn't populate tags (see SongRepository's KDoc) — use
+        // observeSong() to read the post-save tag set back.
+        val song = songRepo.observeSong(songId).first()
+        assertEquals(listOf("gig"), song?.tags)
     }
 
     @Test

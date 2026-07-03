@@ -4,7 +4,10 @@ import androidx.room.withTransaction
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongTagDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
+import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongTagEntity
 import com.glissanki.data.mappers.toDomain
 import com.glissanki.data.mappers.toEntity
 import com.glissanki.domain.model.MasteryChangeSource
@@ -15,6 +18,7 @@ import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.domain.repository.SongRepository as DomainSongRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDate
@@ -35,6 +39,7 @@ import java.util.UUID
 class SongRepository(
     private val songDao: SongDao,
     private val masteryHistoryDao: MasteryHistoryDao,
+    private val songTagDao: SongTagDao,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Injectable so tests can pin the "date added" stamp on newly created songs. */
@@ -62,21 +67,38 @@ class SongRepository(
     // Observe — Flow-based streams
     // -------------------------------------------------------------------------
 
-    /** Emits active songs (alphabetically by title) whenever the underlying data changes. */
+    /**
+     * Emits active songs (alphabetically by title) whenever the underlying data changes.
+     *
+     * Tags (M35c) live in a separate junction table, not a `songs` column, so they can't be
+     * populated by [com.glissanki.data.mappers.toDomain] alone — this combines the song flow
+     * with [SongTagDao.observeAll] and stitches each song's tags on via [toDomainWithTags].
+     */
     val observeActiveSongs: Flow<List<Song>> =
-        songDao.observeByStatus(SongStatus.ACTIVE.name).map { entities -> entities.map { it.toDomain() } }
+        combine(songDao.observeByStatus(SongStatus.ACTIVE.name), songTagDao.observeAll()) { entities, tags ->
+            entities.toDomainWithTags(tags)
+        }
 
     /** Emits retired songs (alphabetically by title) whenever the underlying data changes. */
     val observeRetiredSongs: Flow<List<Song>> =
-        songDao.observeByStatus(SongStatus.RETIRED.name).map { entities -> entities.map { it.toDomain() } }
+        combine(songDao.observeByStatus(SongStatus.RETIRED.name), songTagDao.observeAll()) { entities, tags ->
+            entities.toDomainWithTags(tags)
+        }
 
     /** Emits all songs whenever the underlying data changes. */
     val observeAllSongs: Flow<List<Song>> =
-        songDao.observeAll().map { entities -> entities.map { it.toDomain() } }
+        combine(songDao.observeAll(), songTagDao.observeAll()) { entities, tags ->
+            entities.toDomainWithTags(tags)
+        }
 
-    /** Emits a single song (or null if not found) whenever it changes. */
+    /** Emits a single song (or null if not found) whenever it or its tags change. */
     fun observeSong(id: String): Flow<Song?> =
-        songDao.observeById(id).map { it?.toDomain() }
+        combine(songDao.observeById(id), songTagDao.observeTagsForSong(id)) { entity, tags ->
+            entity?.toDomain()?.copy(tags = tags)
+        }
+
+    /** Every distinct tag in use across the whole repertoire (M35c) — feeds filter chips / autocomplete. */
+    val observeDistinctTags: Flow<List<String>> = songTagDao.observeDistinctTags()
 
     /** Emits mastery history for a song (oldest first) whenever it changes. */
     fun observeMasteryHistory(songId: String): Flow<List<MasteryHistoryEntry>> =
@@ -106,6 +128,8 @@ class SongRepository(
      * Inserts a new active song with the given metadata and returns its generated id.
      *
      * @param masteryLevel Initial mastery level; defaults to [MasteryLevel.NEW_UNFAMILIAR].
+     * @param tags Initial tags (M35c), normalized via [normalizeTags] before insert. The song row
+     *   and its tag rows are written in one [inTransaction] block.
      */
     suspend fun createSong(
         title: String,
@@ -118,32 +142,54 @@ class SongRepository(
         estimatedDurationMinutes: Int? = null,
         notes: String = "",
         referenceLinks: List<ReferenceLink> = emptyList(),
+        tags: List<String> = emptyList(),
     ): String {
         val id = newId()
         val timestamp = now()
-        songDao.insert(
-            Song(
-                id = id,
-                title = title,
-                composerArtist = composerArtist,
-                arranger = arranger,
-                instrument = instrument,
-                difficulty = difficulty,
-                masteryLevel = masteryLevel,
-                needsMoreFrequentPractice = false,
-                scheduleDoubleSessions = scheduleDoubleSessions,
-                status = SongStatus.ACTIVE,
-                createdAt = timestamp,
-                updatedAt = timestamp,
-                retiredAt = null,
-                dateAdded = today(),
-                estimatedDurationMinutes = estimatedDurationMinutes,
-                notes = notes,
-                referenceLinks = referenceLinks,
-            ).toEntity()
-        )
+        inTransaction {
+            songDao.insert(
+                Song(
+                    id = id,
+                    title = title,
+                    composerArtist = composerArtist,
+                    arranger = arranger,
+                    instrument = instrument,
+                    difficulty = difficulty,
+                    masteryLevel = masteryLevel,
+                    needsMoreFrequentPractice = false,
+                    scheduleDoubleSessions = scheduleDoubleSessions,
+                    status = SongStatus.ACTIVE,
+                    createdAt = timestamp,
+                    updatedAt = timestamp,
+                    retiredAt = null,
+                    dateAdded = today(),
+                    estimatedDurationMinutes = estimatedDurationMinutes,
+                    notes = notes,
+                    referenceLinks = referenceLinks,
+                ).toEntity()
+            )
+            normalizeTags(tags).forEach { songTagDao.insert(SongTagEntity(songId = id, tag = it)) }
+        }
         onDataChanged()
         return id
+    }
+
+    /**
+     * Replaces all tags on the song at [songId] with [tags] (normalized via [normalizeTags]).
+     *
+     * This is a **dedicated** write path, deliberately never folded into [updateSong]: several
+     * callers (e.g. [com.glissanki.domain.usecase.CompletePracticeSessionUseCase]) read a [Song]
+     * via [getSong] — which does not populate [Song.tags] — mutate an unrelated field, and call
+     * [updateSong] with that copy. If tags were persisted from [Song.tags] there, every such
+     * write would silently wipe the song's tags. Since tags aren't a `songs` column at all
+     * (`toEntity`/`updateSong` never touch them), that hazard can't happen — tags are only ever
+     * written here and in [createSong]. No [onDataChanged] call: tags don't affect scheduling.
+     */
+    suspend fun setSongTags(songId: String, tags: List<String>) {
+        inTransaction {
+            songTagDao.deleteForSong(songId)
+            normalizeTags(tags).forEach { songTagDao.insert(SongTagEntity(songId = songId, tag = it)) }
+        }
     }
 
     /**
@@ -220,3 +266,30 @@ class SongRepository(
         onDataChanged()
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Private / testable helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Maps this list of song entities to domain [Song]s, attaching each song's tags from [tagRows]
+ * (M35c). Tags are sorted case-insensitively for stable, predictable display order.
+ */
+private fun List<SongEntity>.toDomainWithTags(tagRows: List<SongTagEntity>): List<Song> {
+    val tagsBySongId = tagRows.groupBy(SongTagEntity::songId)
+    return map { entity ->
+        entity.toDomain().copy(
+            tags = tagsBySongId[entity.id].orEmpty()
+                .map(SongTagEntity::tag)
+                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        )
+    }
+}
+
+/**
+ * Normalizes raw tag input (M35c) before persisting: trims whitespace, drops blank entries, and
+ * de-duplicates case-insensitively while keeping the first-seen casing and insertion order (so
+ * tag order reflects how the user added them, rather than being re-sorted here).
+ */
+internal fun normalizeTags(raw: List<String>): List<String> =
+    raw.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }

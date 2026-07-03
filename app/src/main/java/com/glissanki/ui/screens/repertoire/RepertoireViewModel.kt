@@ -14,12 +14,15 @@ import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 /**
  * ViewModel for the Repertoire screen.
@@ -68,8 +71,31 @@ class RepertoireViewModel(
         savedStateHandle[KEY_QUERY] = newQuery
     }
 
+    /** Every distinct tag in use across the repertoire (M35c), for the filter chip row. */
+    val distinctTags: StateFlow<List<String>> = songRepo.observeDistinctTags
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
-     * Active songs, filtered by [query], then grouped and sorted according to [sortMode].
+     * Tags currently selected as an AND filter (M35c). Same hybrid pattern as
+     * [SongEditViewModel]'s `referenceLinks`/`tags` drafts — `SavedStateHandle` can't hold a
+     * `Set<String>` natively, so a JSON mirror lives under [KEY_SELECTED_TAGS] purely for
+     * process-death persistence, while this [MutableStateFlow] serves the UI synchronously.
+     */
+    private val _selectedTags =
+        MutableStateFlow(decodeSelectedTags(savedStateHandle.get<String>(KEY_SELECTED_TAGS) ?: "[]"))
+    val selectedTags: StateFlow<Set<String>> = _selectedTags.asStateFlow()
+
+    /** Adds [tag] to the filter if absent, removes it if already selected. */
+    fun toggleTag(tag: String) {
+        val current = _selectedTags.value
+        val updated = if (tag in current) current - tag else current + tag
+        _selectedTags.value = updated
+        savedStateHandle[KEY_SELECTED_TAGS] = encodeSelectedTags(updated)
+    }
+
+    /**
+     * Active songs, filtered by [query] and [selectedTags], then grouped and sorted according
+     * to [sortMode].
      *
      * `null` = loading (before first Room emission).
      * Empty list = no active songs match.
@@ -80,16 +106,16 @@ class RepertoireViewModel(
      * - non-null header → render a [SectionHeader] composable above the group's songs.
      */
     val groupedActiveSongs: StateFlow<List<SongGroup>?> =
-        combine(songRepo.observeActiveSongs, sortMode, query) { songs, mode, q ->
-            groupSongs(filterSongs(songs, q), mode)
+        combine(songRepo.observeActiveSongs, sortMode, query, selectedTags) { songs, mode, q, tags ->
+            groupSongs(filterSongs(songs, q, tags), mode)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
-     * Retired songs, filtered by [query], sorted alphabetically by title.
+     * Retired songs, filtered by [query] and [selectedTags], sorted alphabetically by title.
      * `null` = loading; `emptyList()` = genuinely no retired songs match.
      */
     val retiredSongs: StateFlow<List<Song>?> =
-        combine(songRepo.observeRetiredSongs, query) { songs, q -> filterSongs(songs, q) }
+        combine(songRepo.observeRetiredSongs, query, selectedTags) { songs, q, tags -> filterSongs(songs, q, tags) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Persists the chosen sort/group mode to DataStore. */
@@ -130,6 +156,16 @@ class RepertoireViewModel(
 
     companion object {
         private const val KEY_QUERY = "repertoire_query"
+        /** JSON-encoded `Set<String>` mirror — see [_selectedTags]. */
+        private const val KEY_SELECTED_TAGS = "repertoire_selected_tags"
+
+        private val tagsJson = Json { ignoreUnknownKeys = true }
+
+        private fun decodeSelectedTags(value: String): Set<String> =
+            if (value.isBlank()) emptySet() else runCatching { tagsJson.decodeFromString<Set<String>>(value) }
+                .getOrDefault(emptySet())
+
+        private fun encodeSelectedTags(tags: Set<String>): String = tagsJson.encodeToString(tags)
 
         val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
             RepertoireViewModel(
@@ -160,16 +196,22 @@ data class SongGroup(val header: String?, val songs: List<Song>)
 
 /**
  * Filters [songs] to those whose title, composer/artist, or arranger contains [query]
- * (case-insensitive, whitespace-trimmed). A blank [query] returns [songs] unchanged.
+ * (case-insensitive, whitespace-trimmed), AND that carry every tag in [selectedTags]
+ * (case-insensitive) — M35c's tag filter narrows further, the same way [query] does. A blank
+ * [query] and an empty [selectedTags] each pass all songs through unfiltered on their own axis.
  */
-internal fun filterSongs(songs: List<Song>, query: String): List<Song> {
+internal fun filterSongs(songs: List<Song>, query: String, selectedTags: Set<String> = emptySet()): List<Song> {
     val trimmed = query.trim()
-    if (trimmed.isBlank()) return songs
-    return songs.filter { song ->
-        song.title.contains(trimmed, ignoreCase = true) ||
-            song.composerArtist.contains(trimmed, ignoreCase = true) ||
-            song.arranger.contains(trimmed, ignoreCase = true)
-    }
+    return songs
+        .filter { song ->
+            trimmed.isBlank() ||
+                song.title.contains(trimmed, ignoreCase = true) ||
+                song.composerArtist.contains(trimmed, ignoreCase = true) ||
+                song.arranger.contains(trimmed, ignoreCase = true)
+        }
+        .filter { song ->
+            selectedTags.all { selected -> song.tags.any { it.equals(selected, ignoreCase = true) } }
+        }
 }
 
 /**

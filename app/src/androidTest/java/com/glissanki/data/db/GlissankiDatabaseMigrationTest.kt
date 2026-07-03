@@ -28,6 +28,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_8_9] is the M35b migration that adds [com.glissanki.domain.model.Song.notes] and
  * [com.glissanki.domain.model.Song.referenceLinks] (defaulting to `''` and `'[]'`).
+ *
+ * [MIGRATION_9_10] is the M35c migration that adds the `song_tags` junction table
+ * (see [com.glissanki.data.db.entities.SongTagEntity]).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -536,6 +539,62 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_9_10 — song_tags junction table (M35c)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV9Song(id: String, createdAtMillis: Long) = """
+        INSERT INTO songs (
+            id, title, composer_artist, arranger, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice, schedule_double_sessions,
+            status, created_at, updated_at, retired_at, date_added, estimated_duration_minutes,
+            notes, reference_links
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', '', 'Piano', 3,
+            1, 0, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL, '2026-01-01', NULL,
+            '', '[]'
+        )
+    """.trimIndent()
+
+    @Test
+    fun migrate9To10_createsSongTagsTableWithTagIndex() {
+        helper.createDatabase(testDb, 9).apply {
+            execSQL(seedV9Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 10, true, GlissankiDatabase.MIGRATION_9_10)
+
+        // Table exists and accepts a row.
+        db.execSQL("INSERT INTO song_tags (song_id, tag) VALUES ('s1', 'recital')")
+        db.query("SELECT tag FROM song_tags WHERE song_id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("recital", cursor.getString(cursor.getColumnIndexOrThrow("tag")))
+        }
+
+        db.query("PRAGMA index_list(`song_tags`)").use { cursor ->
+            val names = generateSequence { if (cursor.moveToNext()) cursor.getString(cursor.getColumnIndexOrThrow("name")) else null }.toList()
+            assertTrue("Expected a tag index, got $names", names.any { it.contains("tag") })
+        }
+    }
+
+    @Test
+    fun migrate9To10_preservesExistingSongRows() {
+        helper.createDatabase(testDb, 9).apply {
+            execSQL(seedV9Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 10, true, GlissankiDatabase.MIGRATION_9_10)
+
+        db.query("SELECT title, composer_artist FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Test Song", cursor.getString(cursor.getColumnIndexOrThrow("title")))
+            assertEquals("Composer", cursor.getString(cursor.getColumnIndexOrThrow("composer_artist")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -548,7 +607,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            9,
+            10,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -558,6 +617,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_6_7,
             GlissankiDatabase.MIGRATION_7_8,
             GlissankiDatabase.MIGRATION_8_9,
+            GlissankiDatabase.MIGRATION_9_10,
         )
     }
 }

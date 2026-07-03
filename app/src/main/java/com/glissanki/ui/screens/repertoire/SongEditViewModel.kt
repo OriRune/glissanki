@@ -114,6 +114,16 @@ class SongEditViewModel(
         MutableStateFlow(decodeReferenceLinks(savedStateHandle.get<String>(KEY_LINKS) ?: "[]"))
     val referenceLinks: StateFlow<List<ReferenceLink>> = _referenceLinks.asStateFlow()
 
+    /**
+     * User-added tags (M35c). Same hybrid pattern as [_referenceLinks] above — a `SavedStateHandle`
+     * can't hold a `List<String>` natively, so a JSON mirror lives under [KEY_TAGS] purely for
+     * process-death persistence, while this [MutableStateFlow] serves the composable list
+     * synchronously.
+     */
+    private val _tags =
+        MutableStateFlow(decodeTags(savedStateHandle.get<String>(KEY_TAGS) ?: "[]"))
+    val tags: StateFlow<List<String>> = _tags.asStateFlow()
+
     fun setTitle(value: String) { savedStateHandle[KEY_TITLE] = value }
     fun setComposerArtist(value: String) { savedStateHandle[KEY_COMPOSER] = value }
     fun setArranger(value: String) { savedStateHandle[KEY_ARRANGER] = value }
@@ -147,6 +157,28 @@ class SongEditViewModel(
     private fun setReferenceLinks(links: List<ReferenceLink>) {
         _referenceLinks.value = links
         savedStateHandle[KEY_LINKS] = encodeReferenceLinks(links)
+    }
+
+    /**
+     * Adds [raw] as a new tag after trimming, skipping it if blank or already present
+     * (case-insensitively) — the same normalization [SongRepository.createSong]/[SongRepository
+     * .setSongTags] apply again at save time via `normalizeTags`, so a duplicate slipping past
+     * this check (e.g. two chips differing only in case) is still deduplicated on persist.
+     */
+    fun addTag(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return
+        if (tags.value.any { it.equals(trimmed, ignoreCase = true) }) return
+        setTags(tags.value + trimmed)
+    }
+
+    fun removeTag(tag: String) {
+        setTags(tags.value.filterNot { it == tag })
+    }
+
+    private fun setTags(newTags: List<String>) {
+        _tags.value = newTags
+        savedStateHandle[KEY_TAGS] = encodeTags(newTags)
     }
 
     // ── Autocomplete suggestions ───────────────────────────────────────────────
@@ -185,6 +217,10 @@ class SongEditViewModel(
         .map { songs -> songs.maxByOrNull { it.createdAt }?.instrument ?: "" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
+    /** Every distinct tag already in use across the repertoire (M35c), for chip suggestions. */
+    val distinctTags: StateFlow<List<String>> = repo.observeDistinctTags
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         if (isEdit) {
             // Edit mode: seed drafts from Room exactly once per VM instance. Guarded by
@@ -204,6 +240,7 @@ class SongEditViewModel(
                         ?: settingsRepo.settings.first().sessionLengthMinutes
                     savedStateHandle[KEY_NOTES] = s.notes
                     setReferenceLinks(s.referenceLinks)
+                    setTags(s.tags)
                     savedStateHandle[KEY_SEEDED] = true
                 }
             }
@@ -240,6 +277,8 @@ class SongEditViewModel(
                     .map { it.copy(label = it.label.trim(), url = it.url.trim()) }
                     .filter { it.url.isNotBlank() }
                 if (!isEdit) {
+                    // createSong writes both the song row and its tag rows in one transaction
+                    // (see SongRepository) — no separate setSongTags call needed here.
                     repo.createSong(
                         title = title.value,
                         composerArtist = composerArtist.value,
@@ -251,6 +290,7 @@ class SongEditViewModel(
                         estimatedDurationMinutes = estimatedDurationMinutes.value,
                         notes = notes.value,
                         referenceLinks = cleanedLinks,
+                        tags = tags.value,
                     )
                 } else {
                     val current = song.value ?: return@launch
@@ -268,6 +308,9 @@ class SongEditViewModel(
                             referenceLinks = cleanedLinks,
                         )
                     )
+                    // Tags are never folded into updateSong's Song copy — see setSongTags's KDoc
+                    // for the wipe hazard that dedicated write path avoids.
+                    repo.setSongTags(current.id, tags.value)
                 }
                 onSuccess()
             } catch (e: Exception) {
@@ -291,6 +334,8 @@ class SongEditViewModel(
         private const val KEY_NOTES = "draft_notes"
         /** JSON-encoded `List<ReferenceLink>` mirror — see [_referenceLinks]. */
         private const val KEY_LINKS = "draft_referenceLinks"
+        /** JSON-encoded `List<String>` mirror — see [_tags]. */
+        private const val KEY_TAGS = "draft_tags"
         private const val KEY_SEEDED = "draft_seeded"
         private const val KEY_PREFILLED = "draft_prefilled"
 
@@ -301,6 +346,12 @@ class SongEditViewModel(
                 .getOrDefault(emptyList())
 
         private fun encodeReferenceLinks(links: List<ReferenceLink>): String = linksJson.encodeToString(links)
+
+        private fun decodeTags(value: String): List<String> =
+            if (value.isBlank()) emptyList() else runCatching { linksJson.decodeFromString<List<String>>(value) }
+                .getOrDefault(emptyList())
+
+        private fun encodeTags(tags: List<String>): String = linksJson.encodeToString(tags)
 
         val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
             SongEditViewModel(

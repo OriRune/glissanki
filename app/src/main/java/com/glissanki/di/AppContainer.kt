@@ -89,6 +89,7 @@ class AppContainer(val context: Context) {
         SongRepository(
             songDao = database.songDao(),
             masteryHistoryDao = database.masteryHistoryDao(),
+            songTagDao = database.songTagDao(),
             database = database,
             onDataChanged = { scheduleRecalculator.request("song") },
         )
@@ -190,6 +191,7 @@ class AppContainer(val context: Context) {
             scheduledTaskDao = database.scheduledTaskDao(),
             settingsRepository = settingsRepository,
             songSchedulingStateDao = database.songSchedulingStateDao(),
+            songTagDao = database.songTagDao(),
             onRecalculate = { scheduleRecalculator.request("backup") },
         )
     }

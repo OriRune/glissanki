@@ -7,12 +7,14 @@ import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
+import com.glissanki.data.db.dao.SongTagDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
+import com.glissanki.data.db.entities.SongTagEntity
 import com.glissanki.data.mappers.toDomain
 import com.glissanki.data.mappers.toEntity
 import com.glissanki.data.settings.SettingsRepository
@@ -60,6 +62,8 @@ class BackupRepository(
     private val settingsRepository: SettingsRepository,
     /** M33 — null in tests predating the adaptive engine; scheduling states are skipped. */
     private val songSchedulingStateDao: SongSchedulingStateDao? = null,
+    /** M35c — null in tests predating tags; tags are skipped (exported/imported as empty). */
+    private val songTagDao: SongTagDao? = null,
     private val onRecalculate: suspend () -> Unit = {},
 ) {
 
@@ -102,15 +106,19 @@ class BackupRepository(
                 )
             }
             val schedulingStates = songSchedulingStateDao?.getAll().orEmpty()
-            ExportSnapshot(songs, logs, history, tasks, schedulingStates)
+            // M35c: tags aren't a `songs` column (see SongTagEntity's KDoc), so they're read
+            // from the junction table and nested onto each BackupSong below, mirroring how
+            // taskSongsByTaskId is nested onto BackupScheduledTask above.
+            val tagsBySongId = songTagDao?.getAll().orEmpty().groupBy { it.songId }
+            ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId)
         }
-        val (songs, logs, history, tasks, schedulingStates) = snapshot
+        val (songs, logs, history, tasks, schedulingStates, tagsBySongId) = snapshot
 
         return GlissankiBackup(
             version = GlissankiBackup.CURRENT_VERSION,
             exportedAt = Instant.now().toString(),
             settings = settings.toBackup(),
-            songs = songs.map { it.toBackup() },
+            songs = songs.map { it.toBackup(tags = tagsBySongId[it.id].orEmpty().map { row -> row.tag }) },
             practiceLogs = logs.map { it.toBackup() },
             masteryHistory = history.map { it.toBackup() },
             scheduledTasks = tasks,
@@ -209,6 +217,7 @@ class BackupRepository(
             scheduledTaskDao.deleteAll()
             masteryHistoryDao.deleteAll()
             practiceLogDao.deleteAll()
+            songTagDao?.deleteAll()
             songDao.deleteAll()
         }
         onRecalculate()
@@ -221,11 +230,19 @@ class BackupRepository(
             scheduledTaskDao.deleteAll()
             masteryHistoryDao.deleteAll()
             practiceLogDao.deleteAll()
+            songTagDao?.deleteAll()
             songDao.deleteAll()
             songSchedulingStateDao?.deleteAll()
 
             // Insert
-            backup.songs.forEach { bs -> songDao.insert(bs.toEntity()) }
+            backup.songs.forEach { bs ->
+                songDao.insert(bs.toEntity())
+                // M35c: tags live in the junction table, not on SongEntity, so they're inserted
+                // as a second step per song (parent row before its tags, per the comment above).
+                songTagDao?.let { dao ->
+                    normalizeTags(bs.tags).forEach { tag -> dao.insert(SongTagEntity(songId = bs.id, tag = tag)) }
+                }
+            }
             backup.practiceLogs.forEach { bl -> practiceLogDao.insert(bl.toEntity()) }
             backup.masteryHistory.forEach { bh -> masteryHistoryDao.insert(bh.toEntity()) }
             backup.scheduledTasks.forEach { bt ->
@@ -296,6 +313,7 @@ private data class ExportSnapshot(
     val history: List<MasteryHistoryEntity>,
     val tasks: List<BackupScheduledTask>,
     val schedulingStates: List<SongSchedulingStateEntity>,
+    val tagsBySongId: Map<String, List<SongTagEntity>>,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -324,7 +342,11 @@ private fun Settings.toBackup() = BackupSettings(
     dailyTimeBudgetMinutes = dailyTimeBudgetMinutes,
 )
 
-private fun SongEntity.toBackup() = BackupSong(
+/**
+ * @param tags M35c — not a `songs` column, so (unlike every other field here) this can't be read
+ *   directly off the entity; the caller reads it from the `song_tags` junction table separately.
+ */
+private fun SongEntity.toBackup(tags: List<String> = emptyList()) = BackupSong(
     id = id,
     title = title,
     composerArtist = composerArtist,
@@ -343,6 +365,7 @@ private fun SongEntity.toBackup() = BackupSong(
     estimatedDurationMinutes = estimatedDurationMinutes,
     notes = notes,
     referenceLinks = referenceLinks.map { BackupReferenceLink(label = it.label, url = it.url) },
+    tags = tags,
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(

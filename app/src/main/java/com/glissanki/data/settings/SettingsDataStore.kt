@@ -42,4 +42,5 @@ internal object PreferenceKeys {
     val MASTERY_INDICATOR_STYLE  = stringPreferencesKey("mastery_indicator_style")
     val OPTIONAL_REVIEWS_ENABLED = booleanPreferencesKey("optional_reviews_enabled")
     val USER_INSTRUMENTS         = stringPreferencesKey("user_instruments")
+    val SCHEDULER_ENGINE         = stringPreferencesKey("scheduler_engine")
 }

@@ -47,6 +47,8 @@ class DeveloperRepository(
     private val scheduleRepository: ScheduleRepository,
     private val settingsRepository: SettingsRepository,
     private val scheduler: PracticeScheduler,
+    /** M33 — null in tests predating the adaptive engine; empty map falls back safely. */
+    private val songSchedulingStateRepository: SongSchedulingStateRepository? = null,
     private val onRecalculate: suspend () -> Unit = {},
     private val today: () -> LocalDate = LocalDate::now,
     private val nowMillis: () -> Long = { Instant.now().toEpochMilli() },
@@ -296,6 +298,7 @@ class DeveloperRepository(
             existingTasks = scheduleRepository.getAllTasks(),
             settings = settingsRepository.settings.first(),
             today = today(),
+            schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
         )
         return scheduler.calculatePriorityScores(input, today())
     }

@@ -363,7 +363,6 @@ class BackupDataTest {
         val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
 
         assertEquals(backup, deserialized)
-        assertEquals(2, GlissankiBackup.CURRENT_VERSION)
         assertEquals(true, deserialized.songs[0].scheduleDoubleSessions)
         assertEquals(false, deserialized.settings.optionalReviewsEnabled)
         assertEquals(listOf("Violin", "Baroque Guitar"), deserialized.settings.userInstruments)
@@ -462,5 +461,91 @@ class BackupDataTest {
         val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
         assertEquals("John Williams", deserialized.songs[0].arranger)
         assertEquals("BY_MASTERY", deserialized.settings.repertoireSortMode)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v3 — SongSchedulingState + schedulerEngine (M33)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `CURRENT_VERSION is 3`() {
+        assertEquals(3, GlissankiBackup.CURRENT_VERSION)
+    }
+
+    @Test
+    fun `v3 backup with schedulingStates and schedulerEngine round-trips`() {
+        val settings = BackupSettings(
+            practiceDays = listOf("MONDAY"),
+            sessionLengthMinutes = 25,
+            maxSessionsPerDay = 1,
+            notificationsEnabled = false,
+            notificationHour = 18,
+            notificationMinute = 0,
+            themeMode = "SYSTEM",
+            paletteId = "glissanki",
+            vacationModeEnabled = false,
+            vacationStartDate = null,
+            vacationEndDate = null,
+            developerModeEnabled = false,
+            schedulerEngine = "BASIC",
+        )
+        val state = BackupSongSchedulingState(
+            songId = "s1",
+            stabilityDays = 8.4,
+            hardRatingStreak = 0,
+            easyRatingStreak = 3,
+            lastUpdatedDate = "2026-06-20",
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-02T00:00:00Z",
+            settings = settings,
+            songs = emptyList(),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+            schedulingStates = listOf(state),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("BASIC", deserialized.settings.schedulerEngine)
+        assertEquals(8.4, deserialized.schedulingStates[0].stabilityDays, 0.0001)
+        assertEquals(3, deserialized.schedulingStates[0].easyRatingStreak)
+    }
+
+    @Test
+    fun `v2-shaped backup missing schedulingStates and schedulerEngine deserializes to defaults`() {
+        val v2Json = """
+            {
+                "version": 2,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v2Json)
+
+        assertEquals(emptyList<BackupSongSchedulingState>(), result.schedulingStates)
+        assertEquals("ADAPTIVE", result.settings.schedulerEngine)
     }
 }

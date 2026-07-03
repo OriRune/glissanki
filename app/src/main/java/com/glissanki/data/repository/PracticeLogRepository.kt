@@ -5,6 +5,7 @@ import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongSchedulingStateDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.mappers.toDomain
@@ -14,6 +15,7 @@ import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.repository.PracticeLogRepository as DomainPracticeLogRepository
+import com.glissanki.domain.scheduler.StabilityUpdate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -39,6 +41,13 @@ class PracticeLogRepository(
     private val practiceLogDao: PracticeLogDao,
     private val songDao: SongDao,
     private val masteryHistoryDao: MasteryHistoryDao,
+    /**
+     * Optional (M33) — updates the song's [com.glissanki.domain.model.SongSchedulingState] stability
+     * on every logged session. Null in JVM tests using fake DAOs (Room can't run on the JVM);
+     * [createPracticeLog] simply skips the stability update in that case, matching how [database]
+     * being null already degrades transaction-wrapping.
+     */
+    private val songSchedulingStateDao: SongSchedulingStateDao? = null,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /**
@@ -143,6 +152,26 @@ class PracticeLogRepository(
                             updatedAt = timestamp.toEpochMilli(),
                         )
                     )
+                }
+            }
+
+            // M33: advance the song's adaptive-scheduling stability by this session's rating.
+            // Uses masteryLevelAfter (the level effective going forward, not the possibly-stale
+            // pre-session level) for the per-level growth cap, and the song's own difficulty
+            // (unaffected by this log) for the growth-penalty. Skipped for song-less "log time
+            // only" sessions, matching the NMFP skip above.
+            if (songId != null && songSchedulingStateDao != null) {
+                songDao.getById(songId)?.let { song ->
+                    val previous = songSchedulingStateDao.getBySong(songId)?.toDomain()
+                        ?: StabilityUpdate.initial(song.toDomain())
+                    val updated = StabilityUpdate.apply(
+                        state = previous,
+                        rating = rating,
+                        difficulty = song.difficulty,
+                        masteryLevel = masteryLevelAfter,
+                        practiceDate = practiceDate,
+                    )
+                    songSchedulingStateDao.upsert(updated.toEntity())
                 }
             }
         }

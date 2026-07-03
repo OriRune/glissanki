@@ -15,6 +15,7 @@ import com.glissanki.data.settings.PreferenceKeys.OPTIONAL_REVIEWS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
 import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
+import com.glissanki.data.settings.PreferenceKeys.SCHEDULER_ENGINE
 import com.glissanki.data.settings.PreferenceKeys.SESSION_LENGTH_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.THEME_MODE
 import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
@@ -23,6 +24,7 @@ import com.glissanki.data.settings.PreferenceKeys.VACATION_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.RepertoireSortMode
+import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.domain.repository.SettingsRepository as DomainSettingsRepository
@@ -100,6 +102,7 @@ class SettingsRepository(
             masteryIndicatorStyle  = MasteryIndicatorStyle.fromName(prefs[MASTERY_INDICATOR_STYLE]),
             optionalReviewsEnabled = prefs[OPTIONAL_REVIEWS_ENABLED] ?: defaults.optionalReviewsEnabled,
             userInstruments        = parseInstruments(prefs[USER_INSTRUMENTS]) ?: defaults.userInstruments,
+            schedulerEngine        = SchedulerEngine.fromName(prefs[SCHEDULER_ENGINE]),
         )
     }
 
@@ -227,6 +230,16 @@ class SettingsRepository(
     }
 
     /**
+     * Switches the live scheduling engine (M33, Developer Mode A/B toggle). Calls
+     * [onDataChanged] so today's schedule is immediately recalculated under the newly selected
+     * engine rather than waiting for the next unrelated write.
+     */
+    suspend fun setSchedulerEngine(engine: SchedulerEngine) {
+        dataStore.edit { prefs -> prefs[SCHEDULER_ENGINE] = engine.name }
+        onDataChanged()
+    }
+
+    /**
      * Enables or disables auto-filling empty practice slots with not-due songs.
      * Calls [onDataChanged] so today's schedule immediately reflects the toggle.
      */
@@ -275,6 +288,7 @@ class SettingsRepository(
         masteryIndicatorStyle: MasteryIndicatorStyle,
         optionalReviewsEnabled: Boolean,
         userInstruments: List<String>,
+        schedulerEngine: SchedulerEngine = SchedulerEngine.ADAPTIVE,
     ) {
         dataStore.edit { prefs ->
             prefs[PRACTICE_DAYS] = practiceDays.joinToString(",") { it.name }
@@ -296,6 +310,7 @@ class SettingsRepository(
             prefs[MASTERY_INDICATOR_STYLE] = masteryIndicatorStyle.name
             prefs[OPTIONAL_REVIEWS_ENABLED] = optionalReviewsEnabled
             prefs[USER_INSTRUMENTS] = userInstruments.joinToString(INSTRUMENT_DELIMITER)
+            prefs[SCHEDULER_ENGINE] = schedulerEngine.name
         }
         // Deliberately no onDataChanged() call — the caller (BackupRepository.importBackup)
         // triggers exactly one recalculation itself after all data + settings are restored.

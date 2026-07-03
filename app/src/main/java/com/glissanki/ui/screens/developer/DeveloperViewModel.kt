@@ -10,6 +10,7 @@ import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.ui.util.glissankiViewModelFactory
@@ -117,6 +118,13 @@ class DeveloperViewModel(
     fun setMasteryIndicatorStyle(style: MasteryIndicatorStyle) {
         viewModelScope.launch {
             settingsRepository.setMasteryIndicatorStyle(style)
+        }
+    }
+
+    /** Switches the live scheduling engine (M33 A/B toggle). */
+    fun setSchedulerEngine(engine: SchedulerEngine) {
+        viewModelScope.launch {
+            settingsRepository.setSchedulerEngine(engine)
         }
     }
 

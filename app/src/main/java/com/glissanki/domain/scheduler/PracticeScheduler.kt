@@ -5,6 +5,7 @@ import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.model.SongSchedulingState
 import java.time.LocalDate
 
 /**
@@ -18,6 +19,10 @@ import java.time.LocalDate
  * - [activeSongs] contains only [com.glissanki.domain.model.SongStatus.ACTIVE] songs.
  * - [practiceLogs] and [existingTasks] may reference songs not present in [activeSongs]
  *   (e.g. retired songs); the scheduler joins by songId defensively.
+ *
+ * [schedulingStates] (M33) is keyed by songId; only consulted by
+ * [com.glissanki.domain.scheduler.AdaptivePracticeScheduler]. Defaults to empty so existing
+ * [BasicPracticeScheduler] callers/tests are unaffected.
  */
 data class SchedulerInput(
     val activeSongs: List<Song>,
@@ -25,6 +30,7 @@ data class SchedulerInput(
     val existingTasks: List<ScheduledTask>,
     val settings: Settings,
     val today: LocalDate,
+    val schedulingStates: Map<String, SongSchedulingState> = emptyMap(),
 )
 
 /** One song's time allocation inside a (possibly grouped) session draft. */
@@ -86,6 +92,13 @@ data class SongPriorityScore(
     val missedModifier: Double,
     /** Deterministic ±12% interval fuzz (M32) — see [com.glissanki.domain.scheduler.BasicPracticeScheduler]. */
     val fuzzModifier: Double,
+    /**
+     * The effective interval-days denominator this score's [baseUrgency] was divided by (M33).
+     * [BasicPracticeScheduler] reports its fixed per-mastery-level [targetInterval] here (i.e.
+     * this equals [targetInterval] for that engine); [AdaptivePracticeScheduler] reports the
+     * song's real, performance-adapted [SongSchedulingState.stabilityDays].
+     */
+    val stabilityDays: Double,
     val missedDueCount: Int,
     /**
      * The rating this score was computed from (M30, report §6 — added so grouping eligibility

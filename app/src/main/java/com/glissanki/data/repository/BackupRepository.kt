@@ -6,11 +6,15 @@ import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongSchedulingStateDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongSchedulingStateEntity
+import com.glissanki.data.mappers.toDomain
+import com.glissanki.data.mappers.toEntity
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.backup.BackupMasteryHistoryEntry
 import com.glissanki.domain.backup.BackupPracticeLog
@@ -18,12 +22,15 @@ import com.glissanki.domain.backup.BackupScheduledTask
 import com.glissanki.domain.backup.BackupScheduledTaskSong
 import com.glissanki.domain.backup.BackupSettings
 import com.glissanki.domain.backup.BackupSong
+import com.glissanki.domain.backup.BackupSongSchedulingState
 import com.glissanki.domain.backup.GlissankiBackup
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.RepertoireSortMode
+import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.domain.scheduler.StabilityUpdate
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
@@ -49,6 +56,8 @@ class BackupRepository(
     private val masteryHistoryDao: MasteryHistoryDao,
     private val scheduledTaskDao: ScheduledTaskDao,
     private val settingsRepository: SettingsRepository,
+    /** M33 — null in tests predating the adaptive engine; scheduling states are skipped. */
+    private val songSchedulingStateDao: SongSchedulingStateDao? = null,
     private val onRecalculate: suspend () -> Unit = {},
 ) {
 
@@ -90,9 +99,10 @@ class BackupRepository(
                     },
                 )
             }
-            ExportSnapshot(songs, logs, history, tasks)
+            val schedulingStates = songSchedulingStateDao?.getAll().orEmpty()
+            ExportSnapshot(songs, logs, history, tasks, schedulingStates)
         }
-        val (songs, logs, history, tasks) = snapshot
+        val (songs, logs, history, tasks, schedulingStates) = snapshot
 
         return GlissankiBackup(
             version = GlissankiBackup.CURRENT_VERSION,
@@ -102,6 +112,7 @@ class BackupRepository(
             practiceLogs = logs.map { it.toBackup() },
             masteryHistory = history.map { it.toBackup() },
             scheduledTasks = tasks,
+            schedulingStates = schedulingStates.map { it.toBackup() },
         )
     }
 
@@ -209,6 +220,7 @@ class BackupRepository(
             masteryHistoryDao.deleteAll()
             practiceLogDao.deleteAll()
             songDao.deleteAll()
+            songSchedulingStateDao?.deleteAll()
 
             // Insert
             backup.songs.forEach { bs -> songDao.insert(bs.toEntity()) }
@@ -218,10 +230,32 @@ class BackupRepository(
                 scheduledTaskDao.insertTask(bt.toTaskEntity())
                 bt.songs.forEach { bs -> scheduledTaskDao.insertTaskSong(bs.toEntity()) }
             }
+
+            // M33: restore serialized states from a v3 backup directly; a v1/v2 backup (or a v3
+            // one missing a specific song's state) has none, so backfill by replaying each
+            // song's just-imported log history — same approach as MIGRATION_6_7's backfill.
+            songSchedulingStateDao?.let { dao ->
+                if (backup.schedulingStates.isNotEmpty()) {
+                    backup.schedulingStates.forEach { bs -> dao.upsert(bs.toEntity()) }
+                } else {
+                    replaySchedulingStates(backup).forEach { entity -> dao.upsert(entity) }
+                }
+            }
         }
 
         restoreSettings(backup.settings)
         onRecalculate()
+    }
+
+    /**
+     * Deterministically rebuilds every imported song's [com.glissanki.domain.model.SongSchedulingState]
+     * by replaying its just-imported log history (M33) — used when [GlissankiBackup.schedulingStates]
+     * is empty (a v1/v2 backup import).
+     */
+    private fun replaySchedulingStates(backup: GlissankiBackup): List<SongSchedulingStateEntity> {
+        val songs = backup.songs.map { it.toEntity().toDomain() }
+        val logs = backup.practiceLogs.mapNotNull { it.toEntity().toDomain() }
+        return songs.map { song -> StabilityUpdate.replay(song, logs).toEntity() }
     }
 
     private suspend fun restoreSettings(s: BackupSettings) {
@@ -247,6 +281,7 @@ class BackupRepository(
             masteryIndicatorStyle = MasteryIndicatorStyle.fromName(s.masteryIndicatorStyle),
             optionalReviewsEnabled = s.optionalReviewsEnabled,
             userInstruments = s.userInstruments,
+            schedulerEngine = SchedulerEngine.fromName(s.schedulerEngine),
         )
     }
 }
@@ -257,6 +292,7 @@ private data class ExportSnapshot(
     val logs: List<PracticeLogEntity>,
     val history: List<MasteryHistoryEntity>,
     val tasks: List<BackupScheduledTask>,
+    val schedulingStates: List<SongSchedulingStateEntity>,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -281,6 +317,7 @@ private fun Settings.toBackup() = BackupSettings(
     masteryIndicatorStyle = masteryIndicatorStyle.name,
     optionalReviewsEnabled = optionalReviewsEnabled,
     userInstruments = userInstruments,
+    schedulerEngine = schedulerEngine.name,
 )
 
 private fun SongEntity.toBackup() = BackupSong(
@@ -318,6 +355,14 @@ private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
     scheduledTaskId = scheduledTaskId,
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
+)
+
+private fun SongSchedulingStateEntity.toBackup() = BackupSongSchedulingState(
+    songId = songId,
+    stabilityDays = stabilityDays,
+    hardRatingStreak = hardRatingStreak,
+    easyRatingStreak = easyRatingStreak,
+    lastUpdatedDate = lastUpdatedDate,
 )
 
 private fun MasteryHistoryEntity.toBackup() = BackupMasteryHistoryEntry(
@@ -400,4 +445,12 @@ private fun BackupScheduledTaskSong.toEntity() = ScheduledTaskSongEntity(
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+)
+
+private fun BackupSongSchedulingState.toEntity() = SongSchedulingStateEntity(
+    songId = songId,
+    stabilityDays = stabilityDays,
+    hardRatingStreak = hardRatingStreak,
+    easyRatingStreak = easyRatingStreak,
+    lastUpdatedDate = lastUpdatedDate,
 )

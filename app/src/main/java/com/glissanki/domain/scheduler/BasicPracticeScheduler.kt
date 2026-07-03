@@ -301,6 +301,7 @@ class BasicPracticeScheduler(
             ratingModifier = ratingMod,
             missedModifier = missedMod,
             fuzzModifier = fuzzMod,
+            stabilityDays = targetInterval.toDouble(),
             missedDueCount = missedDueCount,
             rating = rating,
             isDue = lastPracticed == null || score >= DUE_THRESHOLD || maxIntervalExceeded,

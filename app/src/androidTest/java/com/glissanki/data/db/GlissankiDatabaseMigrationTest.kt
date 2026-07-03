@@ -19,6 +19,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_4_5] is the M23 migration that makes
  * [com.glissanki.domain.model.PracticeLog.songId] nullable (report §4.3 item 7).
+ *
+ * [MIGRATION_6_7] is the M33 migration that adds the `song_scheduling_state` table and
+ * backfills it by replaying each song's existing log history.
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -344,6 +347,94 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_6_7 — song_scheduling_state table + backfill via replay (M33)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV6Song(id: String, createdAtMillis: Long, masteryLevel: Int = 1) = """
+        INSERT INTO songs (
+            id, title, composer_artist, arranger, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice, schedule_double_sessions,
+            status, created_at, updated_at, retired_at, date_added
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', '', 'Piano', 3,
+            $masteryLevel, 0, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL, '2026-01-01'
+        )
+    """.trimIndent()
+
+    private fun seedV6PracticeLog(id: String, songId: String, practiceDate: String, rating: String, completedAtMillis: Long) = """
+        INSERT INTO practice_logs (
+            id, song_id, started_at, completed_at, practice_date, duration_minutes,
+            rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+            scheduled_task_id, created_at, updated_at
+        ) VALUES (
+            '$id', '$songId', ${completedAtMillis - 1_500_000}, $completedAtMillis, '$practiceDate', 25,
+            '$rating', '', 1, 1, 0,
+            NULL, $completedAtMillis, $completedAtMillis
+        )
+    """.trimIndent()
+
+    @Test
+    fun migrate6To7_createsSongSchedulingStateTableSeededFromMasteryLevel() {
+        helper.createDatabase(testDb, 6).apply {
+            execSQL(seedV6Song("s1", 1_000L, masteryLevel = 5)) // L5 -> initial stability 5.0
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 7, true, GlissankiDatabase.MIGRATION_6_7)
+
+        db.query(
+            "SELECT stability_days, hard_rating_streak, easy_rating_streak, last_updated_date " +
+                "FROM song_scheduling_state WHERE song_id = 's1'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(5.0, cursor.getDouble(cursor.getColumnIndexOrThrow("stability_days")), 0.0001)
+            assertEquals(0, cursor.getInt(cursor.getColumnIndexOrThrow("hard_rating_streak")))
+            assertEquals(0, cursor.getInt(cursor.getColumnIndexOrThrow("easy_rating_streak")))
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("last_updated_date")))
+        }
+    }
+
+    @Test
+    fun migrate6To7_backfillsStabilityByReplayingLogHistory() {
+        helper.createDatabase(testDb, 6).apply {
+            execSQL(seedV6Song("s1", 1_000L, masteryLevel = 5)) // L5 -> initial stability 5.0
+            execSQL(seedV6PracticeLog("l1", "s1", "2026-01-05", "EASY", 2_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 7, true, GlissankiDatabase.MIGRATION_6_7)
+
+        db.query(
+            "SELECT stability_days, easy_rating_streak, last_updated_date " +
+                "FROM song_scheduling_state WHERE song_id = 's1'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            // 5.0 * 1.15 = 5.75 (one EASY session; difficulty 3 applies no growth penalty)
+            assertEquals(5.75, cursor.getDouble(cursor.getColumnIndexOrThrow("stability_days")), 0.0001)
+            assertEquals(1, cursor.getInt(cursor.getColumnIndexOrThrow("easy_rating_streak")))
+            assertEquals("2026-01-05", cursor.getString(cursor.getColumnIndexOrThrow("last_updated_date")))
+        }
+    }
+
+    @Test
+    fun migrate6To7_multipleSongs_allBackfilled() {
+        helper.createDatabase(testDb, 6).apply {
+            execSQL(seedV6Song("s1", 1_000L))
+            execSQL(seedV6Song("s2", 2_000L))
+            execSQL(seedV6Song("s3", 3_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 7, true, GlissankiDatabase.MIGRATION_6_7)
+
+        db.query("SELECT COUNT(*) FROM song_scheduling_state").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(3, cursor.getInt(0))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -356,13 +447,14 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            6,
+            7,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
             GlissankiDatabase.MIGRATION_3_4,
             GlissankiDatabase.MIGRATION_4_5,
             GlissankiDatabase.MIGRATION_5_6,
+            GlissankiDatabase.MIGRATION_6_7,
         )
     }
 }

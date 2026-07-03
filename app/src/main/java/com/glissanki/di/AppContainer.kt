@@ -7,10 +7,13 @@ import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
+import com.glissanki.data.repository.SongSchedulingStateRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.data.settings.settingsDataStore
 import com.glissanki.data.timer.DataStoreTimerStatePersistence
+import com.glissanki.domain.scheduler.AdaptivePracticeScheduler
 import com.glissanki.domain.scheduler.BasicPracticeScheduler
+import com.glissanki.domain.scheduler.DelegatingPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
@@ -96,6 +99,7 @@ class AppContainer(val context: Context) {
             practiceLogDao = database.practiceLogDao(),
             songDao = database.songDao(),
             masteryHistoryDao = database.masteryHistoryDao(),
+            songSchedulingStateDao = database.songSchedulingStateDao(),
             database = database,
             onDataChanged = { scheduleRecalculator.request("log") },
         )
@@ -105,12 +109,26 @@ class AppContainer(val context: Context) {
         ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao(), database = database)
     }
 
+    /** Read-side access to per-song adaptive-scheduling state (M33). */
+    val songSchedulingStateRepository: SongSchedulingStateRepository by lazy {
+        SongSchedulingStateRepository(songSchedulingStateDao = database.songSchedulingStateDao())
+    }
+
     // -------------------------------------------------------------------------
     // Scheduler
     // -------------------------------------------------------------------------
 
+    /**
+     * A/B-selectable scheduling engine (M33): [DelegatingPracticeScheduler] reads
+     * [com.glissanki.domain.model.Settings.schedulerEngine] from each call's own
+     * [com.glissanki.domain.scheduler.SchedulerInput] and forwards to [AdaptivePracticeScheduler]
+     * (the live default) or [BasicPracticeScheduler], switchable live from Developer Mode.
+     */
     val practiceScheduler: PracticeScheduler by lazy {
-        BasicPracticeScheduler()
+        DelegatingPracticeScheduler(
+            adaptive = AdaptivePracticeScheduler(),
+            basic = BasicPracticeScheduler(),
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -171,6 +189,7 @@ class AppContainer(val context: Context) {
             masteryHistoryDao = database.masteryHistoryDao(),
             scheduledTaskDao = database.scheduledTaskDao(),
             settingsRepository = settingsRepository,
+            songSchedulingStateDao = database.songSchedulingStateDao(),
             onRecalculate = { scheduleRecalculator.request("backup") },
         )
     }
@@ -191,6 +210,7 @@ class AppContainer(val context: Context) {
             scheduleRepository = scheduleRepository,
             settingsRepository = settingsRepository,
             scheduler = practiceScheduler,
+            songSchedulingStateRepository = songSchedulingStateRepository,
             onRecalculate = { scheduleRecalculator.request("developer") },
         )
     }
@@ -206,6 +226,7 @@ class AppContainer(val context: Context) {
             practiceLogRepository = practiceLogRepository,
             scheduleRepository = scheduleRepository,
             settingsRepository = settingsRepository,
+            songSchedulingStateRepository = songSchedulingStateRepository,
         )
     }
 

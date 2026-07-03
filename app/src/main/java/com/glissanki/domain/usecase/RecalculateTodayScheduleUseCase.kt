@@ -7,6 +7,7 @@ import com.glissanki.domain.repository.PracticeLogRepository
 import com.glissanki.domain.repository.ScheduleRepository
 import com.glissanki.domain.repository.SettingsRepository
 import com.glissanki.domain.repository.SongRepository
+import com.glissanki.domain.repository.SongSchedulingStateRepository
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.util.DebugLog
@@ -37,6 +38,8 @@ class RecalculateTodayScheduleUseCase(
     private val practiceLogRepository: PracticeLogRepository,
     private val scheduleRepository: ScheduleRepository,
     private val settingsRepository: SettingsRepository,
+    /** M33 — null in tests/callers that predate the adaptive engine; empty map falls back safely. */
+    private val songSchedulingStateRepository: SongSchedulingStateRepository? = null,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val today: () -> LocalDate = LocalDate::now,
@@ -58,6 +61,7 @@ class RecalculateTodayScheduleUseCase(
             existingTasks = scheduleRepository.getAllTasks(),
             settings = settingsRepository.settings.first(),
             today = todayDate,
+            schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
         )
 
         // ── 2. Generate today's draft sessions ────────────────────────────────

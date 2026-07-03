@@ -22,10 +22,16 @@ data class GlissankiBackup(
     val practiceLogs: List<BackupPracticeLog>,
     val masteryHistory: List<BackupMasteryHistoryEntry>,
     val scheduledTasks: List<BackupScheduledTask>,
+    /**
+     * Per-song adaptive-scheduling state (M33). Defaulted to empty so v1/v2 backups (which lack
+     * this field) still deserialize — [BackupRepository.importBackup] backfills each imported
+     * song's state by replaying its imported log history when this list is empty.
+     */
+    val schedulingStates: List<BackupSongSchedulingState> = emptyList(),
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 2
+        const val CURRENT_VERSION = 3
     }
 }
 
@@ -54,6 +60,8 @@ data class BackupSettings(
     val optionalReviewsEnabled: Boolean = true,
     /** Defaulted so v1 backups (which lack this field) still deserialize. */
     val userInstruments: List<String> = emptyList(),
+    /** Defaulted so v1/v2 backups (which lack this field) still deserialize (M33). */
+    val schedulerEngine: String = "ADAPTIVE",
 )
 
 @Serializable
@@ -125,4 +133,14 @@ data class BackupScheduledTaskSong(
     val songId: String,
     val allocatedMinutes: Int,
     val displayOrder: Int,
+)
+
+/** Per-song adaptive-scheduling state (M33) — see [com.glissanki.domain.model.SongSchedulingState]. */
+@Serializable
+data class BackupSongSchedulingState(
+    val songId: String,
+    val stabilityDays: Double,
+    val hardRatingStreak: Int,
+    val easyRatingStreak: Int,
+    val lastUpdatedDate: String?,
 )

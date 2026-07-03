@@ -40,6 +40,9 @@ private const val FALLBACK_PALETTE_ID = "parchment_journal"
  *                                as optional reviews. Default true; users can turn this off.
  * @param userInstruments         Instruments the user plays, persisted from onboarding and used
  *                                to seed the instrument dropdown in song entry.
+ * @param schedulerEngine         Which [com.glissanki.domain.scheduler.PracticeScheduler]
+ *                                implementation is live (M33). Selectable in Developer Mode to
+ *                                A/B the adaptive engine against the original. Default [SchedulerEngine.ADAPTIVE].
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -60,6 +63,7 @@ data class Settings(
     val masteryIndicatorStyle: MasteryIndicatorStyle,
     val optionalReviewsEnabled: Boolean,
     val userInstruments: List<String>,
+    val schedulerEngine: SchedulerEngine = SchedulerEngine.ADAPTIVE,
 ) {
     companion object {
         /** Sentinel used as the initial / placeholder value before DataStore emits. */
@@ -82,6 +86,7 @@ data class Settings(
             masteryIndicatorStyle = MasteryIndicatorStyle.GRADUATED_OPACITY,
             optionalReviewsEnabled = true,
             userInstruments = emptyList(),
+            schedulerEngine = SchedulerEngine.ADAPTIVE,
         )
     }
 }

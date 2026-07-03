@@ -10,11 +10,21 @@ import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongSchedulingStateDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongSchedulingStateEntity
+import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.Song
+import com.glissanki.domain.model.SongStatus
+import com.glissanki.domain.scheduler.StabilityUpdate
+import java.time.Instant
+import java.time.LocalDate
 
 @Database(
     entities = [
@@ -23,8 +33,9 @@ import com.glissanki.data.db.entities.SongEntity
         MasteryHistoryEntity::class,
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
+        SongSchedulingStateEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -33,6 +44,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
     abstract fun practiceLogDao(): PracticeLogDao
     abstract fun masteryHistoryDao(): MasteryHistoryDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
+    abstract fun songSchedulingStateDao(): SongSchedulingStateDao
 
     companion object {
         private const val DATABASE_NAME = "glissanki.db"
@@ -127,6 +139,110 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the `song_scheduling_state` table (M33 — [com.glissanki.domain.model.SongSchedulingState])
+         * and backfills a row for every existing song by deterministically replaying its full
+         * practice-log history through [StabilityUpdate.replay] — an upgrading user's adaptive
+         * engine starts from where their real practice history already says they should be,
+         * rather than everyone resetting to their mastery level's bare initial stability.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `song_scheduling_state` (
+                        `song_id` TEXT NOT NULL, `stability_days` REAL NOT NULL,
+                        `hard_rating_streak` INTEGER NOT NULL, `easy_rating_streak` INTEGER NOT NULL,
+                        `last_updated_date` TEXT,
+                        PRIMARY KEY(`song_id`),
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                backfillSchedulingState(db)
+            }
+
+            private fun backfillSchedulingState(db: SupportSQLiteDatabase) {
+                val songs = mutableListOf<Song>()
+                db.query("SELECT id, difficulty, mastery_level, date_added FROM songs").use { cursor ->
+                    val idIdx = cursor.getColumnIndexOrThrow("id")
+                    val difficultyIdx = cursor.getColumnIndexOrThrow("difficulty")
+                    val levelIdx = cursor.getColumnIndexOrThrow("mastery_level")
+                    val dateAddedIdx = cursor.getColumnIndexOrThrow("date_added")
+                    while (cursor.moveToNext()) {
+                        val dateAdded = runCatching { LocalDate.parse(cursor.getString(dateAddedIdx)) }
+                            .getOrDefault(LocalDate.of(1970, 1, 1))
+                        songs += Song(
+                            id = cursor.getString(idIdx),
+                            title = "",
+                            composerArtist = "",
+                            instrument = "",
+                            difficulty = cursor.getInt(difficultyIdx),
+                            masteryLevel = MasteryLevel.fromLevel(cursor.getInt(levelIdx)),
+                            needsMoreFrequentPractice = false,
+                            status = SongStatus.ACTIVE,
+                            createdAt = Instant.EPOCH,
+                            updatedAt = Instant.EPOCH,
+                            retiredAt = null,
+                            dateAdded = dateAdded,
+                        )
+                    }
+                }
+
+                val logsBySong = mutableMapOf<String, MutableList<PracticeLog>>()
+                db.query(
+                    "SELECT song_id, practice_date, rating, completed_at FROM practice_logs WHERE song_id IS NOT NULL"
+                ).use { cursor ->
+                    val songIdIdx = cursor.getColumnIndexOrThrow("song_id")
+                    val practiceDateIdx = cursor.getColumnIndexOrThrow("practice_date")
+                    val ratingIdx = cursor.getColumnIndexOrThrow("rating")
+                    val completedAtIdx = cursor.getColumnIndexOrThrow("completed_at")
+                    while (cursor.moveToNext()) {
+                        val songId = cursor.getString(songIdIdx) ?: continue
+                        val practiceDate = runCatching { LocalDate.parse(cursor.getString(practiceDateIdx)) }
+                            .getOrNull() ?: continue
+                        val rating = runCatching { SessionRating.valueOf(cursor.getString(ratingIdx)) }
+                            .getOrDefault(SessionRating.DEFAULT)
+                        val completedAt = Instant.ofEpochMilli(cursor.getLong(completedAtIdx))
+                        logsBySong.getOrPut(songId) { mutableListOf() } += PracticeLog(
+                            id = "",
+                            songId = songId,
+                            startedAt = completedAt,
+                            completedAt = completedAt,
+                            practiceDate = practiceDate,
+                            durationMinutes = 0,
+                            rating = rating,
+                            notes = "",
+                            masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+                            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                            wasScheduled = false,
+                            scheduledTaskId = null,
+                            createdAt = completedAt,
+                            updatedAt = completedAt,
+                        )
+                    }
+                }
+
+                for (song in songs) {
+                    val state = StabilityUpdate.replay(song, logsBySong[song.id].orEmpty())
+                    db.execSQL(
+                        """
+                        INSERT OR REPLACE INTO song_scheduling_state
+                        (song_id, stability_days, hard_rating_streak, easy_rating_streak, last_updated_date)
+                        VALUES (?, ?, ?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf<Any?>(
+                            state.songId,
+                            state.stabilityDays,
+                            state.hardRatingStreak,
+                            state.easyRatingStreak,
+                            state.lastUpdatedDate?.toString(),
+                        ),
+                    )
+                }
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -136,7 +252,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build().also { instance = it }
             }
     }

@@ -10,7 +10,9 @@ import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongSchedulingStateEntity
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.SchedulerEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -66,6 +68,7 @@ class BackupRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             scheduledTaskDao = db.scheduledTaskDao(),
             settingsRepository = settingsRepository,
+            songSchedulingStateDao = db.songSchedulingStateDao(),
             onRecalculate = { recalcInvoked = true },
         )
     }
@@ -347,6 +350,60 @@ class BackupRepositoryTest {
         assertTrue(songs[0].scheduleDoubleSessions)
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // M33: SongSchedulingState backup v3 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSchedulingStateAndSchedulerEngine() = runTest {
+        val songId = insertSong()
+        db.songSchedulingStateDao().upsert(
+            SongSchedulingStateEntity(
+                songId = songId,
+                stabilityDays = 9.4,
+                hardRatingStreak = 0,
+                easyRatingStreak = 4,
+                lastUpdatedDate = "2026-06-20",
+            )
+        )
+        settingsRepository.setSchedulerEngine(SchedulerEngine.BASIC)
+
+        val backup = repo.exportBackup()
+        assertEquals(1, backup.schedulingStates.size)
+        assertEquals("BASIC", backup.settings.schedulerEngine)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.songSchedulingStateDao().deleteAll()
+        settingsRepository.setSchedulerEngine(SchedulerEngine.ADAPTIVE)
+
+        repo.importBackup(backup)
+
+        val restoredState = db.songSchedulingStateDao().getBySong(songId)
+        assertEquals(9.4, restoredState?.stabilityDays ?: 0.0, 0.0001)
+        assertEquals(4, restoredState?.easyRatingStreak)
+        val restoredSettings = settingsRepository.settings.first()
+        assertEquals(SchedulerEngine.BASIC, restoredSettings.schedulerEngine)
+    }
+
+    @Test
+    fun importBackup_backfillsSchedulingStateViaReplay_whenBackupHasNone() = runTest {
+        // Simulates importing a v1/v2 backup (schedulingStates empty) — the imported song's
+        // history should still be replayed into a fresh scheduling state rather than left absent.
+        // insertSong() defaults to masteryLevel 3 (initial stability 2.0); one NORMAL-rated
+        // session replays to min(2.0, 2.0 * 1.05) = 2.0 (capped at the level baseline).
+        val songId = insertSong()
+        insertLog(id = "log-1", songId = songId)
+
+        val backup = repo.exportBackup()
+        assertTrue("A v1/v2-shaped export has no scheduling states", backup.schedulingStates.isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredState = db.songSchedulingStateDao().getBySong(songId)
+        assertTrue("Import should backfill a scheduling state via replay", restoredState != null)
+        assertEquals(2.0, restoredState?.stabilityDays ?: 0.0, 0.0001)
+    }
+
     @Test
     fun importBackup_triggersExactlyOneRecalculation() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -419,7 +476,7 @@ class BackupRepositoryTest {
 
     @Test
     fun parse_versionGreaterThanCurrent_returnsFailure() = runTest {
-        val result = repo.parse(v1BackupJson(version = 3))
+        val result = repo.parse(v1BackupJson(version = com.glissanki.domain.backup.GlissankiBackup.CURRENT_VERSION + 1))
 
         assertTrue(result.isFailure)
         assertTrue(

@@ -368,6 +368,13 @@
     <string name="repertoire_section_active">Active</string>
     <string name="repertoire_no_active_songs">No active songs.</string>
     <string name="repertoire_section_retired">Retired</string>
+    <string name="repertoire_search_hint">Search title, composer, arranger</string>
+    <string name="repertoire_search_clear">Clear search</string>
+    <string name="repertoire_no_search_results_title">No matches</string>
+    <string name="repertoire_no_search_results_body">Try a different title, composer, or arranger.</string>
+    <string name="repertoire_swipe_retire_label">Retire</string>
+    <string name="repertoire_retire_snackbar">Song retired</string>
+    <string name="repertoire_retire_undo">Undo</string>
 
     <!-- Song Detail screen -->
     <string name="song_detail_delete_dialog_title">Delete this song?</string>

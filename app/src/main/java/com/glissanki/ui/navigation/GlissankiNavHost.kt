@@ -70,6 +70,7 @@ fun GlissankiNavHost(
         // ── Repertoire tab + secondary screens ────────────────────────────────
         composable(Destinations.REPERTOIRE) {
             RepertoireScreen(
+                snackbarHostState = snackbarHostState,
                 onAddSong = { navController.navigate(Destinations.songEditRoute()) },
                 onSongClick = { id -> navController.navigate(Destinations.songDetailRoute(id)) },
             )

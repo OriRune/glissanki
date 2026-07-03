@@ -1,13 +1,19 @@
 package com.glissanki.ui.screens.repertoire
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glissanki.R
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Song
-import com.glissanki.ui.util.glissankiViewModelFactory
+import com.glissanki.ui.common.ActionSnackbar
+import com.glissanki.ui.common.ActionableSnackbarEvents
+import com.glissanki.ui.common.SnackbarEvents
+import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,29 +25,54 @@ import kotlinx.coroutines.launch
  * ViewModel for the Repertoire screen.
  *
  * Exposes:
- * - [groupedActiveSongs] — the active-songs list grouped / sorted per [sortMode].
- *   A `null` value indicates that the first Room emission is still in flight.
- * - [retiredSongs] — always alphabetical, unchanged.
+ * - [groupedActiveSongs] — the active-songs list, search-filtered by [query] then grouped /
+ *   sorted per [sortMode]. A `null` value indicates that the first Room emission is still in flight.
+ * - [retiredSongs] — search-filtered, always alphabetical otherwise.
  * - [sortMode] — the currently-persisted sort/group choice.
+ * - [query] — the in-progress search text (M27 SavedStateHandle pattern — survives rotation
+ *   and process death).
  *
- * All writes (add, edit, retire, restore, delete) live in [SongEditViewModel] — this VM
- * only adds the sort/group concern on top of the pre-existing reads.
+ * Adding, editing, and deleting live in [SongEditViewModel] / [SongDetailViewModel] — this VM
+ * additionally supports swipe-to-retire directly from the list ([retireSong]/[undoLastRetire]),
+ * since that action never needs to leave the Repertoire screen.
  */
 class RepertoireViewModel(
     private val songRepo: SongRepository,
     private val settingsRepo: SettingsRepository,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    private val snackbar = SnackbarEvents()
+    private val actionSnackbar = ActionableSnackbarEvents()
+
+    /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
+    val events: Flow<Int> get() = snackbar.events
+
+    /** One-shot actionable Snackbar events (retire-undo). Collect in the screen via LaunchedEffect. */
+    val actionEvents: Flow<ActionSnackbar> get() = actionSnackbar.events
+
+    /** The song id most recently retired via [retireSong], restored by [undoLastRetire]. */
+    @Volatile
+    private var lastRetiredId: String? = null
 
     /** The current sort/group mode, sourced from Settings (persisted via DataStore). */
     val sortMode: StateFlow<RepertoireSortMode> = settingsRepo.settings
         .map { it.repertoireSortMode }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RepertoireSortMode.ALPHABETICAL)
 
+    /** The in-progress search query. Empty string = no filter. */
+    val query: StateFlow<String> = savedStateHandle.getStateFlow(KEY_QUERY, "")
+
+    /** Updates the search query. */
+    fun setQuery(newQuery: String) {
+        savedStateHandle[KEY_QUERY] = newQuery
+    }
+
     /**
-     * Active songs grouped and sorted according to [sortMode].
+     * Active songs, filtered by [query], then grouped and sorted according to [sortMode].
      *
      * `null` = loading (before first Room emission).
-     * Empty list = no active songs.
+     * Empty list = no active songs match.
      *
      * Each [SongGroup] carries an optional [SongGroup.header]:
      * - null header → don't render a sub-header (used for ALPHABETICAL mode to preserve
@@ -49,30 +80,62 @@ class RepertoireViewModel(
      * - non-null header → render a [SectionHeader] composable above the group's songs.
      */
     val groupedActiveSongs: StateFlow<List<SongGroup>?> =
-        combine(songRepo.observeActiveSongs, sortMode) { songs, mode ->
-            groupSongs(songs, mode)
+        combine(songRepo.observeActiveSongs, sortMode, query) { songs, mode, q ->
+            groupSongs(filterSongs(songs, q), mode)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
-     * Retired songs, sorted alphabetically by title.
-     * `null` = loading; `emptyList()` = genuinely no retired songs.
+     * Retired songs, filtered by [query], sorted alphabetically by title.
+     * `null` = loading; `emptyList()` = genuinely no retired songs match.
      */
-    val retiredSongs: StateFlow<List<Song>?> = songRepo.observeRetiredSongs.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = null,
-    )
+    val retiredSongs: StateFlow<List<Song>?> =
+        combine(songRepo.observeRetiredSongs, query) { songs, q -> filterSongs(songs, q) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Persists the chosen sort/group mode to DataStore. */
     fun setSortMode(mode: RepertoireSortMode) {
         viewModelScope.launch { settingsRepo.setRepertoireSortMode(mode) }
     }
 
+    /** Retires the song, remembering its id so [undoLastRetire] can restore it. */
+    fun retireSong(id: String) {
+        viewModelScope.launch {
+            try {
+                songRepo.retireSong(id)
+                lastRetiredId = id
+                actionSnackbar.tryEmit(
+                    ActionSnackbar(
+                        messageResId = R.string.repertoire_retire_snackbar,
+                        actionResId = R.string.repertoire_retire_undo,
+                    )
+                )
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_retire_song)
+            }
+        }
+    }
+
+    /** Restores the song most recently retired via [retireSong], if any. */
+    fun undoLastRetire() {
+        val id = lastRetiredId ?: return
+        lastRetiredId = null
+        viewModelScope.launch {
+            try {
+                songRepo.restoreSong(id)
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_restore_song)
+            }
+        }
+    }
+
     companion object {
-        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+        private const val KEY_QUERY = "repertoire_query"
+
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
             RepertoireViewModel(
                 songRepo = app.container.songRepository,
                 settingsRepo = app.container.settingsRepository,
+                savedStateHandle = handle,
             )
         }
     }
@@ -92,8 +155,22 @@ class RepertoireViewModel(
 data class SongGroup(val header: String?, val songs: List<Song>)
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pure grouping logic (JVM-testable)
+// Pure filtering + grouping logic (JVM-testable)
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Filters [songs] to those whose title, composer/artist, or arranger contains [query]
+ * (case-insensitive, whitespace-trimmed). A blank [query] returns [songs] unchanged.
+ */
+internal fun filterSongs(songs: List<Song>, query: String): List<Song> {
+    val trimmed = query.trim()
+    if (trimmed.isBlank()) return songs
+    return songs.filter { song ->
+        song.title.contains(trimmed, ignoreCase = true) ||
+            song.composerArtist.contains(trimmed, ignoreCase = true) ||
+            song.arranger.contains(trimmed, ignoreCase = true)
+    }
+}
 
 /**
  * Groups and sorts [songs] according to [mode].

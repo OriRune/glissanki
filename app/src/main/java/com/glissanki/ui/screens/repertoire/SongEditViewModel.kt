@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glissanki.R
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
@@ -47,7 +48,7 @@ class SongEditViewModel(
     private val snackbar = SnackbarEvents()
 
     /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
-    val events: Flow<String> get() = snackbar.events
+    val events: Flow<Int> get() = snackbar.events
 
     /** True when editing an existing song; false when adding a new one. */
     val isEdit: Boolean = songId != null
@@ -202,7 +203,7 @@ class SongEditViewModel(
                 }
                 onSuccess()
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't save song")
+                snackbar.tryEmit(R.string.err_save_song)
             }
         }
     }

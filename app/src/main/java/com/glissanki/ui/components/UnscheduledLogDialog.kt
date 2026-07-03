@@ -18,17 +18,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.SessionRating
-
-private const val NO_SONG_LABEL = "No song (log time only)"
 
 /**
  * Log unscheduled practice dialog.
  *
  * Stateless: all field state lives in the caller's [UnscheduledLogForm], which is what makes
- * this dialog rotation-safe (report §4.1). Fields: song (dropdown, with a "$NO_SONG_LABEL"
+ * this dialog rotation-safe (report §4.1). Fields: song (dropdown, with a "no song" label
  * option — report §4.3 item 7, a session with no song attached is a valid, loggable outcome),
  * duration ([StepperRow]), rating (segmented button), mastery level + NMFP (hidden when no song
  * is selected — a song-less log has nothing to attribute them to), notes.
@@ -47,9 +47,11 @@ internal fun UnscheduledLogDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val noSongLabel = stringResource(R.string.unscheduled_log_dialog_no_song_label)
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log practice") },
+        title = { Text(stringResource(R.string.unscheduled_log_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
 
@@ -59,10 +61,10 @@ internal fun UnscheduledLogDialog(
                     onExpandedChange = onDropdownExpandedChange,
                 ) {
                     OutlinedTextField(
-                        value = state.selectedSong?.title ?: NO_SONG_LABEL,
+                        value = state.selectedSong?.title ?: noSongLabel,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Song") },
+                        label = { Text(stringResource(R.string.unscheduled_log_dialog_song_label)) },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = state.dropdownExpanded)
                         },
@@ -76,7 +78,7 @@ internal fun UnscheduledLogDialog(
                         onDismissRequest = { onDropdownExpandedChange(false) },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(NO_SONG_LABEL) },
+                            text = { Text(noSongLabel) },
                             onClick = { onSelectSong(null) },
                             contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                         )
@@ -92,9 +94,9 @@ internal fun UnscheduledLogDialog(
 
                 // Duration stepper (5-min steps, 5–180 min)
                 StepperRow(
-                    label = "Duration",
+                    label = stringResource(R.string.unscheduled_log_dialog_duration_label),
                     value = state.durationMinutes,
-                    unit = "min",
+                    unit = stringResource(R.string.unscheduled_log_dialog_duration_unit),
                     min = 5,
                     max = 180,
                     step = 5,
@@ -110,14 +112,19 @@ internal fun UnscheduledLogDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     SwitchRow(
-                        label = "Needs more frequent practice",
+                        label = stringResource(
+                            R.string.unscheduled_log_dialog_needs_more_frequent_practice,
+                        ),
                         checked = state.needsMoreFrequentPractice,
                         onCheckedChange = onNeedsMoreFrequentPracticeChange,
                     )
                 }
 
                 // Rating
-                Text(text = "Rating", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = stringResource(R.string.unscheduled_log_dialog_rating_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SessionRating.entries.forEachIndexed { index, r ->
                         SegmentedButton(
@@ -136,7 +143,7 @@ internal fun UnscheduledLogDialog(
                 OutlinedTextField(
                     value = state.notes,
                     onValueChange = onNotesChange,
-                    label = { Text("Notes") },
+                    label = { Text(stringResource(R.string.unscheduled_log_dialog_notes_label)) },
                     colors = glissankiTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
@@ -144,10 +151,10 @@ internal fun UnscheduledLogDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("Log") }
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.unscheduled_log_dialog_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.unscheduled_log_dialog_cancel)) }
         },
     )
 }

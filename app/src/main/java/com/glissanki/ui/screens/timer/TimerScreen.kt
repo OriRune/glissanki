@@ -30,11 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.components.CompletionDialog
@@ -123,7 +125,7 @@ fun TimerScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Timer") })
+            TopAppBar(title = { Text(stringResource(R.string.timer_title)) })
         },
     ) { innerPadding ->
         Box(
@@ -162,7 +164,7 @@ fun TimerScreen(
                         onStart = { viewModel.start() },
                     )
                     TimerPhase.PREP -> CountdownContent(
-                        label = "Get ready",
+                        label = stringResource(R.string.timer_get_ready),
                         displayText = remainingSeconds.toString(),
                         isPaused = false,
                         canPause = false,
@@ -171,7 +173,7 @@ fun TimerScreen(
                         onCancel = { viewModel.cancel() },
                     )
                     TimerPhase.RUNNING -> CountdownContent(
-                        label = "Practicing",
+                        label = stringResource(R.string.timer_practicing),
                         displayText = formatCountdown(remainingSeconds),
                         isPaused = false,
                         canPause = true,
@@ -180,7 +182,7 @@ fun TimerScreen(
                         onCancel = { viewModel.cancel() },
                     )
                     TimerPhase.PAUSED -> CountdownContent(
-                        label = "Paused",
+                        label = stringResource(R.string.timer_paused_label),
                         displayText = formatCountdown(remainingSeconds),
                         isPaused = true,
                         canPause = false,
@@ -227,7 +229,7 @@ private fun IdleContent(
                 // Scheduled mode: show task summary.
                 val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
                 Text(
-                    text = "Scheduled session",
+                    text = stringResource(R.string.timer_scheduled_session),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -239,11 +241,11 @@ private fun IdleContent(
                 Button(
                     onClick = onStart,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start") }
+                ) { Text(stringResource(R.string.timer_start)) }
             } else {
                 // Standalone mode: song picker + duration stepper.
                 Text(
-                    text = "Practice Timer",
+                    text = stringResource(R.string.timer_practice_timer),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -251,15 +253,16 @@ private fun IdleContent(
                 // Optional song dropdown.
                 var songDropdownExpanded by remember { mutableStateOf(false) }
                 val selectedSong = activeSongs.firstOrNull { it.id == selectedSongId }
+                val noSongSelectedLabel = stringResource(R.string.timer_no_song_selected)
                 ExposedDropdownMenuBox(
                     expanded = songDropdownExpanded,
                     onExpandedChange = { songDropdownExpanded = it },
                 ) {
                     OutlinedTextField(
-                        value = selectedSong?.title ?: "No song pre-selected",
+                        value = selectedSong?.title ?: noSongSelectedLabel,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Song (optional)") },
+                        label = { Text(stringResource(R.string.timer_song_optional_label)) },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
                         },
@@ -274,7 +277,7 @@ private fun IdleContent(
                     ) {
                         // "None" option.
                         DropdownMenuItem(
-                            text = { Text("No song pre-selected") },
+                            text = { Text(noSongSelectedLabel) },
                             onClick = {
                                 onSelectSong(null)
                                 songDropdownExpanded = false
@@ -296,9 +299,9 @@ private fun IdleContent(
 
                 // Duration stepper (5-min steps, 5–180 min).
                 StepperRow(
-                    label = "Duration",
+                    label = stringResource(R.string.timer_duration_label),
                     value = selectedDurationMinutes,
-                    unit = "min",
+                    unit = stringResource(R.string.timer_duration_unit_min),
                     min = 5,
                     max = 180,
                     step = 5,
@@ -309,7 +312,7 @@ private fun IdleContent(
                 Button(
                     onClick = onStart,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start") }
+                ) { Text(stringResource(R.string.timer_start)) }
             }
         }
     }
@@ -360,12 +363,12 @@ private fun CountdownContent(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
             ) {
                 if (canPause) {
-                    OutlinedButton(onClick = onPause) { Text("Pause") }
+                    OutlinedButton(onClick = onPause) { Text(stringResource(R.string.timer_pause)) }
                 }
                 if (isPaused) {
-                    Button(onClick = onResume) { Text("Resume") }
+                    Button(onClick = onResume) { Text(stringResource(R.string.timer_resume)) }
                 }
-                OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.timer_cancel)) }
             }
         }
     }
@@ -397,7 +400,7 @@ private fun CompletedContent() {
                 ),
             )
             Text(
-                text = "Session complete!",
+                text = stringResource(R.string.timer_session_complete),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
             )

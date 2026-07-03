@@ -38,8 +38,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
@@ -72,10 +76,11 @@ fun SongDetailScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val practiceLogs by viewModel.practiceLogs.collectAsStateWithLifecycle()
     val masteryHistory by viewModel.masteryHistory.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
-        viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+        viewModel.events.collect { msgResId -> snackbarHostState.showSnackbar(context.getString(msgResId)) }
     }
 
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -105,9 +110,9 @@ fun SongDetailScreen(
     // Phase D — replace raw AlertDialog with ConfirmDialog(destructive = true)
     if (showDeleteDialog) {
         ConfirmDialog(
-            title = "Delete this song?",
-            body = "This permanently removes the song and its entire practice history.",
-            confirmLabel = "Delete",
+            title = stringResource(R.string.song_detail_delete_dialog_title),
+            body = stringResource(R.string.song_detail_delete_dialog_body),
+            confirmLabel = stringResource(R.string.song_detail_delete_confirm),
             destructive = true,
             onConfirm = {
                 showDeleteDialog = false
@@ -125,7 +130,7 @@ fun SongDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.song_detail_back_description),
                         )
                     }
                 },
@@ -139,7 +144,7 @@ fun SongDetailScreen(
                             contentDescription = null,
                             modifier = Modifier.padding(end = Spacing.xs),
                         )
-                        Text("Edit")
+                        Text(stringResource(R.string.song_detail_edit_button))
                     }
                 },
             )
@@ -167,20 +172,35 @@ fun SongDetailScreen(
             if (currentSong != null) {
                 item {
                     Column {
-                        SectionHeader("Info")
+                        SectionHeader(stringResource(R.string.song_detail_section_info))
                         if (currentSong.status == SongStatus.RETIRED) {
-                            DetailRow(label = "Status", value = "Retired")
+                            DetailRow(
+                                label = stringResource(R.string.song_detail_label_status),
+                                value = stringResource(R.string.song_detail_value_retired),
+                            )
                         }
                         if (currentSong.composerArtist.isNotBlank()) {
-                            DetailRow(label = "Composer / artist", value = currentSong.composerArtist)
+                            DetailRow(
+                                label = stringResource(R.string.song_detail_label_composer),
+                                value = currentSong.composerArtist,
+                            )
                         }
                         if (currentSong.arranger.isNotBlank()) {
-                            DetailRow(label = "Arranger", value = currentSong.arranger)
+                            DetailRow(
+                                label = stringResource(R.string.song_detail_label_arranger),
+                                value = currentSong.arranger,
+                            )
                         }
                         if (currentSong.instrument.isNotBlank()) {
-                            DetailRow(label = "Instrument", value = currentSong.instrument)
+                            DetailRow(
+                                label = stringResource(R.string.song_detail_label_instrument),
+                                value = currentSong.instrument,
+                            )
                         }
-                        DetailRow(label = "Difficulty", value = currentSong.difficulty.toString())
+                        DetailRow(
+                            label = stringResource(R.string.song_detail_label_difficulty),
+                            value = currentSong.difficulty.toString(),
+                        )
                         // Mastery level — framed chip for detail context
                         Column(
                             modifier = Modifier.padding(
@@ -189,7 +209,7 @@ fun SongDetailScreen(
                             ),
                         ) {
                             Text(
-                                text = "Mastery level",
+                                text = stringResource(R.string.song_detail_label_mastery_level),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -202,7 +222,7 @@ fun SongDetailScreen(
                         Spacer(modifier = Modifier.height(Spacing.s))
 
                         SwitchRow(
-                            label = "Needs more frequent practice",
+                            label = stringResource(R.string.song_detail_label_needs_more_practice),
                             checked = currentSong.needsMoreFrequentPractice,
                             onCheckedChange = { viewModel.toggleNeedsMoreFrequentPractice() },
                         )
@@ -217,16 +237,22 @@ fun SongDetailScreen(
             // ── Stats ─────────────────────────────────────────────────────────
             item {
                 Column {
-                    SectionHeader("Stats")
+                    SectionHeader(stringResource(R.string.song_detail_section_stats))
                     val totalMinutes = practiceLogs.sumOf { it.durationMinutes }
-                    DetailRow(label = "Sessions", value = practiceLogs.size.toString())
-                    DetailRow(label = "Total practice time", value = formatMinutes(totalMinutes))
+                    DetailRow(
+                        label = stringResource(R.string.song_detail_label_sessions),
+                        value = practiceLogs.size.toString(),
+                    )
+                    DetailRow(
+                        label = stringResource(R.string.song_detail_label_total_practice_time),
+                        value = formatMinutes(totalMinutes),
+                    )
 
                     Spacer(modifier = Modifier.height(Spacing.s))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(Spacing.s))
 
-                    SectionHeader("Practice history")
+                    SectionHeader(stringResource(R.string.song_detail_section_practice_history))
                 }
             }
 
@@ -235,7 +261,7 @@ fun SongDetailScreen(
                 item {
                     EmptyState(
                         icon = Icons.Outlined.MusicNote,
-                        title = "No practice sessions yet",
+                        title = stringResource(R.string.song_detail_empty_practice_title),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = Spacing.l),
@@ -254,7 +280,7 @@ fun SongDetailScreen(
                     Spacer(modifier = Modifier.height(Spacing.s))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(Spacing.s))
-                    SectionHeader("Mastery history")
+                    SectionHeader(stringResource(R.string.song_detail_section_mastery_history))
                 }
             }
 
@@ -262,7 +288,7 @@ fun SongDetailScreen(
                 item {
                     EmptyState(
                         icon = Icons.Outlined.History,
-                        title = "No mastery changes yet",
+                        title = stringResource(R.string.song_detail_empty_mastery_title),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = Spacing.l),
@@ -289,14 +315,14 @@ fun SongDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = Spacing.screenHorizontal),
-                            ) { Text("Retire") }
+                            ) { Text(stringResource(R.string.song_detail_retire_button)) }
                         } else {
                             OutlinedButton(
                                 onClick = { viewModel.restore(onSuccess = onBack) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = Spacing.screenHorizontal),
-                            ) { Text("Restore to Active") }
+                            ) { Text(stringResource(R.string.song_detail_restore_button)) }
                         }
 
                         Spacer(modifier = Modifier.height(Spacing.s))
@@ -310,7 +336,7 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = Spacing.screenHorizontal),
-                        ) { Text("Delete song") }
+                        ) { Text(stringResource(R.string.song_detail_delete_song_button)) }
 
                         Spacer(modifier = Modifier.height(Spacing.xl))
                     }
@@ -338,7 +364,7 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
@@ -347,7 +373,11 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${formatDate(log.practiceDate.toString())}  ·  ${formatMinutes(log.durationMinutes)}",
+                text = stringResource(
+                    R.string.song_detail_log_summary_format,
+                    formatDate(log.practiceDate.toString()),
+                    formatMinutes(log.durationMinutes),
+                ),
                 style = MaterialTheme.typography.bodyMedium,
             )
             RatingChip(rating = log.rating)
@@ -366,15 +396,32 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
 private fun MasteryHistoryRow(entry: MasteryHistoryEntry) {
     Column(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s)) {
         Text(
-            text = "${entry.oldLevel.label} → ${entry.newLevel.label}",
+            text = stringResource(
+                R.string.song_detail_mastery_change_format,
+                entry.oldLevel.label,
+                entry.newLevel.label,
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            text = "${formatInstant(entry.changedAt)}  ·  ${entry.source.displayLabel()}",
+            text = stringResource(
+                R.string.song_detail_mastery_meta_format,
+                formatInstant(entry.changedAt),
+                entry.source.displayLabel(),
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+// Composable rather than a pure helper (M31 sweep): resolves display text via stringResource,
+// which requires a composition context — only called from MasteryHistoryRow above.
+@Composable
+private fun MasteryChangeSource.displayLabel(): String = when (this) {
+    MasteryChangeSource.PRACTICE_COMPLETION -> stringResource(R.string.song_detail_source_practice_completion)
+    MasteryChangeSource.PRACTICE_LOG_EDIT -> stringResource(R.string.song_detail_source_log_edit)
+    MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE -> stringResource(R.string.song_detail_source_manual_change)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -388,9 +435,3 @@ private fun formatDate(isoDate: String): String =
 
 private fun formatInstant(instant: Instant): String =
     instant.atZone(ZoneId.systemDefault()).toLocalDate().format(dateFormatter)
-
-private fun MasteryChangeSource.displayLabel(): String = when (this) {
-    MasteryChangeSource.PRACTICE_COMPLETION -> "After practice"
-    MasteryChangeSource.PRACTICE_LOG_EDIT -> "Log edit"
-    MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE -> "Manual change"
-}

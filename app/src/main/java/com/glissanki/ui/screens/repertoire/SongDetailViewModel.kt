@@ -3,6 +3,7 @@ package com.glissanki.ui.screens.repertoire
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glissanki.R
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryHistoryEntry
@@ -35,7 +36,7 @@ class SongDetailViewModel(
     private val snackbar = SnackbarEvents()
 
     /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
-    val events: Flow<String> get() = snackbar.events
+    val events: Flow<Int> get() = snackbar.events
 
     /** All active songs — used to populate the song dropdown in the log-edit dialog. */
     val activeSongs: StateFlow<List<Song>> = songRepository.observeActiveSongs.stateIn(
@@ -102,7 +103,7 @@ class SongDetailViewModel(
             try {
                 practiceLogRepository.updatePracticeLog(log)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't save log changes")
+                snackbar.tryEmit(R.string.err_save_log_changes)
             }
         }
     }
@@ -116,7 +117,7 @@ class SongDetailViewModel(
             try {
                 practiceLogRepository.deletePracticeLog(id)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't delete log")
+                snackbar.tryEmit(R.string.err_delete_log)
             }
         }
     }
@@ -129,7 +130,7 @@ class SongDetailViewModel(
                     current.copy(needsMoreFrequentPractice = !current.needsMoreFrequentPractice)
                 )
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't update song")
+                snackbar.tryEmit(R.string.err_update_song)
             }
         }
     }
@@ -142,21 +143,21 @@ class SongDetailViewModel(
     fun retire(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try { songRepository.retireSong(songId); onSuccess() }
-            catch (e: Exception) { snackbar.tryEmit("Couldn't retire song") }
+            catch (e: Exception) { snackbar.tryEmit(R.string.err_retire_song) }
         }
     }
 
     fun restore(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try { songRepository.restoreSong(songId); onSuccess() }
-            catch (e: Exception) { snackbar.tryEmit("Couldn't restore song") }
+            catch (e: Exception) { snackbar.tryEmit(R.string.err_restore_song) }
         }
     }
 
     fun delete(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try { songRepository.deleteSong(songId); onSuccess() }
-            catch (e: Exception) { snackbar.tryEmit("Couldn't delete song") }
+            catch (e: Exception) { snackbar.tryEmit(R.string.err_delete_song) }
         }
     }
 

@@ -26,6 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.ui.components.GlissankiCard
 import com.glissanki.ui.components.GlissankiCardEmphasis
 import com.glissanki.ui.components.LoadingState
@@ -80,7 +83,7 @@ fun StatsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Stats") }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.stats_title)) }) },
     ) { innerPadding ->
         // Phase B + F — tri-state with Crossfade transition
         Crossfade(
@@ -98,8 +101,8 @@ fun StatsScreen(
                 "loading" -> LoadingState()
                 "empty"   -> EmptyState(
                     icon = Icons.Outlined.BarChart,
-                    title = "No practice data yet",
-                    body = "Complete your first practice session and your stats will appear here.",
+                    title = stringResource(R.string.stats_empty_title),
+                    body = stringResource(R.string.stats_empty_body),
                 )
                 else      -> StatsContent(uiState = uiState)
             }
@@ -115,7 +118,7 @@ fun StatsScreen(
 private fun StatsContent(uiState: StatsUiState) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // ── Summary ──────────────────────────────────────────────────────────
-        item(key = "section_summary") { SectionHeader("Summary") }
+        item(key = "section_summary") { SectionHeader(stringResource(R.string.stats_summary_header)) }
         item(key = "summary") {
             GlissankiCard(
                 emphasis = GlissankiCardEmphasis.Standard,
@@ -130,7 +133,7 @@ private fun StatsContent(uiState: StatsUiState) {
         // ── Practice time over time ──────────────────────────────────────────
         if (uiState.weekly.isNotEmpty()) {
             item(key = "section_time") {
-                SectionHeader("Practice time — last 12 weeks")
+                SectionHeader(stringResource(R.string.stats_time_header))
                 HorizontalDivider()
             }
             item(key = "chart_time") {
@@ -143,7 +146,7 @@ private fun StatsContent(uiState: StatsUiState) {
 
             // ── Sessions over time ──────────────────────────────────────────
             item(key = "section_sessions") {
-                SectionHeader("Sessions — last 12 weeks")
+                SectionHeader(stringResource(R.string.stats_sessions_header))
                 HorizontalDivider()
             }
             item(key = "chart_sessions") {
@@ -157,20 +160,20 @@ private fun StatsContent(uiState: StatsUiState) {
 
         // ── Practice time by song ────────────────────────────────────────────
         if (uiState.bySong.isNotEmpty()) {
-            item(key = "section_by_song") { SectionHeader("Practice time by song") }
+            item(key = "section_by_song") { SectionHeader(stringResource(R.string.stats_by_song_header)) }
             item(key = "chart_by_song") { BySongBars(songs = uiState.bySong) }
         }
 
         // ── Practice time by instrument ──────────────────────────────────────
         if (uiState.byInstrument.isNotEmpty()) {
-            item(key = "section_by_instrument") { SectionHeader("Practice time by instrument") }
+            item(key = "section_by_instrument") { SectionHeader(stringResource(R.string.stats_by_instrument_header)) }
             item(key = "chart_by_instrument") { ByInstrumentChart(instruments = uiState.byInstrument) }
         }
 
         // ── Mastery over time per song ───────────────────────────────────────
         if (uiState.mastery.isNotEmpty()) {
             item(key = "section_mastery") {
-                SectionHeader("Mastery over time")
+                SectionHeader(stringResource(R.string.stats_mastery_header))
                 HorizontalDivider()
             }
             items(items = uiState.mastery, key = { "mastery_${it.songId}" }) { sparkline ->
@@ -181,7 +184,7 @@ private fun StatsContent(uiState: StatsUiState) {
 
         // ── Retired repertoire ───────────────────────────────────────────────
         if (uiState.retiredSongs.isNotEmpty()) {
-            item(key = "section_retired") { SectionHeader("Retired repertoire") }
+            item(key = "section_retired") { SectionHeader(stringResource(R.string.stats_retired_header)) }
             val retiredById = uiState.bySong.associateBy { it.songId }
             items(
                 items = uiState.retiredSongs.sortedBy { it.title },
@@ -213,12 +216,30 @@ private fun SummarySection(uiState: StatsUiState) {
             .padding(Spacing.m),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs + Spacing.xs),
     ) {
-        MetricRow(label = "Total practice time", value = formatMinutes(uiState.totalMinutes))
-        MetricRow(label = "Total sessions", value = "${uiState.totalSessions}")
-        MetricRow(label = "Current streak", value = "${uiState.currentStreak} day${if (uiState.currentStreak != 1) "s" else ""}")
-        MetricRow(label = "Longest streak", value = "${uiState.longestStreak} day${if (uiState.longestStreak != 1) "s" else ""}")
-        MetricRow(label = "Active songs", value = "${uiState.activeCount}")
-        MetricRow(label = "Retired songs", value = "${uiState.retiredCount}")
+        MetricRow(
+            label = stringResource(R.string.stats_total_time_label),
+            value = formatMinutes(uiState.totalMinutes),
+        )
+        MetricRow(
+            label = stringResource(R.string.stats_total_sessions_label),
+            value = "${uiState.totalSessions}",
+        )
+        MetricRow(
+            label = stringResource(R.string.stats_current_streak_label),
+            value = pluralStringResource(R.plurals.stats_streak_days, uiState.currentStreak, uiState.currentStreak),
+        )
+        MetricRow(
+            label = stringResource(R.string.stats_longest_streak_label),
+            value = pluralStringResource(R.plurals.stats_streak_days, uiState.longestStreak, uiState.longestStreak),
+        )
+        MetricRow(
+            label = stringResource(R.string.stats_active_songs_label),
+            value = "${uiState.activeCount}",
+        )
+        MetricRow(
+            label = stringResource(R.string.stats_retired_songs_label),
+            value = "${uiState.retiredCount}",
+        )
     }
 }
 
@@ -458,7 +479,7 @@ private fun RetiredSongRow(title: String, totalMinutes: Int, sessionCount: Int) 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "$sessionCount session${if (sessionCount != 1) "s" else ""}",
+                text = pluralStringResource(R.plurals.stats_retired_session_count, sessionCount, sessionCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

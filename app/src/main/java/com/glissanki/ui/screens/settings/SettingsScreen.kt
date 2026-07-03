@@ -45,12 +45,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.components.NotificationTimeRow
@@ -119,11 +122,9 @@ fun SettingsScreen(
     when (val state = backupState) {
         is BackupViewModel.State.AwaitingConfirmation -> {
             ConfirmDialog(
-                title = "Replace all data?",
-                body = "This will permanently delete all current data and replace it " +
-                    "with ${state.songCount} song(s) and ${state.logCount} " +
-                    "practice log(s) from the backup file. This cannot be undone.",
-                confirmLabel = "Import",
+                title = stringResource(R.string.settings_replace_data_title),
+                body = stringResource(R.string.settings_replace_data_body, state.songCount, state.logCount),
+                confirmLabel = stringResource(R.string.settings_import_action),
                 destructive = true,
                 onConfirm = { backupViewModel.confirmImport() },
                 onDismiss = { backupViewModel.dismiss() },
@@ -132,10 +133,10 @@ fun SettingsScreen(
         is BackupViewModel.State.Success -> {
             AlertDialog(
                 onDismissRequest = { backupViewModel.dismiss() },
-                title = { Text("Done") },
+                title = { Text(stringResource(R.string.settings_backup_done_title)) },
                 text = { Text(state.message) },
                 confirmButton = {
-                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("OK") }
+                    TextButton(onClick = { backupViewModel.dismiss() }) { Text(stringResource(R.string.settings_ok)) }
                 },
             )
         }
@@ -152,10 +153,10 @@ fun SettingsScreen(
         is BackupViewModel.State.Error -> {
             AlertDialog(
                 onDismissRequest = { backupViewModel.dismiss() },
-                title = { Text("Error") },
+                title = { Text(stringResource(R.string.settings_backup_error_title)) },
                 text = { Text(state.message) },
                 confirmButton = {
-                    TextButton(onClick = { backupViewModel.dismiss() }) { Text("OK") }
+                    TextButton(onClick = { backupViewModel.dismiss() }) { Text(stringResource(R.string.settings_ok)) }
                 },
             )
         }
@@ -170,7 +171,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(vertical = Spacing.s),
     ) {
-        SectionHeader("Practice")
+        SectionHeader(stringResource(R.string.settings_section_practice))
         PracticeDaysRow(
             selected = settings.practiceDays,
             onToggle = { day ->
@@ -183,9 +184,9 @@ fun SettingsScreen(
             },
         )
         StepperRow(
-            label = "Session length",
+            label = stringResource(R.string.settings_session_length_label),
             value = settings.sessionLengthMinutes,
-            unit = "min",
+            unit = stringResource(R.string.settings_unit_minutes),
             min = 5,
             max = 120,
             step = 5,
@@ -193,7 +194,7 @@ fun SettingsScreen(
             onIncrement = { viewModel.incrementSessionLength(5, min = 5, max = 120) },
         )
         StepperRow(
-            label = "Max sessions per day",
+            label = stringResource(R.string.settings_max_sessions_label),
             value = settings.maxSessionsPerDay,
             unit = null,
             min = 1,
@@ -203,16 +204,16 @@ fun SettingsScreen(
             onIncrement = { viewModel.incrementMaxSessions(1, min = 1, max = 10) },
         )
         SwitchRow(
-            label = "Optional reviews",
+            label = stringResource(R.string.settings_optional_reviews_label),
             checked = settings.optionalReviewsEnabled,
             onCheckedChange = { viewModel.setOptionalReviewsEnabled(it) },
         )
 
         SettingsDivider()
 
-        SectionHeader("Notifications")
+        SectionHeader(stringResource(R.string.settings_section_notifications))
         SwitchRow(
-            label = "Daily reminder",
+            label = stringResource(R.string.settings_daily_reminder_label),
             checked = settings.notificationsEnabled,
             onCheckedChange = { enabled ->
                 viewModel.setNotificationsEnabled(enabled)
@@ -238,7 +239,7 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SectionHeader("Appearance")
+        SectionHeader(stringResource(R.string.settings_section_appearance))
         ThemeModeRow(
             current = settings.themeMode,
             onSelect = { viewModel.setThemeMode(it) },
@@ -250,9 +251,9 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SectionHeader("Vacation")
+        SectionHeader(stringResource(R.string.settings_section_vacation))
         SwitchRow(
-            label = "Vacation mode",
+            label = stringResource(R.string.settings_vacation_mode_label),
             checked = settings.vacationModeEnabled,
             onCheckedChange = { viewModel.setVacationMode(it) },
         )
@@ -269,17 +270,17 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SectionHeader("Developer")
+        SectionHeader(stringResource(R.string.settings_section_developer))
         SwitchRow(
-            label = "Developer mode",
+            label = stringResource(R.string.settings_developer_mode_label),
             checked = settings.developerModeEnabled,
             onCheckedChange = { viewModel.setDeveloperModeEnabled(it) },
         )
         if (settings.developerModeEnabled) {
             DataActionRow(
-                label = "Developer tools",
-                description = "Scheduler debugging, sample data, and database inspection",
-                buttonText = "Open",
+                label = stringResource(R.string.settings_developer_tools_label),
+                description = stringResource(R.string.settings_developer_tools_description),
+                buttonText = stringResource(R.string.settings_open_button),
                 enabled = true,
                 onClick = onOpenDeveloperTools,
             )
@@ -287,7 +288,7 @@ fun SettingsScreen(
 
         SettingsDivider()
 
-        SectionHeader("Data")
+        SectionHeader(stringResource(R.string.settings_section_data))
         if (isBackupBusy) {
             Row(
                 modifier = Modifier
@@ -297,41 +298,41 @@ fun SettingsScreen(
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(Spacing.s))
-                Text("Working…", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.settings_working_label), style = MaterialTheme.typography.bodyMedium)
             }
         }
         DataActionRow(
-            label = "Export backup",
-            description = "Save all songs and practice data to a JSON file",
-            buttonText = "Export",
+            label = stringResource(R.string.settings_export_backup_label),
+            description = stringResource(R.string.settings_export_backup_description),
+            buttonText = stringResource(R.string.settings_export_button),
             enabled = !isBackupBusy,
             onClick = { exportLauncher.launch("glissanki-backup-v1-$today.json") },
         )
         DataActionRow(
-            label = "Import backup",
-            description = "Restore from a backup file (replaces all current data)",
-            buttonText = "Import",
+            label = stringResource(R.string.settings_import_backup_label),
+            description = stringResource(R.string.settings_import_backup_description),
+            buttonText = stringResource(R.string.settings_import_action),
             enabled = !isBackupBusy,
             onClick = { importLauncher.launch(arrayOf("application/json")) },
         )
         DataActionRow(
-            label = "Reset schedule",
-            description = "Regenerate today's pending tasks from current repertoire and settings",
-            buttonText = "Reset",
+            label = stringResource(R.string.settings_reset_schedule_label),
+            description = stringResource(R.string.settings_reset_schedule_description),
+            buttonText = stringResource(R.string.settings_reset_button),
             enabled = !isBackupBusy,
             onClick = { backupViewModel.requestDataAction(DataAction.RESET_SCHEDULE) },
         )
         DataActionRow(
-            label = "Delete practice history",
-            description = "Permanently delete all practice logs and mastery history",
-            buttonText = "Delete",
+            label = stringResource(R.string.settings_delete_history_label),
+            description = stringResource(R.string.settings_delete_history_description),
+            buttonText = stringResource(R.string.settings_delete_button),
             enabled = !isBackupBusy,
             onClick = { backupViewModel.requestDataAction(DataAction.DELETE_HISTORY) },
         )
         DataActionRow(
-            label = "Delete all data",
-            description = "Permanently delete all songs, logs, history, and scheduled tasks",
-            buttonText = "Delete",
+            label = stringResource(R.string.settings_delete_all_label),
+            description = stringResource(R.string.settings_delete_all_description),
+            buttonText = stringResource(R.string.settings_delete_button),
             enabled = !isBackupBusy,
             onClick = { backupViewModel.requestDataAction(DataAction.DELETE_ALL) },
         )
@@ -353,12 +354,12 @@ private fun NotificationBlockedWarning(onOpenSettings: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Notifications are blocked in system settings — reminders won't appear.",
+            text = stringResource(R.string.settings_notifications_blocked_warning),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onOpenSettings) { Text("Open settings") }
+        TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_open_system_settings_button)) }
     }
 }
 
@@ -431,7 +432,7 @@ private fun PalettePickerSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelectPalette(palette.id) }
+                    .clickable(role = Role.RadioButton) { onSelectPalette(palette.id) }
                     .padding(horizontal = Spacing.s, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -499,21 +500,23 @@ private fun VacationDatesRow(
     var showStartPicker by rememberSaveable { mutableStateOf(false) }
     var showEndPicker by rememberSaveable { mutableStateOf(false) }
 
+    val notSetLabel = stringResource(R.string.settings_date_not_set)
+
     // Start date row
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { showStartPicker = true }
+            .clickable(role = Role.Button) { showStartPicker = true }
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Start date",
+            text = stringResource(R.string.settings_vacation_start_date_label),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = startDate?.toString() ?: "Not set",
+            text = startDate?.toString() ?: notSetLabel,
             style = MaterialTheme.typography.bodyLarge,
             color = if (startDate != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -524,17 +527,17 @@ private fun VacationDatesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { showEndPicker = true }
+            .clickable(role = Role.Button) { showEndPicker = true }
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "End date",
+            text = stringResource(R.string.settings_vacation_end_date_label),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = endDate?.toString() ?: "Not set",
+            text = endDate?.toString() ?: notSetLabel,
             style = MaterialTheme.typography.bodyLarge,
             color = if (endDate != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -563,10 +566,10 @@ private fun VacationDatesRow(
                     onRetry()
                     onDatesChanged(picked, endDate)
                     showStartPicker = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.settings_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showStartPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showStartPicker = false }) { Text(stringResource(R.string.settings_cancel)) }
             },
         ) {
             DatePicker(state = startState)
@@ -583,10 +586,10 @@ private fun VacationDatesRow(
                     onRetry()
                     onDatesChanged(startDate, picked)
                     showEndPicker = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.settings_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showEndPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showEndPicker = false }) { Text(stringResource(R.string.settings_cancel)) }
             },
         ) {
             DatePicker(state = endState)

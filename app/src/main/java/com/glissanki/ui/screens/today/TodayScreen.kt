@@ -49,10 +49,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
@@ -116,10 +122,11 @@ fun TodayScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
-        viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+        viewModel.events.collect { msgResId -> snackbarHostState.showSnackbar(context.getString(msgResId)) }
     }
 
     // Re-reads the clock on resume so returning to the app after midnight rolls `today` over
@@ -135,10 +142,10 @@ fun TodayScreen(
     // Phase D — replace raw AlertDialog with ConfirmDialog for timer-already-active warning
     pendingTimerTaskId?.let { taskId ->
         ConfirmDialog(
-            title = "Timer already active",
-            body = "A practice timer is already running. Cancel it and start a new one?",
-            confirmLabel = "Cancel timer & start",
-            dismissLabel = "Keep current timer",
+            title = stringResource(R.string.today_timer_active_title),
+            body = stringResource(R.string.today_timer_active_body),
+            confirmLabel = stringResource(R.string.today_timer_active_confirm),
+            dismissLabel = stringResource(R.string.today_timer_active_dismiss),
             onConfirm = {
                 viewModel.cancelActiveTimer()
                 viewModel.stageTimerTask(taskId)
@@ -166,13 +173,16 @@ fun TodayScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Today") },
+                title = { Text(stringResource(R.string.today_title)) },
                 actions = {
                     if (streak > 0) {
+                        val streakDescription = stringResource(R.string.today_streak_days_description, streak)
                         Text(
-                            text = "🔥 $streak",
+                            text = stringResource(R.string.today_streak_flame, streak),
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(end = Spacing.screenHorizontal),
+                            modifier = Modifier
+                                .padding(end = Spacing.screenHorizontal)
+                                .clearAndSetSemantics { contentDescription = streakDescription },
                         )
                     }
                 },
@@ -240,13 +250,16 @@ private fun DateNavigationRow(
         IconButton(onClick = onPrevious) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Previous day",
+                contentDescription = stringResource(R.string.today_nav_previous_day),
             )
         }
 
         val dateLabel = when (date) {
-            today -> "Today · ${date.format(shortDateFormatter)}"
-            today.minusDays(1) -> "Yesterday · ${date.format(shortDateFormatter)}"
+            today -> stringResource(R.string.today_date_today_format, date.format(shortDateFormatter))
+            today.minusDays(1) -> stringResource(
+                R.string.today_date_yesterday_format,
+                date.format(shortDateFormatter),
+            )
             else -> date.format(shortDateFormatter)
         }
         Text(
@@ -257,7 +270,7 @@ private fun DateNavigationRow(
         )
 
         if (date != today) {
-            TextButton(onClick = onToday) { Text("Today") }
+            TextButton(onClick = onToday) { Text(stringResource(R.string.today_nav_jump_today)) }
         } else {
             Spacer(modifier = Modifier.width(Spacing.controlWidth))
         }
@@ -265,7 +278,7 @@ private fun DateNavigationRow(
         IconButton(onClick = onNext) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                contentDescription = "Next day",
+                contentDescription = stringResource(R.string.today_nav_next_day),
             )
         }
     }
@@ -393,7 +406,7 @@ private fun FutureDayContent(
     if (forecast.isEmpty()) {
         EmptyState(
             icon = Icons.Outlined.CalendarToday,
-            title = "No sessions forecast for this day",
+            title = stringResource(R.string.today_forecast_empty),
         )
     } else {
         LazyColumn(
@@ -401,7 +414,7 @@ private fun FutureDayContent(
             contentPadding = PaddingValues(vertical = Spacing.s),
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
-            item { SectionHeader("Forecast") }
+            item { SectionHeader(stringResource(R.string.today_section_forecast)) }
             itemsIndexed(
                 items = forecast,
                 // Indexed rather than content-keyed: a scheduleDoubleSessions song can produce
@@ -458,7 +471,7 @@ private fun PastOrTodayContent(
 
         // Scheduled sessions
         if (scheduledTasks.isNotEmpty()) {
-            item { SectionHeader("Scheduled") }
+            item { SectionHeader(stringResource(R.string.today_section_scheduled)) }
             itemsIndexed(scheduledTasks, key = { _, task -> task.id }) { index, task ->
                 ScheduledTaskRow(
                     task = task,
@@ -476,7 +489,7 @@ private fun PastOrTodayContent(
 
         // Completed practice logs
         if (logs.isNotEmpty()) {
-            item { SectionHeader("Completed") }
+            item { SectionHeader(stringResource(R.string.today_section_completed)) }
             items(logs, key = { it.id }) { log ->
                 LogRow(
                     log = log,
@@ -489,7 +502,7 @@ private fun PastOrTodayContent(
 
         // Deferred / missed / cancelled tasks
         if (inactiveTasks.isNotEmpty()) {
-            item { SectionHeader("Other") }
+            item { SectionHeader(stringResource(R.string.today_section_other)) }
             items(inactiveTasks, key = { it.id }) { task ->
                 InactiveTaskRow(
                     task = task,
@@ -506,7 +519,11 @@ private fun PastOrTodayContent(
                 // height. fillParentMaxHeight() measures against the list's own viewport instead.
                 EmptyState(
                     icon = Icons.Outlined.CalendarToday,
-                    title = if (isToday) "Nothing scheduled yet" else "No sessions on this day",
+                    title = if (isToday) {
+                        stringResource(R.string.today_empty_today)
+                    } else {
+                        stringResource(R.string.today_empty_past)
+                    },
                     modifier = Modifier
                         .fillParentMaxHeight(0.6f)
                         .padding(vertical = Spacing.l),
@@ -528,15 +545,15 @@ private fun PastOrTodayContent(
                     OutlinedButton(
                         onClick = onAddNextRecommended,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add next recommended") }
+                    ) { Text(stringResource(R.string.today_action_add_next_recommended)) }
                     OutlinedButton(
                         onClick = onAddCustomSong,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add custom song") }
+                    ) { Text(stringResource(R.string.today_action_add_custom_song)) }
                     OutlinedButton(
                         onClick = onLogUnscheduled,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Log unscheduled practice") }
+                    ) { Text(stringResource(R.string.today_action_log_unscheduled)) }
                 }
             }
         } else {
@@ -547,7 +564,7 @@ private fun PastOrTodayContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Spacing.screenHorizontal),
-                ) { Text("Log practice") }
+                ) { Text(stringResource(R.string.today_action_log_practice)) }
             }
         }
 
@@ -571,10 +588,11 @@ private fun ScheduledTaskRow(
     onStartTimer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val unknownSongLabel = stringResource(R.string.today_song_unknown)
     val taskSongs = task.songs.mapNotNull { s -> songsById[s.songId] }
     val songTitles = taskSongs
         .map { it.title }
-        .ifEmpty { listOf("Unknown song") }
+        .ifEmpty { listOf(unknownSongLabel) }
         .joinToString(", ")
     val aggregateLevel = taskSongs.aggregateMasteryLevel()
     val totalMinutes = task.songs.sumOf { it.allocatedMinutes }
@@ -621,26 +639,26 @@ private fun ScheduledTaskRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (task.isOptionalReview) {
-                        StatusChip(text = "Optional review", tone = StatusChipTone.Muted)
+                        StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
                     }
                 }
             }
 
             if (isToday) {
                 if (task.isOptionalReview) {
-                    TextButton(onClick = onSkip) { Text("Skip") }
+                    TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
                 } else {
                     IconButton(onClick = onDefer) {
                         Icon(
                             imageVector = Icons.Default.Schedule,
-                            contentDescription = "Defer",
+                            contentDescription = stringResource(R.string.today_action_defer_description),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     IconButton(onClick = onStartTimer) {
                         Icon(
                             imageVector = Icons.Default.Timer,
-                            contentDescription = "Timer",
+                            contentDescription = stringResource(R.string.today_action_timer_description),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -654,7 +672,7 @@ private fun ScheduledTaskRow(
                             modifier = Modifier.size(ButtonDefaults.IconSize),
                         )
                         Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-                        Text("Complete")
+                        Text(stringResource(R.string.today_action_complete))
                     }
                 }
             }
@@ -670,7 +688,11 @@ private fun LogRow(
     modifier: Modifier = Modifier,
 ) {
     val song = log.songId?.let { songsById[it] }
-    val title = song?.title ?: if (log.songId == null) "Log time only" else "Unknown song"
+    val title = song?.title ?: if (log.songId == null) {
+        stringResource(R.string.today_log_time_only)
+    } else {
+        stringResource(R.string.today_song_unknown)
+    }
 
     GlissankiCard(
         onClick = onClick,
@@ -705,7 +727,7 @@ private fun LogRow(
                 )
                 RatingChip(rating = log.rating)
                 if (!log.wasScheduled) {
-                    StatusChip(text = "Unscheduled", tone = StatusChipTone.Neutral)
+                    StatusChip(text = stringResource(R.string.today_status_unscheduled), tone = StatusChipTone.Neutral)
                 }
             }
             if (log.notes.isNotBlank()) {
@@ -725,16 +747,17 @@ private fun InactiveTaskRow(
     songsById: Map<String, Song>,
     modifier: Modifier = Modifier,
 ) {
+    val unknownSongLabel = stringResource(R.string.today_song_unknown)
     val taskSongs = task.songs.mapNotNull { s -> songsById[s.songId] }
     val songTitles = taskSongs
         .map { it.title }
-        .ifEmpty { listOf("Unknown song") }
+        .ifEmpty { listOf(unknownSongLabel) }
         .joinToString(", ")
     val aggregateLevel = taskSongs.aggregateMasteryLevel()
     val statusLabel = when (task.status) {
-        ScheduledTaskStatus.DEFERRED -> "Deferred"
-        ScheduledTaskStatus.MISSED -> "Missed"
-        ScheduledTaskStatus.CANCELLED -> "Skipped"
+        ScheduledTaskStatus.DEFERRED -> stringResource(R.string.today_status_deferred)
+        ScheduledTaskStatus.MISSED -> stringResource(R.string.today_status_missed)
+        ScheduledTaskStatus.CANCELLED -> stringResource(R.string.today_status_cancelled)
         else -> ""
     }
 
@@ -777,10 +800,11 @@ private fun ForecastSessionRow(
     songsById: Map<String, Song>,
     modifier: Modifier = Modifier,
 ) {
+    val unknownSongLabel = stringResource(R.string.today_song_unknown)
     val draftSongs = draft.songs.mapNotNull { s -> songsById[s.songId] }
     val titles = draftSongs
         .map { it.title }
-        .ifEmpty { listOf("Unknown song") }
+        .ifEmpty { listOf(unknownSongLabel) }
         .joinToString(", ")
     val aggregateLevel = draftSongs.aggregateMasteryLevel()
 
@@ -815,7 +839,7 @@ private fun ForecastSessionRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (draft.isOptionalReview) {
-                    StatusChip(text = "Optional review", tone = StatusChipTone.Muted)
+                    StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
                 }
             }
         }
@@ -839,11 +863,11 @@ private fun SongPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add custom song") },
+        title = { Text(stringResource(R.string.today_dialog_add_custom_song_title)) },
         text = {
             if (songs.isEmpty()) {
                 Text(
-                    text = "No active songs available.",
+                    text = stringResource(R.string.today_dialog_no_active_songs),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -855,7 +879,7 @@ private fun SongPickerDialog(
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelect(song.id) }
+                                .clickable(role = Role.Button) { onSelect(song.id) }
                                 .padding(vertical = Spacing.m),
                         )
                         HorizontalDivider()
@@ -864,7 +888,7 @@ private fun SongPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.today_action_cancel)) }
         },
     )
 }

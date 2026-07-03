@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.util.formatMinutes
@@ -31,15 +33,13 @@ import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import java.time.format.DateTimeFormatter
 
-private const val NO_SONG_LABEL = "No song (log time only)"
-
 /**
  * Dialog for editing an existing [com.glissanki.domain.model.PracticeLog].
  *
  * Stateless: all field state (including the nested delete-confirmation) lives in the caller's
  * [EditLogForm], which is what makes this dialog rotation-safe (report §4.1).
  *
- * **Editable fields:** Song (dropdown, including "$NO_SONG_LABEL"), Rating (segmented), Mastery
+ * **Editable fields:** Song (dropdown, including a "no song" option), Rating (segmented), Mastery
  * level after (dropdown, hidden when no song is selected), Notes.
  * **Read-only (shown for context):** Practice date, Duration.
  * **Not shown:** Date/time of session, scheduled flag — not meaningful to edit.
@@ -68,35 +68,39 @@ internal fun EditLogDialog(
     onDismiss: () -> Unit,
 ) {
     val log = state.log
+    val noSongLabel = stringResource(R.string.edit_log_dialog_no_song_label)
+    val deleteLabel = stringResource(R.string.edit_log_dialog_delete)
+    val cancelLabel = stringResource(R.string.edit_log_dialog_cancel)
 
     if (state.showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = onCancelDelete,
-            title = { Text("Delete this log?") },
-            text = { Text("This permanently removes the practice record.") },
+            title = { Text(stringResource(R.string.edit_log_dialog_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.edit_log_dialog_delete_confirm_text)) },
             confirmButton = {
                 TextButton(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
-                ) { Text("Delete") }
+                ) { Text(deleteLabel) }
             },
             dismissButton = {
-                TextButton(onClick = onCancelDelete) { Text("Cancel") }
+                TextButton(onClick = onCancelDelete) { Text(cancelLabel) }
             },
         )
     }
 
     val selectedSongTitle = if (state.songId == null) {
-        NO_SONG_LABEL
+        noSongLabel
     } else {
-        songs.firstOrNull { it.id == state.songId }?.title ?: "Unknown song"
+        songs.firstOrNull { it.id == state.songId }?.title
+            ?: stringResource(R.string.edit_log_dialog_unknown_song)
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit log") },
+        title = { Text(stringResource(R.string.edit_log_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -104,7 +108,11 @@ internal fun EditLogDialog(
             ) {
                 // Date + duration — read-only context line
                 Text(
-                    text = "${formatDate(log)} · ${formatMinutes(log.durationMinutes)}",
+                    text = stringResource(
+                        R.string.edit_log_dialog_date_duration_format,
+                        formatDate(log),
+                        formatMinutes(log.durationMinutes),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -118,7 +126,7 @@ internal fun EditLogDialog(
                         value = selectedSongTitle,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Song") },
+                        label = { Text(stringResource(R.string.edit_log_dialog_song_label)) },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = state.songDropdownExpanded)
                         },
@@ -132,7 +140,7 @@ internal fun EditLogDialog(
                         onDismissRequest = { onSongDropdownExpandedChange(false) },
                     ) {
                         DropdownMenuItem(
-                            text = { Text(NO_SONG_LABEL) },
+                            text = { Text(noSongLabel) },
                             onClick = { onSelectSong(null) },
                             contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                         )
@@ -147,7 +155,10 @@ internal fun EditLogDialog(
                 }
 
                 // Rating
-                Text(text = "Rating", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = stringResource(R.string.edit_log_dialog_rating_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SessionRating.entries.forEachIndexed { index, r ->
                         SegmentedButton(
@@ -176,7 +187,7 @@ internal fun EditLogDialog(
                 OutlinedTextField(
                     value = state.notes,
                     onValueChange = onNotesChange,
-                    label = { Text("Notes") },
+                    label = { Text(stringResource(R.string.edit_log_dialog_notes_label)) },
                     colors = glissankiTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
@@ -184,7 +195,7 @@ internal fun EditLogDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave) { Text("Save") }
+            TextButton(onClick = onSave) { Text(stringResource(R.string.edit_log_dialog_save)) }
         },
         dismissButton = {
             Row {
@@ -193,11 +204,11 @@ internal fun EditLogDialog(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
-                ) { Text("Delete") }
+                ) { Text(deleteLabel) }
                 TextButton(
                     modifier = Modifier.padding(start = Spacing.xs),
                     onClick = onDismiss,
-                ) { Text("Cancel") }
+                ) { Text(cancelLabel) }
             }
         },
     )

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glissanki.R
 import com.glissanki.data.repository.BackupRepository
 import com.glissanki.domain.backup.GlissankiBackup
 import com.glissanki.ui.util.glissankiViewModelFactory
@@ -68,6 +69,9 @@ class BackupViewModel(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    private fun getString(@androidx.annotation.StringRes resId: Int): String =
+        getApplication<Application>().getString(resId)
+
     // ─────────────────────────────────────────────────────────────────────────
     // Export
     // ─────────────────────────────────────────────────────────────────────────
@@ -85,9 +89,9 @@ class BackupViewModel(
                     } ?: error("Cannot open output stream for URI: $uri")
                 }
             }.onSuccess {
-                _state.value = State.Success("Backup exported successfully.")
+                _state.value = State.Success(getString(R.string.backup_export_success))
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Export failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_export_failed_default))
             }
         }
     }
@@ -114,7 +118,7 @@ class BackupViewModel(
                     logCount = backup.practiceLogs.size,
                 )
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Invalid backup file.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_import_invalid_default))
             }
         }
     }
@@ -126,9 +130,9 @@ class BackupViewModel(
             runCatching {
                 backupRepository.importBackup(pending.backup)
             }.onSuccess {
-                _state.value = State.Success("Backup imported successfully.")
+                _state.value = State.Success(getString(R.string.backup_import_success))
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Import failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
             }
         }
     }
@@ -137,7 +141,7 @@ class BackupViewModel(
     // Destructive data tools
     // ─────────────────────────────────────────────────────────────────────────
 
-    private val exportNudge = " Export a backup first if you want to keep this data."
+    private val exportNudge get() = getString(R.string.backup_export_nudge)
 
     /**
      * Moves to [State.ConfirmDestructive] so the UI can display a warning dialog.
@@ -147,26 +151,21 @@ class BackupViewModel(
         _state.value = when (action) {
             DataAction.RESET_SCHEDULE -> State.ConfirmDestructive(
                 action = action,
-                title = "Reset today's schedule?",
-                message = "The current pending schedule will be cleared and regenerated " +
-                    "from your repertoire and settings. Completed and missed tasks are unaffected.",
-                confirmLabel = "Reset",
+                title = getString(R.string.backup_reset_schedule_title),
+                message = getString(R.string.backup_reset_schedule_message),
+                confirmLabel = getString(R.string.backup_reset_schedule_confirm),
             )
             DataAction.DELETE_HISTORY -> State.ConfirmDestructive(
                 action = action,
-                title = "Delete practice history?",
-                message = "All practice logs and mastery-history entries will be permanently " +
-                    "deleted. Your songs and their current mastery levels are preserved." +
-                    exportNudge,
-                confirmLabel = "Delete",
+                title = getString(R.string.backup_delete_history_title),
+                message = getString(R.string.backup_delete_history_message) + exportNudge,
+                confirmLabel = getString(R.string.backup_delete_confirm),
             )
             DataAction.DELETE_ALL -> State.ConfirmDestructive(
                 action = action,
-                title = "Delete all data?",
-                message = "All songs, practice logs, mastery history, and scheduled tasks " +
-                    "will be permanently deleted. Settings are kept." +
-                    exportNudge,
-                confirmLabel = "Delete",
+                title = getString(R.string.backup_delete_all_title),
+                message = getString(R.string.backup_delete_all_message) + exportNudge,
+                confirmLabel = getString(R.string.backup_delete_confirm),
             )
         }
     }
@@ -187,12 +186,12 @@ class BackupViewModel(
                 }
             }.onSuccess {
                 _state.value = when (pending.action) {
-                    DataAction.RESET_SCHEDULE -> State.Success("Schedule regenerated.")
-                    DataAction.DELETE_HISTORY -> State.Success("Practice history deleted.")
-                    DataAction.DELETE_ALL -> State.Success("All data deleted.")
+                    DataAction.RESET_SCHEDULE -> State.Success(getString(R.string.backup_reset_schedule_success))
+                    DataAction.DELETE_HISTORY -> State.Success(getString(R.string.backup_delete_history_success))
+                    DataAction.DELETE_ALL -> State.Success(getString(R.string.backup_delete_all_success))
                 }
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Operation failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
             }
         }
     }

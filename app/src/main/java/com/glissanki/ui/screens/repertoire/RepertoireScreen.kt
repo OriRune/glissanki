@@ -35,8 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.components.DifficultyChip
@@ -73,12 +76,12 @@ fun RepertoireScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Repertoire") },
+                title = { Text(stringResource(R.string.repertoire_title)) },
                 actions = {
                     IconButton(onClick = { sortMenuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Filled.Sort,
-                            contentDescription = "Sort / group",
+                            contentDescription = stringResource(R.string.repertoire_sort_group_description),
                         )
                     }
                     DropdownMenu(
@@ -111,7 +114,10 @@ fun RepertoireScreen(
         },
         floatingActionButton = {
             FloatingActionButton(onClick = onAddSong) {
-                Icon(imageVector = Icons.Filled.Add, contentDescription = "Add song")
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.repertoire_add_song_description),
+                )
             }
         },
     ) { innerPadding ->
@@ -127,8 +133,8 @@ fun RepertoireScreen(
         if (activeSongs.isEmpty() && (retiredSongs == null || retiredSongs!!.isEmpty())) {
             EmptyState(
                 icon = Icons.Outlined.LibraryMusic,
-                title = "No songs yet",
-                body = "Tap + to add your first piece.",
+                title = stringResource(R.string.repertoire_empty_title),
+                body = stringResource(R.string.repertoire_empty_body),
                 modifier = Modifier.padding(innerPadding),
             )
             return@Scaffold
@@ -137,11 +143,11 @@ fun RepertoireScreen(
         LazyColumn(contentPadding = innerPadding) {
 
             // ── Active section ─────────────────────────────────────────────
-            item { SectionHeader(title = "Active") }
+            item { SectionHeader(title = stringResource(R.string.repertoire_section_active)) }
             if (activeSongs.isEmpty()) {
                 item {
                     Text(
-                        text = "No active songs.",
+                        text = stringResource(R.string.repertoire_no_active_songs),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(
@@ -178,7 +184,7 @@ fun RepertoireScreen(
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically(),
                     ) {
-                        SectionHeader(title = "Retired")
+                        SectionHeader(title = stringResource(R.string.repertoire_section_retired))
                     }
                 }
                 items(retired, key = { "r_${it.id}" }) { song ->
@@ -203,7 +209,7 @@ private fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifi
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),

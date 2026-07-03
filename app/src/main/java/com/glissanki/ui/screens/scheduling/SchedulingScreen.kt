@@ -22,8 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
@@ -67,7 +69,7 @@ fun SchedulingScreen(
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Schedule") }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.scheduling_title)) }) },
     ) { innerPadding ->
         // Phase B — null = loading (true tri-state; no false-empty flash)
         // Phase F — Crossfade between loading and content
@@ -107,7 +109,7 @@ fun SchedulingScreen(
 @Composable
 private fun WeekHeader(startDate: LocalDate) {
     Text(
-        text = "Week of ${startDate.format(weekHeaderFormatter)}",
+        text = stringResource(R.string.scheduling_week_of, startDate.format(weekHeaderFormatter)),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -133,9 +135,11 @@ private fun ForecastDayRow(
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m - Spacing.xs),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        val dayLabel = buildString {
-            append(day.date.format(dayFormatter))
-            if (day.date == today) append(" · Today")
+        val formattedDay = day.date.format(dayFormatter)
+        val dayLabel = if (day.date == today) {
+            stringResource(R.string.scheduling_day_today_format, formattedDay)
+        } else {
+            formattedDay
         }
         Text(
             text = dayLabel,
@@ -150,17 +154,17 @@ private fun ForecastDayRow(
             // Vacation days are labelled regardless of isPracticeDay — a vacation day that falls
             // on a practice weekday has isPracticeDay=true, isVacationDay=true, sessions=[].
             day.isVacationDay -> Text(
-                text = "Vacation",
+                text = stringResource(R.string.scheduling_vacation),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             !day.isPracticeDay -> Text(
-                text = "Rest day",
+                text = stringResource(R.string.scheduling_rest_day),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             day.sessions.isEmpty() -> Text(
-                text = "No sessions forecast",
+                text = stringResource(R.string.scheduling_no_sessions_forecast),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -182,8 +186,8 @@ private fun ForecastSessionRow(
 ) {
     val titles = draft.songs
         .mapNotNull { s -> songsById[s.songId]?.title }
-        .joinToString(" + ")
-        .ifBlank { "Unknown song" }
+        .joinToString(stringResource(R.string.scheduling_song_separator))
+        .ifBlank { stringResource(R.string.scheduling_unknown_song) }
 
     Column(
         modifier = Modifier
@@ -200,7 +204,7 @@ private fun ForecastSessionRow(
             )
             if (draft.isOptionalReview) {
                 Text(
-                    text = "Review",
+                    text = stringResource(R.string.scheduling_review_tag),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

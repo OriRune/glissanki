@@ -44,6 +44,12 @@ android {
 
     buildTypes {
         release {
+            // R8 stays off (M31, report §5): this is a local-first, single-APK, personal-use app
+            // with no distribution-size or code-obfuscation pressure, so shrinking buys little.
+            // Enabling it would put backup export/import (kotlinx.serialization) and every Room
+            // migration at regression risk for no user-visible benefit right now. Keep rules for
+            // both are staged (untested but tested-shape) in app/proguard-rules.pro so the day
+            // this flips on, the known-risky surface is already covered — see that file's header.
             optimization {
                 enable = false
             }

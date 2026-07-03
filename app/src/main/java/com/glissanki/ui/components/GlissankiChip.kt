@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.glissanki.R
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.ui.theme.glissanki
 
@@ -84,7 +86,7 @@ internal fun InfoChip(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun DifficultyChip(difficulty: Int, modifier: Modifier = Modifier) {
     GlissankiChip(
-        text     = "Difficulty $difficulty/5",
+        text     = stringResource(R.string.chip_difficulty, difficulty),
         modifier = modifier,
     )
 }

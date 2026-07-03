@@ -1,5 +1,6 @@
 package com.glissanki.ui.common
 
+import androidx.annotation.StringRes
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -8,19 +9,21 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * Lightweight one-shot event channel for surfacing user-facing messages via Snackbar.
  *
  * ViewModels hold one instance and expose [events]; screens collect it in a
- * [LaunchedEffect] and forward each message to the root [SnackbarHostState].
+ * [LaunchedEffect], resolve the string resource, and forward it to the root [SnackbarHostState].
+ * Carries a [StringRes] id rather than a resolved [String] since [ViewModel]s have no [Context]
+ * to call `getString` with.
  *
  * Usage in a ViewModel:
  * ```
  * private val snackbar = SnackbarEvents()
- * val events: Flow<String> get() = snackbar.events
+ * val events: Flow<Int> get() = snackbar.events
  *
  * fun doSomething() {
  *     viewModelScope.launch {
  *         try {
  *             repository.doWork()
  *         } catch (e: Exception) {
- *             snackbar.tryEmit("Couldn't complete action")
+ *             snackbar.tryEmit(R.string.err_action_failed)
  *         }
  *     }
  * }
@@ -28,18 +31,18 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * Usage in a Composable:
  * ```
  * LaunchedEffect(vm) {
- *     vm.events.collect { snackbarHostState.showSnackbar(it) }
+ *     vm.events.collect { snackbarHostState.showSnackbar(context.getString(it)) }
  * }
  * ```
  */
 class SnackbarEvents {
-    private val _channel = Channel<String>(Channel.BUFFERED)
+    private val _channel = Channel<Int>(Channel.BUFFERED)
 
-    /** Stream of one-shot snackbar messages. */
-    val events: Flow<String> = _channel.receiveAsFlow()
+    /** Stream of one-shot snackbar message resource ids. */
+    val events: Flow<Int> = _channel.receiveAsFlow()
 
-    /** Emits [message] without suspending. Safe to call from any coroutine. */
-    fun tryEmit(message: String) {
-        _channel.trySend(message)
+    /** Emits [messageResId] without suspending. Safe to call from any coroutine. */
+    fun tryEmit(@StringRes messageResId: Int) {
+        _channel.trySend(messageResId)
     }
 }

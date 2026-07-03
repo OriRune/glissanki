@@ -3,6 +3,7 @@ package com.glissanki.ui.screens.today
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.glissanki.R
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -76,7 +77,7 @@ class TodayViewModel(
     private val snackbar = SnackbarEvents()
 
     /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
-    val events: Flow<String> get() = snackbar.events
+    val events: Flow<Int> get() = snackbar.events
 
     private val _today = MutableStateFlow(LocalDate.now())
 
@@ -321,7 +322,7 @@ class TodayViewModel(
                 completePracticeSession.completeScheduled(task, completions)
                 completionForm.dismiss()
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't complete session")
+                snackbar.tryEmit(R.string.err_complete_session)
             }
         }
     }
@@ -340,7 +341,7 @@ class TodayViewModel(
             try {
                 practiceLogRepository.updatePracticeLog(log)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't save log changes")
+                snackbar.tryEmit(R.string.err_save_log_changes)
             }
         }
     }
@@ -354,7 +355,7 @@ class TodayViewModel(
             try {
                 practiceLogRepository.deletePracticeLog(id)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't delete log")
+                snackbar.tryEmit(R.string.err_delete_log)
             }
         }
     }
@@ -365,7 +366,7 @@ class TodayViewModel(
             try {
                 scheduleRepository.markDeferred(taskId)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't defer session")
+                snackbar.tryEmit(R.string.err_defer_session)
             }
         }
     }
@@ -381,7 +382,7 @@ class TodayViewModel(
             try {
                 scheduleRepository.markCancelled(taskId)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't skip review")
+                snackbar.tryEmit(R.string.err_skip_review)
             }
         }
     }
@@ -403,7 +404,7 @@ class TodayViewModel(
                 val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
                 insertManualTask(topSong.songId, input.settings.sessionLengthMinutes, today)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't add session")
+                snackbar.tryEmit(R.string.err_add_session)
             }
         }
     }
@@ -417,7 +418,7 @@ class TodayViewModel(
                 val settings = settingsRepository.settings.first()
                 insertManualTask(songId, settings.sessionLengthMinutes)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't add session")
+                snackbar.tryEmit(R.string.err_add_session)
             }
         }
     }
@@ -443,7 +444,7 @@ class TodayViewModel(
             try {
                 completePracticeSession.logUnscheduled(songId, durationMinutes, rating, notes, date, masteryLevelAfter, needsMoreFrequentPractice)
             } catch (e: Exception) {
-                snackbar.tryEmit("Couldn't log practice")
+                snackbar.tryEmit(R.string.err_log_practice)
             }
         }
     }

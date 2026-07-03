@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.ui.theme.Spacing
@@ -45,19 +47,26 @@ internal fun CompletionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val songTitles = state.slots.joinToString(", ") { it.title }.ifBlank { "Unknown song" }
+    val unknownSongLabel = stringResource(R.string.completion_dialog_unknown_song)
+    val songTitles = state.slots.joinToString(", ") { it.title }.ifBlank { unknownSongLabel }
     val isGrouped = state.slots.size > 1
+    val needsMoreFrequentPracticeLabel =
+        stringResource(R.string.completion_dialog_needs_more_frequent_practice)
+    val notesLabel = stringResource(R.string.completion_dialog_notes_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Complete: $songTitles") },
+        title = { Text(stringResource(R.string.completion_dialog_title_format, songTitles)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 if (!isGrouped) {
-                    Text(text = "How did it go?", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = stringResource(R.string.completion_dialog_how_did_it_go),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 state.slots.forEachIndexed { index, slot ->
                     if (isGrouped) {
@@ -88,14 +97,14 @@ internal fun CompletionDialog(
                         }
                     }
                     SwitchRow(
-                        label = "Needs more frequent practice",
+                        label = needsMoreFrequentPracticeLabel,
                         checked = slot.needsMoreFrequentPractice,
                         onCheckedChange = { onNeedsMoreFrequentPracticeChange(slot.songId, it) },
                     )
                     OutlinedTextField(
                         value = slot.notes,
                         onValueChange = { onNotesChange(slot.songId, it) },
-                        label = { Text("Notes") },
+                        label = { Text(notesLabel) },
                         colors = glissankiTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
@@ -104,10 +113,10 @@ internal fun CompletionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("Complete") }
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.completion_dialog_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.completion_dialog_cancel)) }
         },
     )
 }

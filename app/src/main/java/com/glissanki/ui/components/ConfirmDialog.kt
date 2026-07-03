@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.ui.theme.glissanki
 
 /**
@@ -27,8 +29,8 @@ import com.glissanki.ui.theme.glissanki
 internal fun ConfirmDialog(
     title: String,
     body: String? = null,
-    confirmLabel: String = "Confirm",
-    dismissLabel: String = "Cancel",
+    confirmLabel: String = stringResource(R.string.common_confirm),
+    dismissLabel: String = stringResource(R.string.common_cancel),
     destructive: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,

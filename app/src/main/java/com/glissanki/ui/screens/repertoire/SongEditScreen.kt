@@ -24,11 +24,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.glissanki.ui.components.SwitchRow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.components.AutocompleteTextField
 import com.glissanki.ui.components.MasteryLevelDropdown
@@ -74,22 +77,31 @@ fun SongEditScreen(
     val masteryLevelOrdinal by viewModel.masteryLevel.collectAsStateWithLifecycle()
     val masteryLevel = MasteryLevel.fromLevel(masteryLevelOrdinal)
     val scheduleDoubleSessions by viewModel.scheduleDoubleSessions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
-        viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+        viewModel.events.collect { msgResId -> snackbarHostState.showSnackbar(context.getString(msgResId)) }
     }
 
     // ── Screen ────────────────────────────────────────────────────────────────
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (viewModel.isEdit) "Edit song" else "Add song") },
+                title = {
+                    Text(
+                        if (viewModel.isEdit) {
+                            stringResource(R.string.song_edit_title_edit)
+                        } else {
+                            stringResource(R.string.song_edit_title_add)
+                        },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onDone) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.song_edit_back_description),
                         )
                     }
                 },
@@ -98,7 +110,7 @@ fun SongEditScreen(
                         onClick = { viewModel.save(onSuccess = onDone) },
                         enabled = title.isNotBlank(),
                     ) {
-                        Text("Save")
+                        Text(stringResource(R.string.song_edit_save))
                     }
                 },
             )
@@ -115,7 +127,7 @@ fun SongEditScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { viewModel.setTitle(it) },
-                label = { Text("Title *") },
+                label = { Text(stringResource(R.string.song_edit_label_title)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 colors = glissankiTextFieldColors(),
@@ -128,7 +140,7 @@ fun SongEditScreen(
                 value = composerArtist,
                 onValueChange = { viewModel.setComposerArtist(it) },
                 suggestions = distinctComposers,
-                label = "Composer / artist",
+                label = stringResource(R.string.song_edit_label_composer),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -139,7 +151,7 @@ fun SongEditScreen(
                 value = arranger,
                 onValueChange = { viewModel.setArranger(it) },
                 suggestions = distinctArrangers,
-                label = "Arranger",
+                label = stringResource(R.string.song_edit_label_arranger),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -150,7 +162,7 @@ fun SongEditScreen(
                 value = instrument,
                 onValueChange = { viewModel.setInstrument(it) },
                 suggestions = distinctInstruments,
-                label = "Instrument",
+                label = stringResource(R.string.song_edit_label_instrument),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -158,7 +170,7 @@ fun SongEditScreen(
 
             // ── Difficulty stepper ────────────────────────────────────────────
             StepperRow(
-                label = "Difficulty",
+                label = stringResource(R.string.song_edit_label_difficulty),
                 value = difficulty,
                 unit = null,
                 min = 1,
@@ -179,7 +191,7 @@ fun SongEditScreen(
             // ── Double sessions toggle ────────────────────────────────────────
             Spacer(modifier = Modifier.height(Spacing.xs))
             SwitchRow(
-                label = "Schedule double sessions",
+                label = stringResource(R.string.song_edit_label_schedule_double_sessions),
                 checked = scheduleDoubleSessions,
                 onCheckedChange = { viewModel.setScheduleDoubleSessions(it) },
             )

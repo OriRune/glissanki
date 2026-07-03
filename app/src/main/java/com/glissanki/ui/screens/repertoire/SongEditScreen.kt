@@ -22,10 +22,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.glissanki.ui.components.SwitchRow
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +49,10 @@ import com.glissanki.ui.theme.Spacing
  * Composer, Arranger, and Instrument fields are [AutocompleteTextField]s that suggest
  * previously-entered values as the user types (case-insensitive substring match).
  * In Add mode the Instrument field is pre-filled with the most recently used instrument.
+ *
+ * Draft field state (report §4.1, M27) lives in [SongEditViewModel], backed by a
+ * `SavedStateHandle`, so in-progress input survives rotation and process death — this
+ * composable holds no local draft state of its own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,45 +61,23 @@ fun SongEditScreen(
     onDone: () -> Unit = {},
     viewModel: SongEditViewModel = viewModel(factory = SongEditViewModel.Factory),
 ) {
-    val song by viewModel.song.collectAsStateWithLifecycle()
     val distinctComposers  by viewModel.distinctComposers.collectAsStateWithLifecycle()
     val distinctArrangers  by viewModel.distinctArrangers.collectAsStateWithLifecycle()
     val distinctInstruments by viewModel.distinctInstruments.collectAsStateWithLifecycle()
-    val mostRecentInstrument by viewModel.mostRecentInstrument.collectAsStateWithLifecycle()
+
+    // ── Draft state (owned by the VM — survives rotation and process death) ───────────────────
+    val title by viewModel.title.collectAsStateWithLifecycle()
+    val composerArtist by viewModel.composerArtist.collectAsStateWithLifecycle()
+    val arranger by viewModel.arranger.collectAsStateWithLifecycle()
+    val instrument by viewModel.instrument.collectAsStateWithLifecycle()
+    val difficulty by viewModel.difficulty.collectAsStateWithLifecycle()
+    val masteryLevelOrdinal by viewModel.masteryLevel.collectAsStateWithLifecycle()
+    val masteryLevel = MasteryLevel.fromLevel(masteryLevelOrdinal)
+    val scheduleDoubleSessions by viewModel.scheduleDoubleSessions.collectAsStateWithLifecycle()
 
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
         viewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
-    }
-
-    // ── Draft state ───────────────────────────────────────────────────────────
-    var title          by remember { mutableStateOf("") }
-    var composerArtist by remember { mutableStateOf("") }
-    var arranger       by remember { mutableStateOf("") }
-    var instrument     by remember { mutableStateOf("") }
-    var difficulty             by remember { mutableIntStateOf(1) }
-    var masteryLevel           by remember { mutableStateOf(MasteryLevel.NEW_UNFAMILIAR) }
-    var scheduleDoubleSessions by remember { mutableStateOf(false) }
-
-    // Edit mode: seed drafts once the song loads (keys on song.id so this runs exactly once).
-    LaunchedEffect(song?.id) {
-        song?.let { s ->
-            title                  = s.title
-            composerArtist         = s.composerArtist
-            arranger               = s.arranger
-            instrument             = s.instrument
-            difficulty             = s.difficulty
-            masteryLevel           = s.masteryLevel
-            scheduleDoubleSessions = s.scheduleDoubleSessions
-        }
-    }
-
-    // Add mode: pre-fill instrument with the most recently used one (seed once, never clobber
-    // user edits — only apply when instrument draft is still blank and we're not in edit mode).
-    LaunchedEffect(mostRecentInstrument) {
-        if (!viewModel.isEdit && instrument.isBlank() && mostRecentInstrument.isNotBlank()) {
-            instrument = mostRecentInstrument
-        }
     }
 
     // ── Screen ────────────────────────────────────────────────────────────────
@@ -116,18 +95,7 @@ fun SongEditScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = {
-                            viewModel.save(
-                                title = title,
-                                composerArtist = composerArtist,
-                                arranger = arranger,
-                                instrument = instrument,
-                                difficulty = difficulty,
-                                masteryLevel = masteryLevel,
-                                scheduleDoubleSessions = scheduleDoubleSessions,
-                                onSuccess = onDone,
-                            )
-                        },
+                        onClick = { viewModel.save(onSuccess = onDone) },
                         enabled = title.isNotBlank(),
                     ) {
                         Text("Save")
@@ -146,7 +114,7 @@ fun SongEditScreen(
             // ── Title ─────────────────────────────────────────────────────────
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { viewModel.setTitle(it) },
                 label = { Text("Title *") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -158,7 +126,7 @@ fun SongEditScreen(
             // ── Composer / artist ─────────────────────────────────────────────
             AutocompleteTextField(
                 value = composerArtist,
-                onValueChange = { composerArtist = it },
+                onValueChange = { viewModel.setComposerArtist(it) },
                 suggestions = distinctComposers,
                 label = "Composer / artist",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -169,7 +137,7 @@ fun SongEditScreen(
             // ── Arranger (optional) ───────────────────────────────────────────
             AutocompleteTextField(
                 value = arranger,
-                onValueChange = { arranger = it },
+                onValueChange = { viewModel.setArranger(it) },
                 suggestions = distinctArrangers,
                 label = "Arranger",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -180,7 +148,7 @@ fun SongEditScreen(
             // ── Instrument ────────────────────────────────────────────────────
             AutocompleteTextField(
                 value = instrument,
-                onValueChange = { instrument = it },
+                onValueChange = { viewModel.setInstrument(it) },
                 suggestions = distinctInstruments,
                 label = "Instrument",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -196,15 +164,15 @@ fun SongEditScreen(
                 min = 1,
                 max = 5,
                 step = 1,
-                onDecrement = { difficulty-- },
-                onIncrement = { difficulty++ },
+                onDecrement = { viewModel.setDifficulty(difficulty - 1) },
+                onIncrement = { viewModel.setDifficulty(difficulty + 1) },
             )
 
             // ── Mastery level dropdown ────────────────────────────────────────
             Spacer(modifier = Modifier.height(Spacing.xs))
             MasteryLevelDropdown(
                 selected = masteryLevel,
-                onSelect = { masteryLevel = it },
+                onSelect = { viewModel.setMasteryLevel(it) },
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -213,7 +181,7 @@ fun SongEditScreen(
             SwitchRow(
                 label = "Schedule double sessions",
                 checked = scheduleDoubleSessions,
-                onCheckedChange = { scheduleDoubleSessions = it },
+                onCheckedChange = { viewModel.setScheduleDoubleSessions(it) },
             )
 
             Spacer(modifier = Modifier.height(Spacing.xl))

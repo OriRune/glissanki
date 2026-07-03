@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,7 +132,7 @@ fun TodayScreen(
     }
 
     // Holds the taskId the user tapped when a timer was already active. Non-null = show dialog.
-    var pendingTimerTaskId by remember { mutableStateOf<String?>(null) }
+    var pendingTimerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Phase D — replace raw AlertDialog with ConfirmDialog for timer-already-active warning
     pendingTimerTaskId?.let { taskId ->
@@ -300,7 +301,7 @@ private fun DayPage(
         val tasks by remember(date) { viewModel.tasksFor(date) }.collectAsStateWithLifecycle(emptyList())
         val logs by remember(date) { viewModel.logsFor(date) }.collectAsStateWithLifecycle(emptyList())
 
-        var showAddCustomSong by remember { mutableStateOf(false) }
+        var showAddCustomSong by rememberSaveable { mutableStateOf(false) }
 
         val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
         val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()

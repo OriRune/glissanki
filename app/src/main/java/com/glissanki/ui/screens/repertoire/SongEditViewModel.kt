@@ -1,5 +1,6 @@
 package com.glissanki.ui.screens.repertoire
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -29,14 +33,19 @@ import kotlinx.coroutines.launch
  * - null → **Add mode**: [isEdit] is false; [song] always emits null.
  * - non-null → **Edit mode**: [isEdit] is true; [song] observes the song reactively.
  *
- * Draft state is held in [SongEditScreen] as local Compose state and seeded once the song
- * loads. This VM only persists data when the user taps Save. Lifecycle actions
- * (Retire/Restore/Delete) live in [SongDetailViewModel].
+ * Draft state (report §4.1, M27) is held **here**, backed by [savedStateHandle], so it survives
+ * both configuration changes and process death — not in [SongEditScreen] as local Compose state.
+ * Edit-mode seeding from Room and add-mode instrument prefill each run **at most once per VM
+ * instance**, gated by a persisted flag in [savedStateHandle] ([KEY_SEEDED] / [KEY_PREFILLED]), so
+ * a VM recreated after process death restores the user's uncommitted edits rather than clobbering
+ * them with the (possibly stale) database value. This VM only persists data when the user taps
+ * Save. Lifecycle actions (Retire/Restore/Delete) live in [SongDetailViewModel].
  */
 class SongEditViewModel(
     private val repo: SongRepository,
     private val settingsRepo: SettingsRepository,
     private val songId: String?,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -60,6 +69,34 @@ class SongEditViewModel(
     } else {
         MutableStateFlow(null)
     }
+
+    // ── Draft state (SavedStateHandle-backed — survives rotation and process death) ────────────
+
+    val title: StateFlow<String> = savedStateHandle.getStateFlow(KEY_TITLE, "")
+    val composerArtist: StateFlow<String> = savedStateHandle.getStateFlow(KEY_COMPOSER, "")
+    val arranger: StateFlow<String> = savedStateHandle.getStateFlow(KEY_ARRANGER, "")
+    val instrument: StateFlow<String> = savedStateHandle.getStateFlow(KEY_INSTRUMENT, "")
+    val difficulty: StateFlow<Int> = savedStateHandle.getStateFlow(KEY_DIFFICULTY, 1)
+    val scheduleDoubleSessions: StateFlow<Boolean> =
+        savedStateHandle.getStateFlow(KEY_SCHEDULE_DOUBLE, false)
+
+    /**
+     * The mastery-level draft, stored as its [MasteryLevel.level] ordinal (a `SavedStateHandle`-
+     * native `Int`) rather than the enum itself. Converting via [MasteryLevel.fromLevel] at the
+     * point of use keeps this a direct, synchronously-updated handle-backed flow — unlike a
+     * `.map { }.stateIn(...)` derived flow, which runs its own collector coroutine and could
+     * observe a stale value for one dispatch cycle immediately after a write.
+     */
+    val masteryLevel: StateFlow<Int> =
+        savedStateHandle.getStateFlow(KEY_MASTERY_LEVEL, MasteryLevel.NEW_UNFAMILIAR.level)
+
+    fun setTitle(value: String) { savedStateHandle[KEY_TITLE] = value }
+    fun setComposerArtist(value: String) { savedStateHandle[KEY_COMPOSER] = value }
+    fun setArranger(value: String) { savedStateHandle[KEY_ARRANGER] = value }
+    fun setInstrument(value: String) { savedStateHandle[KEY_INSTRUMENT] = value }
+    fun setDifficulty(value: Int) { savedStateHandle[KEY_DIFFICULTY] = value }
+    fun setMasteryLevel(value: MasteryLevel) { savedStateHandle[KEY_MASTERY_LEVEL] = value.level }
+    fun setScheduleDoubleSessions(value: Boolean) { savedStateHandle[KEY_SCHEDULE_DOUBLE] = value }
 
     // ── Autocomplete suggestions ───────────────────────────────────────────────
     // Derived from observeAllSongs so no extra DAO queries are needed. The lists
@@ -97,49 +134,73 @@ class SongEditViewModel(
         .map { songs -> songs.maxByOrNull { it.createdAt }?.instrument ?: "" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
+    init {
+        if (isEdit) {
+            // Edit mode: seed drafts from Room exactly once per VM instance. Guarded by
+            // KEY_SEEDED so a VM recreated after process death (handle already populated)
+            // never overwrites a restored, uncommitted edit with the (possibly stale) DB row.
+            viewModelScope.launch {
+                if (savedStateHandle.get<Boolean>(KEY_SEEDED) != true) {
+                    val s = repo.observeSong(songId!!).filterNotNull().first()
+                    savedStateHandle[KEY_TITLE] = s.title
+                    savedStateHandle[KEY_COMPOSER] = s.composerArtist
+                    savedStateHandle[KEY_ARRANGER] = s.arranger
+                    savedStateHandle[KEY_INSTRUMENT] = s.instrument
+                    savedStateHandle[KEY_DIFFICULTY] = s.difficulty
+                    savedStateHandle[KEY_MASTERY_LEVEL] = s.masteryLevel.level
+                    savedStateHandle[KEY_SCHEDULE_DOUBLE] = s.scheduleDoubleSessions
+                    savedStateHandle[KEY_SEEDED] = true
+                }
+            }
+        } else {
+            // Add mode: pre-fill instrument with the most recently used one, exactly once per
+            // VM instance, and only if the draft is still blank — never clobber a restored edit.
+            viewModelScope.launch {
+                if (savedStateHandle.get<Boolean>(KEY_PREFILLED) != true) {
+                    val recent = mostRecentInstrument.filter { it.isNotBlank() }.first()
+                    if (instrument.value.isBlank()) {
+                        savedStateHandle[KEY_INSTRUMENT] = recent
+                    }
+                    savedStateHandle[KEY_PREFILLED] = true
+                }
+            }
+        }
+    }
+
     /**
-     * Persists the form data.
+     * Persists the current draft state.
      * - Add mode: creates a new song via [SongRepository.createSong].
      * - Edit mode: copies the current song with updated fields and calls [SongRepository.updateSong].
-     *   The repo auto-records a mastery-history entry if [masteryLevel] changed.
+     *   The repo auto-records a mastery-history entry if the mastery level changed.
      *
      * [onSuccess] fires only after the write actually succeeds — the screen calls back to
      * navigate away (report §4.2: navigating unconditionally, before the async result was
      * known, unmounted the screen's snackbar collector before a failure could ever show).
      */
-    fun save(
-        title: String,
-        composerArtist: String,
-        arranger: String,
-        instrument: String,
-        difficulty: Int,
-        masteryLevel: MasteryLevel,
-        scheduleDoubleSessions: Boolean = false,
-        onSuccess: () -> Unit = {},
-    ) {
+    fun save(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try {
                 if (!isEdit) {
                     repo.createSong(
-                        title = title,
-                        composerArtist = composerArtist,
-                        instrument = instrument,
-                        difficulty = difficulty,
-                        masteryLevel = masteryLevel,
-                        arranger = arranger,
-                        scheduleDoubleSessions = scheduleDoubleSessions,
+                        title = title.value,
+                        composerArtist = composerArtist.value,
+                        instrument = instrument.value,
+                        difficulty = difficulty.value,
+                        masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
+                        arranger = arranger.value,
+                        scheduleDoubleSessions = scheduleDoubleSessions.value,
                     )
                 } else {
                     val current = song.value ?: return@launch
                     repo.updateSong(
                         current.copy(
-                            title = title,
-                            composerArtist = composerArtist,
-                            arranger = arranger,
-                            instrument = instrument,
-                            difficulty = difficulty,
-                            masteryLevel = masteryLevel,
-                            scheduleDoubleSessions = scheduleDoubleSessions,
+                            title = title.value,
+                            composerArtist = composerArtist.value,
+                            arranger = arranger.value,
+                            instrument = instrument.value,
+                            difficulty = difficulty.value,
+                            masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
+                            scheduleDoubleSessions = scheduleDoubleSessions.value,
                         )
                     )
                 }
@@ -154,14 +215,25 @@ class SongEditViewModel(
         /** Must match [com.glissanki.ui.navigation.Destinations.SONG_EDIT_ARG]. */
         private const val ARG_SONG_ID = "songId"
 
+        private const val KEY_TITLE = "draft_title"
+        private const val KEY_COMPOSER = "draft_composerArtist"
+        private const val KEY_ARRANGER = "draft_arranger"
+        private const val KEY_INSTRUMENT = "draft_instrument"
+        private const val KEY_DIFFICULTY = "draft_difficulty"
+        private const val KEY_MASTERY_LEVEL = "draft_masteryLevel"
+        private const val KEY_SCHEDULE_DOUBLE = "draft_scheduleDoubleSessions"
+        private const val KEY_SEEDED = "draft_seeded"
+        private const val KEY_PREFILLED = "draft_prefilled"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as GlissankiApplication
+                val handle = createSavedStateHandle()
                 SongEditViewModel(
                     repo = app.container.songRepository,
                     settingsRepo = app.container.settingsRepository,
-                    songId = createSavedStateHandle()[ARG_SONG_ID],
+                    songId = handle[ARG_SONG_ID],
+                    savedStateHandle = handle,
                 )
             }
         }

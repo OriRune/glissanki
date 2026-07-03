@@ -38,15 +38,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.ui.theme.Spacing
-import com.glissanki.domain.model.Settings
 import com.glissanki.ui.components.DAY_LABELS
 import com.glissanki.ui.components.DAY_ORDER
 import com.glissanki.ui.components.NotificationTimeRow
@@ -68,7 +69,9 @@ import java.time.DayOfWeek
  *   5 Instruments    — what instruments the user plays (multi-select + custom entry)
  *   6 Finish         — summary + "Get Started"
  *
- * All draft state is held locally in Compose state seeded from [Settings.DEFAULT].
+ * All draft state (report §4.1, M27) lives in [OnboardingViewModel], backed by a
+ * `SavedStateHandle`, so it survives rotation and process death — this composable holds no
+ * local draft state of its own (aside from the transient custom-instrument text field).
  * Nothing is persisted until the user taps "Get Started" ([OnboardingViewModel.complete])
  * or "Skip" ([OnboardingViewModel.skip]).
  *
@@ -81,16 +84,18 @@ fun OnboardingScreen(
     onFinished: () -> Unit = {},
     viewModel: OnboardingViewModel = viewModel(factory = OnboardingViewModel.Factory),
 ) {
-    // Draft state seeded from defaults; persisted only on complete() or left as-is on skip().
-    var practiceDays by remember { mutableStateOf(Settings.DEFAULT.practiceDays) }
-    var sessionLength by remember { mutableStateOf(Settings.DEFAULT.sessionLengthMinutes) }
-    var maxSessions by remember { mutableStateOf(Settings.DEFAULT.maxSessionsPerDay) }
-    var notificationsEnabled by remember { mutableStateOf(Settings.DEFAULT.notificationsEnabled) }
-    var notifHour by remember { mutableStateOf(Settings.DEFAULT.notificationHour) }
-    var notifMinute by remember { mutableStateOf(Settings.DEFAULT.notificationMinute) }
-    var selectedInstruments by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Draft state owned by the VM (SavedStateHandle-backed); persisted only on complete()
+    // or left as-is on skip().
+    val practiceDaysRaw by viewModel.practiceDays.collectAsStateWithLifecycle()
+    val practiceDays = practiceDaysRaw.map { DayOfWeek.of(it) }.toSet()
+    val sessionLength by viewModel.sessionLength.collectAsStateWithLifecycle()
+    val maxSessions by viewModel.maxSessions.collectAsStateWithLifecycle()
+    val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
+    val notifHour by viewModel.notifHour.collectAsStateWithLifecycle()
+    val notifMinute by viewModel.notifMinute.collectAsStateWithLifecycle()
+    val selectedInstruments by viewModel.selectedInstruments.collectAsStateWithLifecycle()
 
-    var step by remember { mutableStateOf(0) }
+    val step by viewModel.step.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -107,11 +112,11 @@ fun OnboardingScreen(
         ) {
             StepIndicator(
                 currentStep = step,
-                totalSteps = TOTAL_STEPS + 1,
+                totalSteps = OnboardingViewModel.TOTAL_STEPS + 1,
                 modifier = Modifier.weight(1f),
             )
             // Hide "Skip" on the final summary step — user has already gone through all steps.
-            if (step < TOTAL_STEPS) {
+            if (step < OnboardingViewModel.TOTAL_STEPS) {
                 TextButton(onClick = {
                     viewModel.skip()
                     onFinished()
@@ -139,45 +144,30 @@ fun OnboardingScreen(
                     0 -> WelcomeStep()
                     1 -> PracticeDaysStep(
                         selected = practiceDays,
-                        onToggle = { day ->
-                            practiceDays = if (day in practiceDays) practiceDays - day
-                                          else practiceDays + day
-                        },
+                        onToggle = { day -> viewModel.togglePracticeDay(day) },
                     )
                     2 -> SessionLengthStep(
                         value = sessionLength,
-                        onDecrement = { sessionLength -= 5 },
-                        onIncrement = { sessionLength += 5 },
+                        onDecrement = { viewModel.setSessionLength(sessionLength - 5) },
+                        onIncrement = { viewModel.setSessionLength(sessionLength + 5) },
                     )
                     3 -> MaxSessionsStep(
                         value = maxSessions,
-                        onDecrement = { maxSessions-- },
-                        onIncrement = { maxSessions++ },
+                        onDecrement = { viewModel.setMaxSessions(maxSessions - 1) },
+                        onIncrement = { viewModel.setMaxSessions(maxSessions + 1) },
                     )
                     4 -> NotificationStep(
                         enabled = notificationsEnabled,
                         hour = notifHour,
                         minute = notifMinute,
-                        onEnabledChange = { notificationsEnabled = it },
-                        onTimeSet = { h, m -> notifHour = h; notifMinute = m },
+                        onEnabledChange = { viewModel.setNotificationsEnabled(it) },
+                        onTimeSet = { h, m -> viewModel.setNotificationTime(h, m) },
                     )
                     5 -> InstrumentsStep(
                         selectedInstruments = selectedInstruments,
-                        onToggle = { instrument ->
-                            selectedInstruments = if (instrument in selectedInstruments) {
-                                selectedInstruments - instrument
-                            } else {
-                                selectedInstruments + instrument
-                            }
-                        },
-                        onAddCustom = { instrument ->
-                            if (instrument.isNotBlank() && instrument !in selectedInstruments) {
-                                selectedInstruments = selectedInstruments + instrument
-                            }
-                        },
-                        onRemove = { instrument ->
-                            selectedInstruments = selectedInstruments - instrument
-                        },
+                        onToggle = { instrument -> viewModel.toggleInstrument(instrument) },
+                        onAddCustom = { instrument -> viewModel.addCustomInstrument(instrument) },
+                        onRemove = { instrument -> viewModel.removeInstrument(instrument) },
                     )
                     6 -> FinishStep(
                         practiceDays = practiceDays,
@@ -200,22 +190,14 @@ fun OnboardingScreen(
                 .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
         ) {
             if (step > 0) {
-                OutlinedButton(onClick = { step-- }) { Text("Back") }
+                OutlinedButton(onClick = { viewModel.prevStep() }) { Text("Back") }
             }
             Spacer(modifier = Modifier.weight(1f))
-            if (step < TOTAL_STEPS) {
-                Button(onClick = { step++ }) { Text("Next") }
+            if (step < OnboardingViewModel.TOTAL_STEPS) {
+                Button(onClick = { viewModel.nextStep() }) { Text("Next") }
             } else {
                 Button(onClick = {
-                    viewModel.complete(
-                        practiceDays = practiceDays,
-                        sessionLengthMinutes = sessionLength,
-                        maxSessionsPerDay = maxSessions,
-                        notificationsEnabled = notificationsEnabled,
-                        notificationHour = notifHour,
-                        notificationMinute = notifMinute,
-                        userInstruments = selectedInstruments,
-                    )
+                    viewModel.complete()
                     onFinished()
                 }) {
                     Text("Get Started")
@@ -228,8 +210,6 @@ fun OnboardingScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 // Step indicator (dot-row)
 // ─────────────────────────────────────────────────────────────────────────────
-
-private const val TOTAL_STEPS = 6 // indices 0..6
 
 /**
  * A row of [totalSteps] dots. Dots at indices ≤ [currentStep] are filled with
@@ -512,7 +492,7 @@ private fun InstrumentsStep(
     onAddCustom: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    var customInput by remember { mutableStateOf("") }
+    var customInput by rememberSaveable { mutableStateOf("") }
 
     Column {
         Text(

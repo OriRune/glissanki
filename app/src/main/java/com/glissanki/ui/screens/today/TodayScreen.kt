@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -64,6 +66,7 @@ import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.ui.components.CompletionDialog
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.EditLogDialog
@@ -390,6 +393,7 @@ private fun DayPage(
             onLogUnscheduled = { viewModel.requestLogUnscheduled() },
             onEditLog = { viewModel.requestEditLog(it) },
             onRequestTimer = onRequestTimer,
+            viewModel = viewModel,
         )
     }
 }
@@ -451,8 +455,21 @@ private fun PastOrTodayContent(
     onLogUnscheduled: () -> Unit,
     onEditLog: (PracticeLog) -> Unit,
     onRequestTimer: (taskId: String) -> Unit = {},
+    viewModel: TodayViewModel,
 ) {
     val isToday = date == today
+    // Score-explanation sheet state (M32, "why is this here today?") — id-based rather than
+    // holding the ScheduledTask directly so rememberSaveable can persist it across rotation;
+    // the task itself is re-looked-up from the live `tasks` list each recomposition.
+    var explainTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    tasks.firstOrNull { it.id == explainTaskId }?.let { task ->
+        ScoreExplanationSheet(
+            task = task,
+            songsById = songsById,
+            viewModel = viewModel,
+            onDismiss = { explainTaskId = null },
+        )
+    }
     val scheduledTasks = tasks.filter { it.status == ScheduledTaskStatus.SCHEDULED }
     val inactiveTasks = tasks.filter {
         it.status in setOf(
@@ -482,6 +499,7 @@ private fun PastOrTodayContent(
                     onDefer = { onDeferTask(task.id) },
                     onSkip = { onSkipOptional(task.id) },
                     onStartTimer = { onRequestTimer(task.id) },
+                    onExplain = { explainTaskId = task.id },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -586,6 +604,7 @@ private fun ScheduledTaskRow(
     onDefer: () -> Unit,
     onSkip: () -> Unit,
     onStartTimer: () -> Unit = {},
+    onExplain: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val unknownSongLabel = stringResource(R.string.today_song_unknown)
@@ -645,6 +664,13 @@ private fun ScheduledTaskRow(
             }
 
             if (isToday) {
+                IconButton(onClick = onExplain) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.today_action_explain_description),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (task.isOptionalReview) {
                     TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
                 } else {
@@ -677,6 +703,93 @@ private fun ScheduledTaskRow(
                 }
             }
         }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Score explanation sheet ("Why is this here today?", M32)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Bottom sheet surfacing [TodayViewModel.explainScores]' priority-score decomposition for every
+ * song in [task] in plain language — the same [com.glissanki.domain.scheduler.SongPriorityScore]
+ * fields already shown (in raw/abbreviated form) to Developer Mode's priority-score inspector.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScoreExplanationSheet(
+    task: ScheduledTask,
+    songsById: Map<String, Song>,
+    viewModel: TodayViewModel,
+    onDismiss: () -> Unit,
+) {
+    val scores by produceState<Map<String, SongPriorityScore>>(emptyMap(), task.id) {
+        value = viewModel.explainScores(task.songs.map { it.songId })
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screenHorizontal)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Text(stringResource(R.string.today_explain_sheet_title), style = MaterialTheme.typography.titleLarge)
+            task.songs.forEach { slot ->
+                val title = songsById[slot.songId]?.title ?: stringResource(R.string.today_song_unknown)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    val score = scores[slot.songId]
+                    if (score == null) {
+                        Text(
+                            stringResource(R.string.today_explain_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        ScoreExplanationBody(score)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreExplanationBody(score: SongPriorityScore) {
+    val lineStyle = MaterialTheme.typography.bodyMedium
+    val lineColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val lines = buildList {
+        add(stringResource(R.string.today_explain_days_since, score.daysSincePractice, score.targetInterval))
+        if (score.difficultyModifier != 1.0) {
+            add(stringResource(R.string.today_explain_difficulty, score.difficultyModifier))
+        }
+        if (score.needsMorePracticeModifier != 1.0) {
+            add(stringResource(R.string.today_explain_needs_more, score.needsMorePracticeModifier))
+        }
+        if (score.ratingModifier != 1.0) {
+            add(
+                stringResource(
+                    R.string.today_explain_rating,
+                    score.rating.label(),
+                    score.ratingModifier,
+                )
+            )
+        }
+        if (score.missedDueCount > 0) {
+            add(stringResource(R.string.today_explain_missed, score.missedDueCount, score.missedModifier))
+        }
+        if (score.fuzzModifier != 1.0) {
+            add(stringResource(R.string.today_explain_fuzz, score.fuzzModifier))
+        }
+        add(stringResource(R.string.today_explain_final_score, score.score))
+        add(
+            if (score.isDue) stringResource(R.string.today_explain_status_due)
+            else stringResource(R.string.today_explain_status_optional)
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        lines.forEach { line -> Text(line, style = lineStyle, color = lineColor) }
     }
 }
 

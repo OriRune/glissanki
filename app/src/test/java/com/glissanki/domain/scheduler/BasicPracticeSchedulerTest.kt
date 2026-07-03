@@ -41,7 +41,11 @@ import java.time.LocalDate
  */
 class BasicPracticeSchedulerTest {
 
-    private val scheduler = BasicPracticeScheduler()
+    // Fuzz disabled (M32) so the ~90 existing assertions below can keep asserting exact
+    // modifier/score/isDue-threshold values undisturbed by the deterministic ±12% interval fuzz.
+    // Dedicated fuzz/spread-behavior tests use [fuzzedScheduler] (real hash-based fuzz) instead.
+    private val scheduler = BasicPracticeScheduler(fuzzModifierOverride = { _, _ -> 1.0 })
+    private val fuzzedScheduler = BasicPracticeScheduler()
 
     // ─────────────────────────────────────────────────────────────────────────
     // Fixtures
@@ -180,7 +184,47 @@ class BasicPracticeSchedulerTest {
         assertEquals(1.0, score.needsMorePracticeModifier, 0.001)
         assertEquals(1.0, score.ratingModifier, 0.001)
         assertEquals(1.0, score.missedModifier, 0.001)
+        assertEquals(1.0, score.fuzzModifier, 0.001)
         assertEquals(1.0, score.score, 0.001)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Interval fuzz (M32)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `fuzzModifier is within the +-12 percent range and deterministic for the same input`() = runTest {
+        val s = song(id = "s1")
+        val a = fuzzedScheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)[0]
+        val b = fuzzedScheduler.calculatePriorityScores(input(songs = listOf(s)), TODAY)[0]
+        assertEquals("Same songId+date must always produce the same fuzz", a.fuzzModifier, b.fuzzModifier, 0.0001)
+        assertTrue("fuzzModifier must be >= 0.88", a.fuzzModifier >= 0.88 - 0.0001)
+        assertTrue("fuzzModifier must be <= 1.12", a.fuzzModifier <= 1.12 + 0.0001)
+    }
+
+    @Test
+    fun `same-day cohort last practiced together does not all become due on the same forecast day`() = runTest {
+        // 10 identical, already-established (not "new") L5 songs all last practiced together 4
+        // days ago (targetInterval=5, so baseUrgency crosses 1.0 around day 1-2 of the forecast).
+        // Without fuzz they'd all cross the due threshold in lockstep on the same simulated day,
+        // piling every reappearance into one day.
+        val songs = (1..10).map { song(id = "s$it", masteryLevel = MasteryLevel.FROM_MEMORY, dateAdded = TODAY.minusDays(60)) }
+        val logs = songs.map { log(id = "l-${it.id}", songId = it.id, practiceDate = TODAY.minusDays(4)) }
+        val settings = defaultSettings.copy(maxSessionsPerDay = 10)
+        val forecast = fuzzedScheduler.generateForecast(
+            input(songs = songs, logs = logs, settings = settings), startDate = TODAY, days = 30,
+        )
+        // First due day per song (first non-optional session it appears in).
+        val firstDueDay = songs.associate { song ->
+            song.id to forecast.firstOrNull { day ->
+                day.sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == song.id } }
+            }?.date
+        }
+        val distinctDueDays = firstDueDay.values.filterNotNull().toSet()
+        assertTrue(
+            "Fuzz should spread the same-day cohort across more than 1 distinct first-due day, was $firstDueDay",
+            distinctDueDays.size > 1,
+        )
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -511,6 +555,30 @@ class BasicPracticeSchedulerTest {
     }
 
     @Test
+    fun `grouped session splits minutes proportionally to score, capped at 60-40`() = runTest {
+        // Both L6 (groupable), practiced the same day so only difficulty differs their score:
+        // urgent (diff=5, 1.20x) vs calm (diff=1, 0.80x) → score ratio 0.45:0.30 = exactly 0.6,
+        // landing right at the 60% cap — the split should favor "urgent" instead of the old
+        // even rounding split.
+        val urgent = song(id = "urgent", masteryLevel = MasteryLevel.PERFORMANCE_READY, difficulty = 5)
+        val calm = song(id = "calm", masteryLevel = MasteryLevel.PERFORMANCE_READY, difficulty = 1)
+        val logs = listOf(
+            log(id = "l-urgent", songId = "urgent", practiceDate = TODAY.minusDays(3)),
+            log(id = "l-calm", songId = "calm", practiceDate = TODAY.minusDays(3)),
+        )
+        val settings = defaultSettings.copy(sessionLengthMinutes = 30)
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(urgent, calm), logs = logs, settings = settings)
+        )
+        assertEquals(1, drafts.size)
+        assertTrue(drafts[0].isGrouped)
+        val allocs = drafts[0].songs.associate { it.songId to it.allocatedMinutes }
+        assertEquals(30, drafts[0].durationMinutes)
+        assertEquals("Higher-priority song should get the capped 60% share", 18, allocs["urgent"])
+        assertEquals(12, allocs["calm"])
+    }
+
+    @Test
     fun `solo session allocates all minutes to single song`() = runTest {
         val s = song()
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s)))
@@ -547,6 +615,56 @@ class BasicPracticeSchedulerTest {
     fun `empty repertoire returns empty list`() = runTest {
         val drafts = scheduler.generateTodaySchedule(input())
         assertTrue(drafts.isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Post-vacation ramp-back (M32)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `returning from vacation spreads 15 overdue songs across at least 3 days, highest mastery last`() = runTest {
+        // 15 songs across 3 mastery levels, all overdue by the same margin when the 2-week
+        // vacation ends. Ramp-back should order the due queue by ascending targetInterval so the
+        // 1-per-day slot cap releases lowest-mastery (least stable) songs first and the
+        // highest-mastery (most stable) songs last, spreading the wall over >=3 days.
+        val vacationEnd = TODAY
+        val songs = buildList {
+            repeat(5) { i -> add(song(id = "low$i", masteryLevel = MasteryLevel.LEARNING_SECTIONS, dateAdded = TODAY.minusDays(90))) }
+            repeat(5) { i -> add(song(id = "mid$i", masteryLevel = MasteryLevel.AT_TEMPO_WITH_REFERENCE, dateAdded = TODAY.minusDays(90))) }
+            repeat(5) { i -> add(song(id = "high$i", masteryLevel = MasteryLevel.MAINTENANCE_ONLY, dateAdded = TODAY.minusDays(90))) }
+        }
+        // All practiced the same day, 20 days before the vacation ends — long overdue for every level.
+        val logs = songs.map { log(id = "l-${it.id}", songId = it.id, practiceDate = vacationEnd.minusDays(20)) }
+        val settings = defaultSettings.copy(
+            maxSessionsPerDay = 1,
+            vacationModeEnabled = true,
+            vacationStartDate = vacationEnd.minusDays(14),
+            vacationEndDate = vacationEnd,
+        )
+        val forecast = scheduler.generateForecast(
+            input(songs = songs, logs = logs, settings = settings),
+            startDate = vacationEnd.plusDays(1),
+            days = 15,
+        )
+        val dueDayBySong = mutableMapOf<String, LocalDate>()
+        forecast.forEach { day ->
+            day.sessions.filterNot { it.isOptionalReview }.forEach { session ->
+                session.songs.forEach { alloc -> dueDayBySong.putIfAbsent(alloc.songId, day.date) }
+            }
+        }
+        val distinctDays = dueDayBySong.values.toSet()
+        assertTrue(
+            "Expected the 15 returning songs spread across >= 3 distinct days, was $distinctDays",
+            distinctDays.size >= 3,
+        )
+        val lastLowDay = songs.filter { it.id.startsWith("low") }.mapNotNull { dueDayBySong[it.id] }.maxOrNull()
+        val lastHighDay = songs.filter { it.id.startsWith("high") }.mapNotNull { dueDayBySong[it.id] }.maxOrNull()
+        assertTrue("Expected every low-mastery song to have been scheduled", lastLowDay != null)
+        assertTrue("Expected every high-mastery song to have been scheduled", lastHighDay != null)
+        assertTrue(
+            "Highest-mastery songs should be released no earlier than lowest-mastery songs",
+            !lastHighDay!!.isBefore(lastLowDay),
+        )
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -891,6 +1009,65 @@ class BasicPracticeSchedulerTest {
             "Day 1: expected due session (simLastPracticed should not have advanced from optional review)",
             day1.sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } }
         )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Forecast fidelity — rating/missed decay after a simulated practice (M32)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `HARD rating and missed penalty decay in the forecast once the song is simulated-practiced`() = runTest {
+        // L6 (targetInterval=8), real HARD rating (x1.25) + 2 real misses (x1.30) → combined
+        // x1.625, enough to make the song due today (day 0) from 8 days of real staleness.
+        // Without decay, the frozen x1.625 would cross the due threshold again by day 5
+        // (5/8 * 1.625 ~= 1.02). With decay/reset applied the moment the sim practices it on
+        // day 0, it must NOT become due again until day 8, once daysSince/targetInterval alone
+        // reaches 1.0 — the old v1 forecast kept the frozen modifiers for the whole horizon.
+        val s = song(id = "s1", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(8), rating = SessionRating.HARD))
+        val tasks = listOf(
+            missedTask(id = "t1", scheduledDate = TODAY.minusDays(1)),
+            missedTask(id = "t2", scheduledDate = TODAY.minusDays(1)),
+        )
+        val forecast = scheduler.generateForecast(
+            input(songs = listOf(s), logs = logs, tasks = tasks), startDate = TODAY, days = 10,
+        )
+        assertTrue(
+            "Day 0 should be due — real HARD+missed modifiers push score above 1.0",
+            forecast[0].sessions.any { !it.isOptionalReview },
+        )
+        assertFalse(
+            "Day 5 must not be due — rating/missed should have decayed after day 0's practice",
+            forecast[5].sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } },
+        )
+        assertTrue(
+            "Day 8 should be due again once daysSince/targetInterval alone reaches 1.0",
+            forecast[8].sessions.any { !it.isOptionalReview && it.songs.any { a -> a.songId == "s1" } },
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Active-maintenance interval ceiling (M32)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `heavily EASY-rated song is forced due after 14 days regardless of score`() = runTest {
+        // L7 (targetInterval=12), EASY rating (0.85x): at 14 days baseUrgency=14/12≈1.167,
+        // score=1.167*0.85≈0.99 — just under the 1.0 threshold. The 14-day ceiling should force
+        // isDue=true anyway rather than letting the EASY discount push it past two weeks.
+        val s = song(masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(14), rating = SessionRating.EASY))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        assertTrue("score should be just under 1.0 from modifiers alone", scores[0].score < 1.0)
+        assertTrue("14-day ceiling should force isDue=true", scores[0].isDue)
+    }
+
+    @Test
+    fun `EASY-rated song under the 14-day ceiling is not force-due`() = runTest {
+        val s = song(masteryLevel = MasteryLevel.MAINTENANCE_ONLY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(9), rating = SessionRating.EASY))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        assertFalse(scores[0].isDue)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

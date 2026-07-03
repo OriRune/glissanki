@@ -84,6 +84,8 @@ data class SongPriorityScore(
     val needsMorePracticeModifier: Double,
     val ratingModifier: Double,
     val missedModifier: Double,
+    /** Deterministic ±12% interval fuzz (M32) — see [com.glissanki.domain.scheduler.BasicPracticeScheduler]. */
+    val fuzzModifier: Double,
     val missedDueCount: Int,
     /**
      * The rating this score was computed from (M30, report §6 — added so grouping eligibility

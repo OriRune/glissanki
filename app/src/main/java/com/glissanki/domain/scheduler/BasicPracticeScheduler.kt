@@ -10,6 +10,7 @@ import com.glissanki.domain.model.Song
 import com.glissanki.domain.usecase.isVacationDay
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 /**
  * First implementation of [PracticeScheduler].
@@ -43,7 +44,16 @@ import java.time.temporal.ChronoUnit
  *   [startDate] argument; the forecast simulation uses a local mutable cursor.
  * - Deterministic output: score ties are broken by (targetInterval asc, songId asc).
  */
-class BasicPracticeScheduler : PracticeScheduler {
+class BasicPracticeScheduler(
+    /**
+     * Test-only seam (M32) to disable or replace the deterministic interval fuzz below.
+     * Production code always leaves this `null`, which selects [defaultFuzzModifier]. Mirrors
+     * the injectable-provider pattern already used by [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase]
+     * for `now`/`today` — lets most tests assert exact modifier arithmetic unaffected by fuzz,
+     * while dedicated fuzz/spread tests exercise the real hash-based function.
+     */
+    private val fuzzModifierOverride: ((songId: String, date: LocalDate) -> Double)? = null,
+) : PracticeScheduler {
 
     companion object {
         // ── Scoring modifiers (M30, report §6 — previously inline literals) ────
@@ -57,6 +67,22 @@ class BasicPracticeScheduler : PracticeScheduler {
         private const val MISSED_PENALTY_CAP = 1.60
         private const val DUE_THRESHOLD = 1.0
 
+        // ── Interval fuzz (M32, report §2.2/§8.1) — deterministic ±12%, hashed from
+        // songId+date so same-day cohorts (e.g. songs added together) don't all cross the due
+        // threshold in lockstep. FUZZ_BUCKETS discretizes the range into 1%-wide steps.
+        private const val FUZZ_RANGE = 0.12
+        private const val FUZZ_BUCKETS = 25
+
+        // ── Post-vacation ramp-back (M32) — for this many days after vacation ends, due songs
+        // are ordered by ascending targetInterval (least stable/lowest mastery first) instead of
+        // by raw score, so the daily slot cap spreads the catch-up with the most stable
+        // (highest-mastery) songs waiting longest, rather than an arbitrary score-order mix.
+        private const val RAMP_BACK_WINDOW_DAYS = 14L
+
+        // ── Active-maintenance interval ceiling (M32, algorithm report Phase 2 item 4) — even a
+        // heavily EASY-rated song must resurface at least this often once it's this overdue.
+        private const val MAX_ACTIVE_INTERVAL_DAYS = 14
+
         // ── Grouping (§ isGroupable) — GROUPING_MAX_SCORE is numerically equal to
         // HARD_RATING_MODIFIER today but is a conceptually independent tuning knob (an urgency
         // ceiling, not a rating check) — kept as its own constant so changing one doesn't
@@ -64,9 +90,11 @@ class BasicPracticeScheduler : PracticeScheduler {
         private const val GROUPING_MIN_MASTERY_LEVEL = 6
         private const val GROUPING_MAX_SCORE = 1.25
 
-        // ── Grouped-session minute floor (§ makeGroupedDraft) ───────────────────
+        // ── Grouped-session minute split (M32: score-proportional, was an even rounding split) —
+        // GROUPED_MAX_SHARE caps how much of the session the higher-priority song can claim.
         private const val GROUPED_MIN_MINUTES_PER_SONG = 10
         private const val GROUPED_FLOOR_TOTAL_MINUTES = 20
+        private const val GROUPED_MAX_SHARE = 0.6
 
         /**
          * Baseline target practice interval (in days) for each mastery level.
@@ -114,26 +142,27 @@ class BasicPracticeScheduler : PracticeScheduler {
             simLastPracticed[song.id] = lastPracticedDate(song.id, input.practiceLogs)
         }
 
-        // ── 2. Freeze missedDueCount at real values for the whole horizon ──────
-        // Rationale: the forecast models the ideal future where the user follows the plan,
-        // so no new misses can accrue. We seed from the real last-practiced date so that
-        // pre-practice misses are already excluded (consistent with calculatePriorityScores).
-        // We do NOT re-filter against the advancing simLastPracticed cursor — doing so would
-        // zero the catch-up boost the instant the sim practices the song, erasing the very
-        // urgency the forecast is meant to communicate.
-        val frozenMissedCounts = input.activeSongs.associate { song ->
+        // ── 2. Seed missedDueCount/rating from real values, then let them decay in-sim ───
+        // Rationale: the forecast models the ideal future where the user follows the plan.
+        // We seed from the real last-practiced date so that pre-practice misses are already
+        // excluded (consistent with calculatePriorityScores). Unlike the original v1 forecast,
+        // these are NOT frozen for the whole horizon (M32, report §2.2: freezing them overstated
+        // future load — a song rated HARD today kept ×1.25 for all 28 simulated days even after
+        // being "practiced" many times in the simulation). Instead each is decayed/reset the
+        // moment the sim actually practices the song (see the advance step below); until then
+        // they hold their real starting value, preserving the original catch-up boost.
+        val simMissedCounts = input.activeSongs.associate { song ->
             song.id to missedDueCountFor(
                 song.id, input.existingTasks,
                 since = lastPracticedDate(song.id, input.practiceLogs),
             )
-        }
+        }.toMutableMap()
 
-        // ── 3. Freeze session ratings from real logs ───────────────────────────
-        val frozenRatings = input.activeSongs.associate { song ->
+        val simRatings = input.activeSongs.associate { song ->
             song.id to mostRecentRating(song.id, input.practiceLogs)
-        }
+        }.toMutableMap()
 
-        // ── 4. Walk the horizon day by day ────────────────────────────────────
+        // ── 3. Walk the horizon day by day ────────────────────────────────────
         val result = mutableListOf<ForecastDay>()
         var cursor = startDate
 
@@ -158,8 +187,8 @@ class BasicPracticeScheduler : PracticeScheduler {
                     song = song,
                     date = cursor,
                     lastPracticed = simLastPracticed[song.id],
-                    missedDueCount = frozenMissedCounts[song.id] ?: 0,
-                    rating = frozenRatings[song.id] ?: SessionRating.NORMAL,
+                    missedDueCount = simMissedCounts[song.id] ?: 0,
+                    rating = simRatings[song.id] ?: SessionRating.NORMAL,
                 )
             }.sortedWith(scoreComparator)
 
@@ -175,9 +204,15 @@ class BasicPracticeScheduler : PracticeScheduler {
             // would become meaningless as a schedule predictor.
             // In real life, completing an optional review does update the practice date;
             // but the forecast reflects the required schedule, not optional extras.
+            // A non-optional practice also decays the simulated rating back to NORMAL and
+            // resets the simulated missed count to 0 (M32) — the same reset a real completed
+            // session would apply via missedDueCountFor's "since last practice" filter and a
+            // fresh rating.
             for (session in sessions.filterNot { it.isOptionalReview }) {
                 for (alloc in session.songs) {
                     simLastPracticed[alloc.songId] = cursor
+                    simRatings[alloc.songId] = SessionRating.NORMAL
+                    simMissedCounts[alloc.songId] = 0
                 }
             }
 
@@ -249,7 +284,12 @@ class BasicPracticeScheduler : PracticeScheduler {
             SessionRating.EASY -> EASY_RATING_MODIFIER
         }
         val missedMod = minOf(MISSED_PENALTY_CAP, 1.0 + (missedDueCount * MISSED_PENALTY_STEP))
-        val score = baseUrgency * diffMod * needsMod * ratingMod * missedMod
+        val fuzzMod = fuzzModifier(song.id, date)
+        val score = baseUrgency * diffMod * needsMod * ratingMod * missedMod * fuzzMod
+        // M32 (algorithm report Phase 2 item 4): even a heavily EASY-rated active song must
+        // resurface at least every MAX_ACTIVE_INTERVAL_DAYS, regardless of how low its discounted
+        // score is — mirrors the never-practiced "forced due" bypass just below it.
+        val maxIntervalExceeded = lastPracticed != null && daysSince >= MAX_ACTIVE_INTERVAL_DAYS
         return SongPriorityScore(
             songId = song.id,
             score = score,
@@ -260,10 +300,26 @@ class BasicPracticeScheduler : PracticeScheduler {
             needsMorePracticeModifier = needsMod,
             ratingModifier = ratingMod,
             missedModifier = missedMod,
+            fuzzModifier = fuzzMod,
             missedDueCount = missedDueCount,
             rating = rating,
-            isDue = lastPracticed == null || score >= DUE_THRESHOLD,
+            isDue = lastPracticed == null || score >= DUE_THRESHOLD || maxIntervalExceeded,
         )
+    }
+
+    /**
+     * Deterministic ±[FUZZ_RANGE] interval fuzz (M32), hashed from [songId] + [date] into
+     * [FUZZ_BUCKETS] discrete 1%-wide steps. Same input always yields the same output (no
+     * wall-clock/randomness), but different songs on the same day land in different buckets,
+     * de-synchronizing same-day cohorts (e.g. songs all added together) instead of letting them
+     * cross the due threshold in lockstep. See [fuzzModifierOverride] for the test seam.
+     */
+    private fun fuzzModifier(songId: String, date: LocalDate): Double {
+        fuzzModifierOverride?.let { return it(songId, date) }
+        val hash = (songId + date.toString()).hashCode()
+        val bucket = ((hash % FUZZ_BUCKETS) + FUZZ_BUCKETS) % FUZZ_BUCKETS
+        val step = (2 * FUZZ_RANGE) / (FUZZ_BUCKETS - 1)
+        return (1.0 - FUZZ_RANGE) + bucket * step
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -317,7 +373,25 @@ class BasicPracticeScheduler : PracticeScheduler {
         var slotsRemaining = (settings.maxSessionsPerDay - completedForDate).coerceAtLeast(0)
 
         // ── Due sessions ──────────────────────────────────────────────────────
-        val dueQueue = ArrayDeque(due)
+        // Post-vacation ramp-back (M32): for RAMP_BACK_WINDOW_DAYS after a vacation ends, songs
+        // still carrying genuine vacation backlog (not practiced since the vacation started) are
+        // moved to the front of the due queue, ordered by ascending targetInterval (least
+        // stable/lowest mastery first) instead of raw score — so the per-day slot cap releases
+        // the backlog with the most stable (highest-mastery) songs waiting longest, instead of a
+        // wall of every song reappearing on the same day. A song exits the backlog the moment it
+        // is actually practiced during the ramp window (its implied last-practice date moves
+        // past vacationStartDate), so a short-interval song cycling back to "due" again during
+        // the window competes on normal score terms rather than perpetually cutting the line
+        // ahead of still-waiting higher-mastery songs. Outside the ramp window (the overwhelming
+        // majority of days, including every existing non-vacation test) this is a no-op: `due`
+        // is used exactly as scored/sorted.
+        val orderedDue = if (isRampBackWindow(date, settings)) {
+            val (backlog, caughtUp) = due.partition { isVacationBacklog(it, date, settings) }
+            backlog.sortedWith(compareBy<SongPriorityScore> { it.targetInterval }.thenBy { it.songId }) + caughtUp
+        } else {
+            due
+        }
+        val dueQueue = ArrayDeque(orderedDue)
         while (dueQueue.isNotEmpty() && slotsRemaining > 0) {
             val s = dueQueue.removeFirst()
             val song = songById[s.songId] ?: continue
@@ -405,6 +479,30 @@ class BasicPracticeScheduler : PracticeScheduler {
      * `score.ratingModifier < 1.25`, a fragile proxy for "not HARD" that silently breaks if
      * [HARD_RATING_MODIFIER] ever changes).
      */
+    /**
+     * True when [date] falls within [RAMP_BACK_WINDOW_DAYS] after [Settings.vacationEndDate]
+     * (M32). Returns false when no vacation window is configured, or [date] is on/before the
+     * end date (that day is still gated as a vacation day by [isVacationDay] if applicable, or
+     * is the first normal day back and doesn't yet need ramp ordering applied retroactively).
+     */
+    private fun isRampBackWindow(date: LocalDate, settings: Settings): Boolean {
+        val end = settings.vacationEndDate ?: return false
+        val daysSinceEnd = ChronoUnit.DAYS.between(end, date)
+        return daysSinceEnd in 1..RAMP_BACK_WINDOW_DAYS
+    }
+
+    /**
+     * True when [score]'s song has not been practiced since [Settings.vacationStartDate] — i.e.
+     * its due-ness is genuine vacation backlog rather than a normal post-return recurrence. The
+     * implied last-practice date is derived from [SongPriorityScore.daysSincePractice] (itself
+     * `date - lastPracticed`), since the raw date isn't otherwise threaded through this layer.
+     */
+    private fun isVacationBacklog(score: SongPriorityScore, date: LocalDate, settings: Settings): Boolean {
+        val start = settings.vacationStartDate ?: return false
+        val impliedLastPracticed = date.minusDays(score.daysSincePractice.toLong())
+        return !impliedLastPracticed.isAfter(start)
+    }
+
     private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
         song.masteryLevel.level >= GROUPING_MIN_MASTERY_LEVEL &&
             !song.needsMoreFrequentPractice &&
@@ -442,11 +540,14 @@ class BasicPracticeScheduler : PracticeScheduler {
     /**
      * Makes a grouped two-song draft.
      *
-     * Minute allocation with a hard 10-minute floor per song:
-     * - If `sessionLengthMinutes / 2 >= 10` → split as [len-half, half] (extra minute to
-     *   the higher-priority first song; total sums to `len`).
-     * - Else (`sessionLengthMinutes < 20`) → both songs get 10 min; `durationMinutes = 20`.
-     *   The 10-minute floor is a hard acceptance criterion that wins over the configured length.
+     * Minute allocation (M32: score-proportional, was an even rounding split — report §2.2):
+     * - If `sessionLengthMinutes < 20`, the hard 10-minute-per-song floor overrides the
+     *   configured length entirely: both songs get 10 min; `durationMinutes = 20`.
+     * - Otherwise, [primary] receives a share of `len` proportional to its score against
+     *   [partner]'s (`primary.score / (primary.score + partner.score)`), capped to
+     *   [GROUPED_MAX_SHARE] (60%) each way and clamped so neither song drops below the 10-minute
+     *   floor. Equal scores yield an even split, matching the previous behavior exactly for that
+     *   case.
      */
     private fun makeGroupedDraft(
         date: LocalDate,
@@ -456,12 +557,16 @@ class BasicPracticeScheduler : PracticeScheduler {
         isOptionalReview: Boolean,
     ): ScheduledSessionDraft {
         val len = settings.sessionLengthMinutes
-        val half = len / 2
-        val (firstMin, secondMin, duration) = if (half >= GROUPED_MIN_MINUTES_PER_SONG) {
-            Triple(len - half, half, len)
-        } else {
+        val (firstMin, secondMin, duration) = if (len < GROUPED_FLOOR_TOTAL_MINUTES) {
             // floor overrides configured length
             Triple(GROUPED_MIN_MINUTES_PER_SONG, GROUPED_MIN_MINUTES_PER_SONG, GROUPED_FLOOR_TOTAL_MINUTES)
+        } else {
+            val totalScore = primary.score + partner.score
+            val rawShare = if (totalScore > 0.0) primary.score / totalScore else 0.5
+            val cappedShare = rawShare.coerceIn(1.0 - GROUPED_MAX_SHARE, GROUPED_MAX_SHARE)
+            val primaryMinutes = (len * cappedShare).roundToInt()
+                .coerceIn(GROUPED_MIN_MINUTES_PER_SONG, len - GROUPED_MIN_MINUTES_PER_SONG)
+            Triple(primaryMinutes, len - primaryMinutes, len)
         }
         return ScheduledSessionDraft(
             date = date,

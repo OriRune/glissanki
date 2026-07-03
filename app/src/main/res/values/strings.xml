@@ -106,6 +106,20 @@
     <string name="today_dialog_add_custom_song_title">Add custom song</string>
     <string name="today_dialog_no_active_songs">No active songs available.</string>
     <string name="today_action_cancel">Cancel</string>
+    <string name="today_action_explain_description">Why is this here today?</string>
+
+    <!-- Today screen — score explanation sheet (M32) -->
+    <string name="today_explain_sheet_title">Why is this here today?</string>
+    <string name="today_explain_loading">Calculating…</string>
+    <string name="today_explain_days_since">Last practiced %1$d day(s) ago — targeted every %2$d day(s)</string>
+    <string name="today_explain_difficulty">Difficulty: ×%1$.2f</string>
+    <string name="today_explain_needs_more">Flagged as needing more frequent practice: ×%1$.2f</string>
+    <string name="today_explain_rating">Last rating (%1$s): ×%2$.2f</string>
+    <string name="today_explain_missed">Missed or deferred sessions (%1$d): ×%2$.2f</string>
+    <string name="today_explain_fuzz">Schedule variation: ×%1$.2f</string>
+    <string name="today_explain_final_score">Priority score: %1$.2f</string>
+    <string name="today_explain_status_due">Status: due today</string>
+    <string name="today_explain_status_optional">Status: optional review</string>
 
     <!-- Settings screen -->
     <string name="settings_section_practice">Practice</string>

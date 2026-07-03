@@ -19,6 +19,7 @@ import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
+import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.ui.common.SnackbarEvents
@@ -289,6 +290,22 @@ class TodayViewModel(
         )
         forecast.find { it.date == date }?.sessions ?: emptyList()
     }
+
+    /**
+     * Priority-score decomposition for [songIds] as of [today] (M32, "why is this here today?").
+     *
+     * Reuses the same [SchedulerInput] snapshot machinery as [forecastFor] and
+     * [addNextRecommended]; scores always reflect today's real state (not a forecast), matching
+     * what [PracticeScheduler.generateTodaySchedule] actually based its decision on.
+     */
+    suspend fun explainScores(songIds: List<String>): Map<String, SongPriorityScore> =
+        withContext(Dispatchers.Default) {
+            val today = today.value
+            val input = buildSchedulerInput(today) ?: return@withContext emptyMap()
+            practiceScheduler.calculatePriorityScores(input, today)
+                .filter { it.songId in songIds }
+                .associateBy { it.songId }
+        }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Actions

@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
+import com.glissanki.data.db.dao.MasteryHistoryDao
+import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.SessionRating
 import kotlinx.coroutines.flow.first
@@ -13,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +54,7 @@ class PracticeLogRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         repo = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
@@ -58,6 +62,7 @@ class PracticeLogRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
 
         seedSongId = songRepo.createSong("Moonlight Sonata", "Beethoven", "Piano", 5)
@@ -410,6 +415,55 @@ class PracticeLogRepositoryTest {
         assertEquals(1, newHistory.size)
         assertEquals("PRACTICE_LOG_EDIT", newHistory[0].source)
         assertEquals(logId, newHistory[0].practiceLogId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Transaction atomicity (M26)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun createPracticeLog_failureDuringMasteryHistoryInsert_leavesNoPartialRows() = runTest {
+        val throwingRepo = PracticeLogRepository(
+            practiceLogDao = db.practiceLogDao(),
+            songDao = db.songDao(),
+            masteryHistoryDao = ThrowingMasteryHistoryDao(db.masteryHistoryDao()),
+            now = { fixedNow },
+            newId = { "id-fail" },
+            database = db,
+        )
+
+        try {
+            throwingRepo.createPracticeLog(
+                songId = seedSongId,
+                startedAt = fixedNow,
+                completedAt = fixedNow,
+                practiceDate = LocalDate.of(2026, 6, 21),
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+                masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS,
+                wasScheduled = false,
+            )
+            fail("Expected the injected mastery-history failure to propagate")
+        } catch (e: IllegalStateException) {
+            // Expected — the transaction must have rolled back before this propagates.
+        }
+
+        // The whole transaction rolls back: no log row, no history row, song untouched — not a
+        // half-written log with no history (which is what an un-transacted write would leave).
+        assertNull(db.practiceLogDao().getById("id-fail"))
+        assertTrue(db.masteryHistoryDao().getAll().isEmpty())
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+    }
+
+    /** Delegates to a real DAO but fails the write M26's atomicity test needs to force. */
+    private class ThrowingMasteryHistoryDao(
+        private val delegate: MasteryHistoryDao,
+    ) : MasteryHistoryDao by delegate {
+        override suspend fun insert(entry: MasteryHistoryEntity) {
+            throw IllegalStateException("Simulated failure for atomicity test")
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

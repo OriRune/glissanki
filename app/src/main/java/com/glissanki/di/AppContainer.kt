@@ -14,6 +14,7 @@ import com.glissanki.domain.scheduler.BasicPracticeScheduler
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
+import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.work.ReminderScheduler
@@ -35,11 +36,14 @@ import kotlinx.coroutines.SupervisorJob
  *
  * ## Scheduler wiring
  *
- * [songRepository], [practiceLogRepository], and [settingsRepository] accept an
- * `onDataChanged` lambda that triggers [recalculateTodaySchedule]. The lambda
- * captures the lazy property reference without evaluating it at construction time,
- * so there is no circular initialisation — both sides resolve to their singleton
- * values on first access (which always happens after construction is complete).
+ * [songRepository], [practiceLogRepository], [settingsRepository], [backupRepository], and
+ * [developerRepository] accept an `onDataChanged`/`onRecalculate` lambda that calls
+ * [scheduleRecalculator]`.request(reason)` rather than invoking [recalculateTodaySchedule]
+ * directly (M26) — this debounces and Mutex-guards recalculation so a burst of writes (e.g.
+ * onboarding, backup import, a multi-song session completion) collapses into exactly one
+ * recalculation. The lambdas capture lazy property references without evaluating them at
+ * construction time, so there is no circular initialisation — all sides resolve to their
+ * singleton values on first access (which always happens after construction is complete).
  *
  * [scheduleRepository]'s own writes ([insertTask], [deletePendingForDate]) are driven
  * BY the use case, not the other way around, so no hook is needed there.
@@ -74,7 +78,7 @@ class AppContainer(val context: Context) {
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(
             dataStore = context.settingsDataStore,
-            onDataChanged = { recalculateTodaySchedule() },
+            onDataChanged = { scheduleRecalculator.request("settings") },
         )
     }
 
@@ -82,7 +86,8 @@ class AppContainer(val context: Context) {
         SongRepository(
             songDao = database.songDao(),
             masteryHistoryDao = database.masteryHistoryDao(),
-            onDataChanged = { recalculateTodaySchedule() },
+            database = database,
+            onDataChanged = { scheduleRecalculator.request("song") },
         )
     }
 
@@ -91,12 +96,13 @@ class AppContainer(val context: Context) {
             practiceLogDao = database.practiceLogDao(),
             songDao = database.songDao(),
             masteryHistoryDao = database.masteryHistoryDao(),
-            onDataChanged = { recalculateTodaySchedule() },
+            database = database,
+            onDataChanged = { scheduleRecalculator.request("log") },
         )
     }
 
     val scheduleRepository: ScheduleRepository by lazy {
-        ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao())
+        ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao(), database = database)
     }
 
     // -------------------------------------------------------------------------
@@ -165,7 +171,7 @@ class AppContainer(val context: Context) {
             masteryHistoryDao = database.masteryHistoryDao(),
             scheduledTaskDao = database.scheduledTaskDao(),
             settingsRepository = settingsRepository,
-            onRecalculate = { recalculateTodaySchedule() },
+            onRecalculate = { scheduleRecalculator.request("backup") },
         )
     }
 
@@ -185,12 +191,12 @@ class AppContainer(val context: Context) {
             scheduleRepository = scheduleRepository,
             settingsRepository = settingsRepository,
             scheduler = practiceScheduler,
-            onRecalculate = { recalculateTodaySchedule() },
+            onRecalculate = { scheduleRecalculator.request("developer") },
         )
     }
 
     // -------------------------------------------------------------------------
-    // Recalculation use case
+    // Recalculation
     // -------------------------------------------------------------------------
 
     val recalculateTodaySchedule: RecalculateTodayScheduleUseCase by lazy {
@@ -200,6 +206,18 @@ class AppContainer(val context: Context) {
             practiceLogRepository = practiceLogRepository,
             scheduleRepository = scheduleRepository,
             settingsRepository = settingsRepository,
+        )
+    }
+
+    /**
+     * Funnels every `onDataChanged`/`onRecalculate` trigger above through a single debounced,
+     * Mutex-guarded job (M26) so a burst of writes (onboarding, backup import, sample-data
+     * generation, a multi-song session completion) collapses into exactly one recalculation.
+     */
+    val scheduleRecalculator: ScheduleRecalculator by lazy {
+        ScheduleRecalculator(
+            scope = applicationScope,
+            recalculate = { recalculateTodaySchedule() },
         )
     }
 }

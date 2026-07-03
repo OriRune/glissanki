@@ -50,13 +50,15 @@ class DeveloperRepositoryTest {
         val songRepository = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            database = db,
         )
         val practiceLogRepository = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            database = db,
         )
-        val scheduleRepository = ScheduleRepository(scheduledTaskDao = db.scheduledTaskDao())
+        val scheduleRepository = ScheduleRepository(scheduledTaskDao = db.scheduledTaskDao(), database = db)
 
         recalcCount = 0
         repo = DeveloperRepository(

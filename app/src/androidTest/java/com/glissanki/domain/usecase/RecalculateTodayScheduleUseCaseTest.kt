@@ -80,6 +80,7 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         practiceLogRepo = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
@@ -87,10 +88,12 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         scheduleRepo = ScheduleRepository(
             scheduledTaskDao = db.scheduledTaskDao(),
             now = { fixedNow },
+            database = db,
         )
 
         useCase = RecalculateTodayScheduleUseCase(
@@ -229,6 +232,7 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = { "hooked-${++hookCallCount}" },
+            database = db,
             onDataChanged = { useCase() },
         )
 

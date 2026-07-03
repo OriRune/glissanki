@@ -1,5 +1,7 @@
 package com.glissanki.data.repository
 
+import androidx.room.withTransaction
+import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.mappers.toDomain
 import com.glissanki.data.mappers.toEntity
@@ -28,7 +30,16 @@ import java.time.LocalDate
 class ScheduleRepository(
     private val scheduledTaskDao: ScheduledTaskDao,
     private val now: () -> Instant = Instant::now,
+    /**
+     * Optional Room handle used to wrap multi-step writes in a transaction. Null in JVM tests
+     * that construct this repository with in-memory fake DAOs (Room can't run on the JVM) —
+     * [inTransaction] falls back to running the block un-transacted in that case.
+     */
+    private val database: GlissankiDatabase? = null,
 ) {
+
+    private suspend fun <R> inTransaction(block: suspend () -> R): R =
+        database?.withTransaction { block() } ?: block()
 
     // -------------------------------------------------------------------------
     // Observe — Flow-based streams
@@ -95,9 +106,23 @@ class ScheduleRepository(
      * The task entity is inserted first to satisfy the foreign key constraint on the join table.
      */
     suspend fun insertTask(task: ScheduledTask) {
-        scheduledTaskDao.insertTask(task.toEntity())
-        task.songs.forEach { song ->
-            scheduledTaskDao.insertTaskSong(song.toEntity())
+        inTransaction {
+            scheduledTaskDao.insertTask(task.toEntity())
+            task.songs.forEach { song ->
+                scheduledTaskDao.insertTaskSong(song.toEntity())
+            }
+        }
+    }
+
+    /**
+     * Replaces all pending (SCHEDULED) tasks for [date] with [tasks] in a single transaction —
+     * used by [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase] so a recalculation
+     * either fully replaces today's schedule or leaves it untouched, never half-deleted.
+     */
+    suspend fun replaceScheduledForDate(date: LocalDate, tasks: List<ScheduledTask>) {
+        inTransaction {
+            deletePendingForDate(date)
+            tasks.forEach { insertTask(it) }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.glissanki.data.repository
 
+import androidx.room.withTransaction
+import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.SongDao
@@ -39,11 +41,20 @@ class PracticeLogRepository(
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /**
+     * Optional Room handle used to wrap multi-step writes in a transaction. Null in JVM tests
+     * that construct this repository with in-memory fake DAOs (Room can't run on the JVM) —
+     * [inTransaction] falls back to running the block un-transacted in that case.
+     */
+    private val database: GlissankiDatabase? = null,
+    /**
      * Called after any write that affects scheduling (create, update, delete).
      * Defaults to a no-op so existing tests continue to compile without change.
      */
     private val onDataChanged: suspend () -> Unit = {},
 ) {
+
+    private suspend fun <R> inTransaction(block: suspend () -> R): R =
+        database?.withTransaction { block() } ?: block()
 
     // -------------------------------------------------------------------------
     // Observe — Flow-based streams
@@ -90,46 +101,48 @@ class PracticeLogRepository(
         val id = newId()
         val timestamp = now()
 
-        practiceLogDao.insert(
-            PracticeLogEntity(
-                id = id,
-                songId = songId,
-                startedAt = startedAt.toEpochMilli(),
-                completedAt = completedAt.toEpochMilli(),
-                practiceDate = practiceDate.toString(),
-                durationMinutes = durationMinutes,
-                rating = rating.name,
-                notes = notes,
-                masteryLevelBefore = masteryLevelBefore.level,
-                masteryLevelAfter = masteryLevelAfter.level,
-                wasScheduled = wasScheduled,
-                scheduledTaskId = scheduledTaskId,
-                createdAt = timestamp.toEpochMilli(),
-                updatedAt = timestamp.toEpochMilli(),
-            )
-        )
-
-        if (songId != null && masteryLevelAfter != masteryLevelBefore) {
-            // Record mastery history
-            masteryHistoryDao.insert(
-                MasteryHistoryEntity(
-                    id = newId(),
+        inTransaction {
+            practiceLogDao.insert(
+                PracticeLogEntity(
+                    id = id,
                     songId = songId,
-                    changedAt = timestamp.toEpochMilli(),
-                    oldLevel = masteryLevelBefore.level,
-                    newLevel = masteryLevelAfter.level,
-                    source = MasteryChangeSource.PRACTICE_COMPLETION.name,
-                    practiceLogId = id,
+                    startedAt = startedAt.toEpochMilli(),
+                    completedAt = completedAt.toEpochMilli(),
+                    practiceDate = practiceDate.toString(),
+                    durationMinutes = durationMinutes,
+                    rating = rating.name,
+                    notes = notes,
+                    masteryLevelBefore = masteryLevelBefore.level,
+                    masteryLevelAfter = masteryLevelAfter.level,
+                    wasScheduled = wasScheduled,
+                    scheduledTaskId = scheduledTaskId,
+                    createdAt = timestamp.toEpochMilli(),
+                    updatedAt = timestamp.toEpochMilli(),
                 )
             )
-            // Update the song's stored mastery level
-            songDao.getById(songId)?.let { existingSong ->
-                songDao.update(
-                    existingSong.copy(
-                        masteryLevel = masteryLevelAfter.level,
-                        updatedAt = timestamp.toEpochMilli(),
+
+            if (songId != null && masteryLevelAfter != masteryLevelBefore) {
+                // Record mastery history
+                masteryHistoryDao.insert(
+                    MasteryHistoryEntity(
+                        id = newId(),
+                        songId = songId,
+                        changedAt = timestamp.toEpochMilli(),
+                        oldLevel = masteryLevelBefore.level,
+                        newLevel = masteryLevelAfter.level,
+                        source = MasteryChangeSource.PRACTICE_COMPLETION.name,
+                        practiceLogId = id,
                     )
                 )
+                // Update the song's stored mastery level
+                songDao.getById(songId)?.let { existingSong ->
+                    songDao.update(
+                        existingSong.copy(
+                            masteryLevel = masteryLevelAfter.level,
+                            updatedAt = timestamp.toEpochMilli(),
+                        )
+                    )
+                }
             }
         }
 
@@ -155,80 +168,83 @@ class PracticeLogRepository(
      * [PracticeLog.masteryLevelBefore] is not user-editable and is preserved from the stored log.
      */
     suspend fun updatePracticeLog(log: PracticeLog) {
-        val old = practiceLogDao.getById(log.id)
         val ts = now()
 
-        // 1. Persist the edited row.
-        practiceLogDao.update(log.copy(updatedAt = ts).toEntity())
+        inTransaction {
+            val old = practiceLogDao.getById(log.id)
 
-        // 2. Linked history: delete-then-reinsert (idempotent; handles PRACTICE_COMPLETION
-        //    and PRACTICE_LOG_EDIT equally). Song-less logs never own a mastery history entry.
-        masteryHistoryDao.getByPracticeLogId(log.id).forEach { masteryHistoryDao.delete(it) }
-        val logSongId = log.songId
-        if (logSongId != null && log.masteryLevelAfter != log.masteryLevelBefore) {
-            masteryHistoryDao.insert(
-                MasteryHistoryEntity(
-                    id = newId(),
-                    songId = logSongId,
-                    changedAt = ts.toEpochMilli(),
-                    oldLevel = log.masteryLevelBefore.level,
-                    newLevel = log.masteryLevelAfter.level,
-                    source = MasteryChangeSource.PRACTICE_LOG_EDIT.name,
-                    practiceLogId = log.id,
+            // 1. Persist the edited row.
+            practiceLogDao.update(log.copy(updatedAt = ts).toEntity())
+
+            // 2. Linked history: delete-then-reinsert (idempotent; handles PRACTICE_COMPLETION
+            //    and PRACTICE_LOG_EDIT equally). Song-less logs never own a mastery history entry.
+            masteryHistoryDao.getByPracticeLogId(log.id).forEach { masteryHistoryDao.delete(it) }
+            val logSongId = log.songId
+            if (logSongId != null && log.masteryLevelAfter != log.masteryLevelBefore) {
+                masteryHistoryDao.insert(
+                    MasteryHistoryEntity(
+                        id = newId(),
+                        songId = logSongId,
+                        changedAt = ts.toEpochMilli(),
+                        oldLevel = log.masteryLevelBefore.level,
+                        newLevel = log.masteryLevelAfter.level,
+                        source = MasteryChangeSource.PRACTICE_LOG_EDIT.name,
+                        practiceLogId = log.id,
+                    )
                 )
-            )
-        }
-
-        if (old != null) {
-            val oldSongId = old.songId
-            // 3. Old-song rollback: if the log moved to a new song and the old song's current
-            //    mastery was owned by this log, revert the old song.
-            if (oldSongId != null && old.songId != log.songId && old.masteryLevelAfter != old.masteryLevelBefore) {
-                songDao.getById(oldSongId)?.let { oldSong ->
-                    if (oldSong.masteryLevel == old.masteryLevelAfter) {
-                        songDao.update(
-                            oldSong.copy(
-                                masteryLevel = old.masteryLevelBefore,
-                                updatedAt = ts.toEpochMilli(),
-                            )
-                        )
-                    }
-                }
             }
 
-            // 4. Target-song mastery apply / revert (last-word heuristic). Song-less logs have
-            //    nothing to apply/revert.
-            logSongId?.let { songDao.getById(it) }?.let { targetSong ->
-                if (log.masteryLevelAfter != log.masteryLevelBefore) {
-                    // Mastery still present after edit: apply new level to the target song when
-                    // this log owns it. For song moves, always apply (the log is new to this song).
-                    // For same-song edits, only when the song's current level == the old after-level.
-                    val shouldApply = when {
-                        old.songId != log.songId -> true
-                        targetSong.masteryLevel == old.masteryLevelAfter -> true
-                        else -> false
-                    }
-                    if (shouldApply) {
-                        songDao.update(
-                            targetSong.copy(
-                                masteryLevel = log.masteryLevelAfter.level,
-                                updatedAt = ts.toEpochMilli(),
+            if (old != null) {
+                val oldSongId = old.songId
+                // 3. Old-song rollback: if the log moved to a new song and the old song's current
+                //    mastery was owned by this log, revert the old song.
+                if (oldSongId != null && old.songId != log.songId && old.masteryLevelAfter != old.masteryLevelBefore) {
+                    songDao.getById(oldSongId)?.let { oldSong ->
+                        if (oldSong.masteryLevel == old.masteryLevelAfter) {
+                            songDao.update(
+                                oldSong.copy(
+                                    masteryLevel = old.masteryLevelBefore,
+                                    updatedAt = ts.toEpochMilli(),
+                                )
                             )
-                        )
-                    }
-                } else if (old.masteryLevelAfter != old.masteryLevelBefore && old.songId == log.songId) {
-                    // Mastery cleared by edit (after == before, was changed before, same song):
-                    // if this log owned the level, revert the song.
-                    if (targetSong.masteryLevel == old.masteryLevelAfter) {
-                        songDao.update(
-                            targetSong.copy(
-                                masteryLevel = old.masteryLevelBefore,
-                                updatedAt = ts.toEpochMilli(),
-                            )
-                        )
+                        }
                     }
                 }
-                // Else: no mastery change before or after — song level is unaffected.
+
+                // 4. Target-song mastery apply / revert (last-word heuristic). Song-less logs have
+                //    nothing to apply/revert.
+                logSongId?.let { songDao.getById(it) }?.let { targetSong ->
+                    if (log.masteryLevelAfter != log.masteryLevelBefore) {
+                        // Mastery still present after edit: apply new level to the target song when
+                        // this log owns it. For song moves, always apply (the log is new to this song).
+                        // For same-song edits, only when the song's current level == the old after-level.
+                        val shouldApply = when {
+                            old.songId != log.songId -> true
+                            targetSong.masteryLevel == old.masteryLevelAfter -> true
+                            else -> false
+                        }
+                        if (shouldApply) {
+                            songDao.update(
+                                targetSong.copy(
+                                    masteryLevel = log.masteryLevelAfter.level,
+                                    updatedAt = ts.toEpochMilli(),
+                                )
+                            )
+                        }
+                    } else if (old.masteryLevelAfter != old.masteryLevelBefore && old.songId == log.songId) {
+                        // Mastery cleared by edit (after == before, was changed before, same song):
+                        // if this log owned the level, revert the song.
+                        if (targetSong.masteryLevel == old.masteryLevelAfter) {
+                            songDao.update(
+                                targetSong.copy(
+                                    masteryLevel = old.masteryLevelBefore,
+                                    updatedAt = ts.toEpochMilli(),
+                                )
+                            )
+                        }
+                    }
+                    // Else: no mastery change before or after — song level is unaffected.
+                }
             }
         }
 
@@ -245,28 +261,31 @@ class PracticeLogRepository(
      *   Out-of-order deletes (log is not the last-word owner) leave the song level untouched.
      */
     suspend fun deletePracticeLog(id: String) {
-        val existing = practiceLogDao.getById(id) ?: return
         val ts = now()
 
-        // Delete any linked mastery-history entry (PRACTICE_COMPLETION or PRACTICE_LOG_EDIT).
-        masteryHistoryDao.getByPracticeLogId(id).forEach { masteryHistoryDao.delete(it) }
+        inTransaction {
+            val existing = practiceLogDao.getById(id) ?: return@inTransaction
 
-        // Last-word revert: restore the song's mastery level only when this log is the current owner.
-        val existingSongId = existing.songId
-        if (existingSongId != null && existing.masteryLevelAfter != existing.masteryLevelBefore) {
-            songDao.getById(existingSongId)?.let { song ->
-                if (song.masteryLevel == existing.masteryLevelAfter) {
-                    songDao.update(
-                        song.copy(
-                            masteryLevel = existing.masteryLevelBefore,
-                            updatedAt = ts.toEpochMilli(),
+            // Delete any linked mastery-history entry (PRACTICE_COMPLETION or PRACTICE_LOG_EDIT).
+            masteryHistoryDao.getByPracticeLogId(id).forEach { masteryHistoryDao.delete(it) }
+
+            // Last-word revert: restore the song's mastery level only when this log is the current owner.
+            val existingSongId = existing.songId
+            if (existingSongId != null && existing.masteryLevelAfter != existing.masteryLevelBefore) {
+                songDao.getById(existingSongId)?.let { song ->
+                    if (song.masteryLevel == existing.masteryLevelAfter) {
+                        songDao.update(
+                            song.copy(
+                                masteryLevel = existing.masteryLevelBefore,
+                                updatedAt = ts.toEpochMilli(),
+                            )
                         )
-                    )
+                    }
                 }
             }
-        }
 
-        practiceLogDao.delete(existing)
+            practiceLogDao.delete(existing)
+        }
         onDataChanged()
     }
 

@@ -53,10 +53,12 @@ class ScheduleRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         repo = ScheduleRepository(
             scheduledTaskDao = db.scheduledTaskDao(),
             now = { fixedNow },
+            database = db,
         )
 
         songId1 = songRepo.createSong("Song A", "Composer", "Piano", 3)

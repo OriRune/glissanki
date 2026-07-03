@@ -46,6 +46,7 @@ class SongRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = { "id-${++idCounter}" },
+            database = db,
         )
     }
 
@@ -130,6 +131,7 @@ class SongRepositoryTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { laterNow },
             newId = { "id-${++idCounter}" },
+            database = db,
         )
         repoLater.updateSong(song.copy(masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE))
 

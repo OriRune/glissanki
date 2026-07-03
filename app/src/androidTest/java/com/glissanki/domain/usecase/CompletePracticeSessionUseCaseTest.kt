@@ -63,6 +63,7 @@ class CompletePracticeSessionUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         practiceLogRepo = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
@@ -70,10 +71,12 @@ class CompletePracticeSessionUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         scheduleRepo = ScheduleRepository(
             scheduledTaskDao = db.scheduledTaskDao(),
             now = { fixedNow },
+            database = db,
         )
         useCase = CompletePracticeSessionUseCase(
             songRepository = songRepo,

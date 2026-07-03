@@ -64,32 +64,30 @@ class RecalculateTodayScheduleUseCase(
         val drafts = scheduler.generateTodaySchedule(input)
         DebugLog.d("Scheduler", "RecalculateTodaySchedule: ${drafts.size} draft(s) for $todayDate")
 
-        // ── 3. Replace pending tasks (preserve completed / deferred / missed) ─
-        scheduleRepository.deletePendingForDate(todayDate)
-
-        // ── 4. Persist each draft as a real ScheduledTask aggregate ───────────
-        for (draft in drafts) {
+        // ── 3. Replace pending tasks with the fresh drafts, atomically ────────
+        // (preserves completed / deferred / missed tasks; a failure mid-replace leaves today
+        // untouched rather than half-deleted — see ScheduleRepository.replaceScheduledForDate)
+        val tasks = drafts.map { draft ->
             val taskId = newId()
             val timestamp = now()
-            scheduleRepository.insertTask(
-                ScheduledTask(
-                    id = taskId,
-                    scheduledDate = todayDate,
-                    status = ScheduledTaskStatus.SCHEDULED,
-                    isOptionalReview = draft.isOptionalReview,
-                    isGrouped = draft.isGrouped,
-                    createdAt = timestamp,
-                    updatedAt = timestamp,
-                    songs = draft.songs.map { alloc ->
-                        ScheduledTaskSong(
-                            taskId = taskId,
-                            songId = alloc.songId,
-                            allocatedMinutes = alloc.allocatedMinutes,
-                            displayOrder = alloc.displayOrder,
-                        )
-                    },
-                )
+            ScheduledTask(
+                id = taskId,
+                scheduledDate = todayDate,
+                status = ScheduledTaskStatus.SCHEDULED,
+                isOptionalReview = draft.isOptionalReview,
+                isGrouped = draft.isGrouped,
+                createdAt = timestamp,
+                updatedAt = timestamp,
+                songs = draft.songs.map { alloc ->
+                    ScheduledTaskSong(
+                        taskId = taskId,
+                        songId = alloc.songId,
+                        allocatedMinutes = alloc.allocatedMinutes,
+                        displayOrder = alloc.displayOrder,
+                    )
+                },
             )
         }
+        scheduleRepository.replaceScheduledForDate(todayDate, tasks)
     }
 }

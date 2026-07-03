@@ -1,5 +1,7 @@
 package com.glissanki.data.repository
 
+import androidx.room.withTransaction
+import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
@@ -36,13 +38,23 @@ class SongRepository(
     /** Injectable so tests can pin the "date added" stamp on newly created songs. */
     private val today: () -> LocalDate = LocalDate::now,
     /**
+     * Optional Room handle used to wrap multi-step writes in a transaction. Null in JVM tests
+     * that construct this repository with in-memory fake DAOs (Room can't run on the JVM) —
+     * [inTransaction] falls back to running the block un-transacted in that case.
+     */
+    private val database: GlissankiDatabase? = null,
+    /**
      * Called after any write that affects scheduling (create, update, retire, restore, delete).
      * Defaults to a no-op so existing tests that don't wire the scheduler continue to compile.
      * In production, [com.glissanki.di.AppContainer] injects a lambda that invokes
-     * [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase].
+     * [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase] (indirectly, via a debounced
+     * [com.glissanki.domain.usecase.ScheduleRecalculator]).
      */
     private val onDataChanged: suspend () -> Unit = {},
 ) {
+
+    private suspend fun <R> inTransaction(block: suspend () -> R): R =
+        database?.withTransaction { block() } ?: block()
 
     // -------------------------------------------------------------------------
     // Observe — Flow-based streams
@@ -133,23 +145,26 @@ class SongRepository(
      * recorded with source [MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE].
      */
     suspend fun updateSong(song: Song) {
-        val existing = songDao.getById(song.id)
         val timestamp = now()
 
-        songDao.update(song.copy(updatedAt = timestamp).toEntity())
+        inTransaction {
+            val existing = songDao.getById(song.id)
 
-        if (existing != null && existing.masteryLevel != song.masteryLevel.level) {
-            masteryHistoryDao.insert(
-                MasteryHistoryEntity(
-                    id = newId(),
-                    songId = song.id,
-                    changedAt = timestamp.toEpochMilli(),
-                    oldLevel = existing.masteryLevel,
-                    newLevel = song.masteryLevel.level,
-                    source = MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE.name,
-                    practiceLogId = null,
+            songDao.update(song.copy(updatedAt = timestamp).toEntity())
+
+            if (existing != null && existing.masteryLevel != song.masteryLevel.level) {
+                masteryHistoryDao.insert(
+                    MasteryHistoryEntity(
+                        id = newId(),
+                        songId = song.id,
+                        changedAt = timestamp.toEpochMilli(),
+                        oldLevel = existing.masteryLevel,
+                        newLevel = song.masteryLevel.level,
+                        source = MasteryChangeSource.MANUAL_SONG_DETAIL_CHANGE.name,
+                        practiceLogId = null,
+                    )
                 )
-            )
+            }
         }
         onDataChanged()
     }

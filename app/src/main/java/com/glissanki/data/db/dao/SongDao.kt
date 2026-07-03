@@ -27,17 +27,14 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE id = :id")
     fun observeById(id: String): Flow<SongEntity?>
 
-    @Query("SELECT * FROM songs WHERE status = 'ACTIVE' ORDER BY title ASC")
-    fun observeActive(): Flow<List<SongEntity>>
-
-    @Query("SELECT * FROM songs WHERE status = 'RETIRED' ORDER BY title ASC")
-    fun observeRetired(): Flow<List<SongEntity>>
+    @Query("SELECT * FROM songs WHERE status = :status ORDER BY title ASC")
+    fun observeByStatus(status: String): Flow<List<SongEntity>>
 
     @Query("SELECT * FROM songs ORDER BY title ASC")
     fun observeAll(): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE status = 'ACTIVE' ORDER BY title ASC")
-    suspend fun getActive(): List<SongEntity>
+    @Query("SELECT * FROM songs WHERE status = :status ORDER BY title ASC")
+    suspend fun getByStatus(status: String): List<SongEntity>
 
     @Query("SELECT * FROM songs ORDER BY title ASC")
     suspend fun getAll(): List<SongEntity>

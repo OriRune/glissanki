@@ -1,6 +1,10 @@
 package com.glissanki.data.settings
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import kotlinx.coroutines.flow.first
@@ -33,10 +37,11 @@ class SettingsRepositoryTest {
     private val testScope = TestScope(testDispatcher)
 
     private lateinit var repo: SettingsRepository
+    private lateinit var dataStore: DataStore<Preferences>
 
     @Before
     fun setUp() {
-        val dataStore = PreferenceDataStoreFactory.create(
+        dataStore = PreferenceDataStoreFactory.create(
             scope = testScope,
             produceFile = { tempFolder.newFile("test_settings.preferences_pb") },
         )
@@ -193,6 +198,32 @@ class SettingsRepositoryTest {
     fun `all seven days round-trip correctly`() = testScope.runTest {
         repo.setPracticeDays(DayOfWeek.entries.toSet())
         assertEquals(DayOfWeek.entries.toSet(), repo.settings.first().practiceDays)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // User instruments delimiter (M29, report §3.3)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `instrument name containing a comma round-trips as one entry`() = testScope.runTest {
+        repo.setUserInstruments(listOf("Violin, Baroque", "Piano"))
+        assertEquals(listOf("Violin, Baroque", "Piano"), repo.settings.first().userInstruments)
+    }
+
+    @Test
+    fun `legacy comma-joined value still parses via fallback`() = testScope.runTest {
+        // Simulates a value written before M29's delimiter change — no setter uses commas
+        // anymore, so this writes the legacy format directly via the raw preference key to
+        // prove the read-path fallback still works.
+        dataStore.edit { it[USER_INSTRUMENTS] = "Violin,Piano,Guitar" }
+        assertEquals(listOf("Violin", "Piano", "Guitar"), repo.settings.first().userInstruments)
+    }
+
+    @Test
+    fun `clearing all instruments round-trips to an empty list`() = testScope.runTest {
+        repo.setUserInstruments(listOf("Violin"))
+        repo.setUserInstruments(emptyList())
+        assertEquals(emptyList<String>(), repo.settings.first().userInstruments)
     }
 
     @Test

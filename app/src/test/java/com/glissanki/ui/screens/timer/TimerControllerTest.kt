@@ -10,6 +10,7 @@ import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.relations.ScheduledTaskWithSongs
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
@@ -479,10 +480,9 @@ private class FakeSongDao : SongDao {
     override suspend fun delete(song: SongEntity) = Unit
     override suspend fun getById(id: String): SongEntity? = null
     override fun observeById(id: String): Flow<SongEntity?> = flowOf(null)
-    override fun observeActive(): Flow<List<SongEntity>> = flowOf(emptyList())
-    override fun observeRetired(): Flow<List<SongEntity>> = flowOf(emptyList())
+    override fun observeByStatus(status: String): Flow<List<SongEntity>> = flowOf(emptyList())
     override fun observeAll(): Flow<List<SongEntity>> = flowOf(emptyList())
-    override suspend fun getActive(): List<SongEntity> = emptyList()
+    override suspend fun getByStatus(status: String): List<SongEntity> = emptyList()
     override suspend fun getAll(): List<SongEntity> = emptyList()
     override suspend fun deleteAll() = Unit
     override suspend fun count(): Int = 0
@@ -511,10 +511,14 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun getTaskById(id: String): ScheduledTaskEntity? = null
     override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(emptyList())
     override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = emptyList()
+    override fun observeByDateWithSongs(date: String): Flow<List<ScheduledTaskWithSongs>> = flowOf(emptyList())
+    override suspend fun getByDateWithSongs(date: String): List<ScheduledTaskWithSongs> = emptyList()
+    override suspend fun getAllWithSongs(): List<ScheduledTaskWithSongs> = emptyList()
+    override suspend fun getFutureFromWithSongs(fromDate: String): List<ScheduledTaskWithSongs> = emptyList()
     override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
     override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
     override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
-    override suspend fun deletePendingForDate(date: String) = Unit
+    override suspend fun deletePendingForDate(date: String, status: String) = Unit
     override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
     override suspend fun getAll(): List<ScheduledTaskEntity> = emptyList()
     override suspend fun deleteAllTaskSongs() = Unit
@@ -538,10 +542,17 @@ private class FakeScheduledTaskDaoWithTasks(
     override suspend fun getTaskById(id: String): ScheduledTaskEntity? = null
     override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(tasksByDate[date].orEmpty())
     override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = tasksByDate[date].orEmpty()
+    override fun observeByDateWithSongs(date: String): Flow<List<ScheduledTaskWithSongs>> =
+        flowOf(tasksByDate[date].orEmpty().map { ScheduledTaskWithSongs(it, emptyList()) })
+    override suspend fun getByDateWithSongs(date: String): List<ScheduledTaskWithSongs> =
+        tasksByDate[date].orEmpty().map { ScheduledTaskWithSongs(it, emptyList()) }
+    override suspend fun getAllWithSongs(): List<ScheduledTaskWithSongs> =
+        tasksByDate.values.flatten().map { ScheduledTaskWithSongs(it, emptyList()) }
+    override suspend fun getFutureFromWithSongs(fromDate: String): List<ScheduledTaskWithSongs> = emptyList()
     override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
     override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
     override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
-    override suspend fun deletePendingForDate(date: String) = Unit
+    override suspend fun deletePendingForDate(date: String, status: String) = Unit
     override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
     override suspend fun getAll(): List<ScheduledTaskEntity> = tasksByDate.values.flatten()
     override suspend fun deleteAllTaskSongs() = Unit

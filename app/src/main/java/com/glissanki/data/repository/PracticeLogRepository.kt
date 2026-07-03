@@ -62,15 +62,15 @@ class PracticeLogRepository(
 
     /** Emits all logs for [date] (newest first) whenever the underlying data changes. */
     fun observeLogsByDate(date: LocalDate): Flow<List<PracticeLog>> =
-        practiceLogDao.observeByDate(date.toString()).map { entries -> entries.map { it.toDomain() } }
+        practiceLogDao.observeByDate(date.toString()).map { entries -> entries.mapNotNull { it.toDomain() } }
 
     /** Emits all logs for [songId] whenever the underlying data changes. */
     fun observeLogsBySong(songId: String): Flow<List<PracticeLog>> =
-        practiceLogDao.observeBySong(songId).map { entries -> entries.map { it.toDomain() } }
+        practiceLogDao.observeBySong(songId).map { entries -> entries.mapNotNull { it.toDomain() } }
 
     /** Emits all logs whenever the underlying data changes. */
     val observeAllLogs: Flow<List<PracticeLog>> =
-        practiceLogDao.observeAll().map { entries -> entries.map { it.toDomain() } }
+        practiceLogDao.observeAll().map { entries -> entries.mapNotNull { it.toDomain() } }
 
     // -------------------------------------------------------------------------
     // Suspend — writes
@@ -295,7 +295,7 @@ class PracticeLogRepository(
 
     /** Returns a one-shot snapshot of all practice logs (newest first). Used by the scheduler. */
     suspend fun getAllLogs(): List<PracticeLog> =
-        practiceLogDao.getAll().map { it.toDomain() }
+        practiceLogDao.getAll().mapNotNull { it.toDomain() }
 
     /** Total practice minutes across all logs, or 0 if no logs exist. */
     suspend fun totalMinutes(): Int = practiceLogDao.totalMinutes() ?: 0

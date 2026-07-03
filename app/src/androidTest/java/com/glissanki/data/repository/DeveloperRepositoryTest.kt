@@ -186,6 +186,17 @@ class DeveloperRepositoryTest {
         assertEquals(0, db.scheduledTaskDao().getAll().size)
     }
 
+    /** M29, report §3.3: repeat calls used to throw SQLiteConstraintException on the deterministic IDs. */
+    @Test
+    fun simulateMissedDays_isIdempotent() = runTest {
+        repo.generateSampleRepertoire()
+        repo.simulateMissedDays(3)
+        val countAfterFirst = db.scheduledTaskDao().getAll().count { it.status == "MISSED" }
+        repo.simulateMissedDays(3)
+        val countAfterSecond = db.scheduledTaskDao().getAll().count { it.status == "MISSED" }
+        assertEquals("Second call should replace, not duplicate", countAfterFirst, countAfterSecond)
+    }
+
     @Test
     fun simulateMissedDays_clearedByClearGeneratedData() = runTest {
         repo.generateSampleRepertoire()

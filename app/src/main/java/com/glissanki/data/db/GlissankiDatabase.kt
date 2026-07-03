@@ -24,7 +24,7 @@ import com.glissanki.data.db.entities.SongEntity
         ScheduledTaskEntity::class,
         ScheduledTaskSongEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -109,6 +109,24 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the two missing join/lookup indices flagged in report §3.3:
+         * [com.glissanki.data.db.entities.ScheduledTaskSongEntity.songId] (CASCADE deletes and
+         * song-keyed lookups previously full-scanned the join table) and
+         * [com.glissanki.data.db.entities.MasteryHistoryEntity.practiceLogId] (queried directly
+         * by [com.glissanki.data.db.dao.MasteryHistoryDao.getByPracticeLogId]).
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_scheduled_task_songs_song_id` ON `scheduled_task_songs` (`song_id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mastery_history_practice_log_id` ON `mastery_history` (`practice_log_id`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -118,7 +136,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build().also { instance = it }
             }
     }

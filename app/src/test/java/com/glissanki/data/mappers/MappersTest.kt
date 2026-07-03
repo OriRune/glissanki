@@ -88,30 +88,30 @@ class MappersTest {
     @Test
     fun `PracticeLogEntity round-trips through toDomain and toEntity`() {
         val entity = logEntity()
-        assertEquals(entity, entity.toDomain().toEntity())
+        assertEquals(entity, entity.toDomain()!!.toEntity())
     }
 
     @Test
     fun `PracticeLogEntity with scheduledTaskId round-trips`() {
         val entity = logEntity(scheduledTaskId = "task-99")
-        assertEquals(entity, entity.toDomain().toEntity())
+        assertEquals(entity, entity.toDomain()!!.toEntity())
     }
 
     @Test
     fun `PracticeLog toDomain maps rating EASY correctly`() {
-        assertEquals(SessionRating.EASY, logEntity(rating = "EASY").toDomain().rating)
+        assertEquals(SessionRating.EASY, logEntity(rating = "EASY").toDomain()!!.rating)
     }
 
     @Test
     fun `PracticeLog toDomain maps rating HARD correctly`() {
-        assertEquals(SessionRating.HARD, logEntity(rating = "HARD").toDomain().rating)
+        assertEquals(SessionRating.HARD, logEntity(rating = "HARD").toDomain()!!.rating)
     }
 
     @Test
     fun `PracticeLog toDomain maps practiceDate as LocalDate`() {
         assertEquals(
             LocalDate.of(2026, 7, 4),
-            logEntity(practiceDate = "2026-07-04").toDomain().practiceDate,
+            logEntity(practiceDate = "2026-07-04").toDomain()!!.practiceDate,
         )
     }
 
@@ -119,8 +119,14 @@ class MappersTest {
     fun `PracticeLog toDomain maps masteryLevelBefore correctly`() {
         assertEquals(
             MasteryLevel.LEARNING_SECTIONS,
-            logEntity(masteryLevelBefore = 2).toDomain().masteryLevelBefore,
+            logEntity(masteryLevelBefore = 2).toDomain()!!.masteryLevelBefore,
         )
+    }
+
+    @Test
+    fun `PracticeLog toDomain returns null for an unparseable practiceDate`() {
+        // M29, report §3.3: a corrupt date must be skipped, not crash the caller's mapNotNull.
+        assertNull(logEntity(practiceDate = "not-a-date").toDomain())
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -174,14 +180,14 @@ class MappersTest {
     @Test
     fun `ScheduledTaskEntity round-trips through toDomain(empty) and toEntity`() {
         val entity = taskEntity()
-        assertEquals(entity, entity.toDomain(emptyList()).toEntity())
+        assertEquals(entity, entity.toDomain(emptyList())!!.toEntity())
     }
 
     @Test
     fun `ScheduledTask toDomain maps scheduledDate as LocalDate`() {
         assertEquals(
             LocalDate.of(2026, 12, 25),
-            taskEntity(scheduledDate = "2026-12-25").toDomain(emptyList()).scheduledDate,
+            taskEntity(scheduledDate = "2026-12-25").toDomain(emptyList())!!.scheduledDate,
         )
     }
 
@@ -189,7 +195,7 @@ class MappersTest {
     fun `ScheduledTask toDomain maps status COMPLETED correctly`() {
         assertEquals(
             ScheduledTaskStatus.COMPLETED,
-            taskEntity(status = "COMPLETED").toDomain(emptyList()).status,
+            taskEntity(status = "COMPLETED").toDomain(emptyList())!!.status,
         )
     }
 
@@ -197,7 +203,7 @@ class MappersTest {
     fun `ScheduledTask toDomain maps status DEFERRED correctly`() {
         assertEquals(
             ScheduledTaskStatus.DEFERRED,
-            taskEntity(status = "DEFERRED").toDomain(emptyList()).status,
+            taskEntity(status = "DEFERRED").toDomain(emptyList())!!.status,
         )
     }
 
@@ -207,7 +213,7 @@ class MappersTest {
             ScheduledTaskSongEntity(taskId = "t1", songId = "s1", allocatedMinutes = 20, displayOrder = 0),
             ScheduledTaskSongEntity(taskId = "t1", songId = "s2", allocatedMinutes = 10, displayOrder = 1),
         )
-        val domain = taskEntity().toDomain(songs)
+        val domain = taskEntity().toDomain(songs)!!
         assertEquals(2, domain.songs.size)
         assertEquals("s1", domain.songs[0].songId)
         assertEquals("s2", domain.songs[1].songId)
@@ -220,8 +226,14 @@ class MappersTest {
         val songs = listOf(
             ScheduledTaskSongEntity(taskId = "t1", songId = "s1", allocatedMinutes = 15, displayOrder = 0),
         )
-        val roundTripped = entity.toDomain(songs).toEntity()
+        val roundTripped = entity.toDomain(songs)!!.toEntity()
         assertEquals(entity, roundTripped)
+    }
+
+    @Test
+    fun `ScheduledTask toDomain returns null for an unparseable scheduledDate`() {
+        // M29, report §3.3: a corrupt date must be skipped, not crash the caller's mapNotNull.
+        assertNull(taskEntity(scheduledDate = "not-a-date").toDomain(emptyList()))
     }
 
     // ─────────────────────────────────────────────────────────────────────────

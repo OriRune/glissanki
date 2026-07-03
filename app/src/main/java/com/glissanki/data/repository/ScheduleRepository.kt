@@ -46,56 +46,40 @@ class ScheduleRepository(
     // -------------------------------------------------------------------------
 
     /**
-     * Emits all [ScheduledTask] aggregates for [date] whenever the scheduled_tasks table changes.
+     * Emits all [ScheduledTask] aggregates for [date] whenever the scheduled_tasks table OR
+     * the scheduled_task_songs join table changes — the underlying `@Transaction` relation
+     * query (M29, report §3.3) makes Room's invalidation tracker watch both tables, so a
+     * change to a task's song list re-triggers this Flow.
      *
-     * Note: changes to a task's song list (scheduled_task_songs table) do not re-trigger this
-     * Flow independently; tasks and their songs are typically written atomically via [insertTask].
+     * A row with an unparseable [ScheduledTask.scheduledDate] is skipped rather than crashing
+     * the whole Flow mapping.
      */
     fun observeTasksForDate(date: LocalDate): Flow<List<ScheduledTask>> =
-        scheduledTaskDao.observeByDate(date.toString()).map { taskEntities ->
-            taskEntities.map { taskEntity ->
-                val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
-                taskEntity.toDomain(songRows)
-            }
-        }
+        scheduledTaskDao.observeByDateWithSongs(date.toString())
+            .map { rows -> rows.mapNotNull { it.toDomain() } }
 
     // -------------------------------------------------------------------------
     // Suspend — one-shot reads
     // -------------------------------------------------------------------------
 
     /** Returns a snapshot of all [ScheduledTask] aggregates for [date]. */
-    suspend fun getTasksForDate(date: LocalDate): List<ScheduledTask> {
-        val tasks = scheduledTaskDao.getByDate(date.toString())
-        return tasks.map { taskEntity ->
-            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
-            taskEntity.toDomain(songRows)
-        }
-    }
+    suspend fun getTasksForDate(date: LocalDate): List<ScheduledTask> =
+        scheduledTaskDao.getByDateWithSongs(date.toString()).mapNotNull { it.toDomain() }
 
     /**
      * Returns a one-shot snapshot of ALL stored [ScheduledTask] aggregates (all dates, all
      * statuses). Used by the scheduler to build [com.glissanki.domain.scheduler.SchedulerInput]
      * so it can compute per-song missed/deferred counts over the full history.
      */
-    suspend fun getAllTasks(): List<ScheduledTask> {
-        val tasks = scheduledTaskDao.getAll()
-        return tasks.map { taskEntity ->
-            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
-            taskEntity.toDomain(songRows)
-        }
-    }
+    suspend fun getAllTasks(): List<ScheduledTask> =
+        scheduledTaskDao.getAllWithSongs().mapNotNull { it.toDomain() }
 
     /**
      * Returns all tasks scheduled on or after [fromDate] (used by the scheduler to
      * identify which future tasks may need regenerating).
      */
-    suspend fun getFutureFrom(fromDate: LocalDate): List<ScheduledTask> {
-        val tasks = scheduledTaskDao.getFutureFrom(fromDate.toString())
-        return tasks.map { taskEntity ->
-            val songRows = scheduledTaskDao.getSongsForTask(taskEntity.id)
-            taskEntity.toDomain(songRows)
-        }
-    }
+    suspend fun getFutureFrom(fromDate: LocalDate): List<ScheduledTask> =
+        scheduledTaskDao.getFutureFromWithSongs(fromDate.toString()).mapNotNull { it.toDomain() }
 
     // -------------------------------------------------------------------------
     // Suspend — writes
@@ -143,7 +127,7 @@ class ScheduleRepository(
      * Used by the scheduler when regenerating a day's schedule.
      */
     suspend fun deletePendingForDate(date: LocalDate) {
-        scheduledTaskDao.deletePendingForDate(date.toString())
+        scheduledTaskDao.deletePendingForDate(date.toString(), ScheduledTaskStatus.SCHEDULED.name)
     }
 
     // -------------------------------------------------------------------------

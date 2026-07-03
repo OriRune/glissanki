@@ -31,6 +31,69 @@ class GlissankiDatabaseMigrationTest {
         GlissankiDatabase::class.java,
     )
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_1_2 — adds songs.arranger (M20)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV1Song(id: String, createdAtMillis: Long) = """
+        INSERT INTO songs (
+            id, title, composer_artist, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice,
+            status, created_at, updated_at, retired_at
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', 'Piano', 3,
+            1, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL
+        )
+    """.trimIndent()
+
+    @Test
+    fun migrate1To2_addsArrangerColumnWithEmptyDefault() {
+        helper.createDatabase(testDb, 1).apply {
+            execSQL(seedV1Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 2, true, GlissankiDatabase.MIGRATION_1_2)
+
+        db.query("SELECT arranger, title FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("", cursor.getString(cursor.getColumnIndexOrThrow("arranger")))
+            assertEquals("Test Song", cursor.getString(cursor.getColumnIndexOrThrow("title")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_2_3 — adds songs.schedule_double_sessions (M22)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV2Song(id: String, createdAtMillis: Long) = """
+        INSERT INTO songs (
+            id, title, composer_artist, arranger, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice,
+            status, created_at, updated_at, retired_at
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', '', 'Piano', 3,
+            1, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL
+        )
+    """.trimIndent()
+
+    @Test
+    fun migrate2To3_addsScheduleDoubleSessionsColumnDefaultingFalse() {
+        helper.createDatabase(testDb, 2).apply {
+            execSQL(seedV2Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 3, true, GlissankiDatabase.MIGRATION_2_3)
+
+        db.query("SELECT schedule_double_sessions FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(cursor.getColumnIndexOrThrow("schedule_double_sessions")))
+        }
+    }
+
     private fun seedV3Song(id: String, createdAtMillis: Long) = """
         INSERT INTO songs (
             id, title, composer_artist, arranger, instrument, difficulty,
@@ -202,5 +265,104 @@ class GlissankiDatabaseMigrationTest {
             while (cursor.moveToNext()) count++
             assertEquals(2, count)
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_5_6 — indices on scheduled_task_songs.song_id / mastery_history.practice_log_id (M29, report §3.3)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV5Song(id: String, createdAtMillis: Long) = """
+        INSERT INTO songs (
+            id, title, composer_artist, arranger, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice, schedule_double_sessions,
+            status, created_at, updated_at, retired_at, date_added
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', '', 'Piano', 3,
+            1, 0, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL, '2026-01-01'
+        )
+    """.trimIndent()
+
+    private fun seedV5Task(id: String) = """
+        INSERT INTO scheduled_tasks (
+            id, scheduled_date, status, is_optional_review, is_grouped, created_at, updated_at
+        ) VALUES ('$id', '2026-06-21', 'SCHEDULED', 0, 0, 1000, 1000)
+    """.trimIndent()
+
+    private fun seedV5TaskSong(taskId: String, songId: String) = """
+        INSERT INTO scheduled_task_songs (task_id, song_id, allocated_minutes, display_order)
+        VALUES ('$taskId', '$songId', 20, 0)
+    """.trimIndent()
+
+    private fun seedV5MasteryHistory(id: String, songId: String, practiceLogId: String?) = """
+        INSERT INTO mastery_history (id, song_id, changed_at, old_level, new_level, source, practice_log_id)
+        VALUES ('$id', '$songId', 1000, 1, 2, 'PRACTICE_COMPLETION', ${if (practiceLogId != null) "'$practiceLogId'" else "NULL"})
+    """.trimIndent()
+
+    @Test
+    fun migrate5To6_createsBothNewIndices() {
+        helper.createDatabase(testDb, 5).apply {
+            execSQL(seedV5Song("s1", 1_000L))
+            execSQL(seedV5Task("t1"))
+            execSQL(seedV5TaskSong("t1", "s1"))
+            execSQL(seedV5MasteryHistory("h1", "s1", null))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 6, true, GlissankiDatabase.MIGRATION_5_6)
+
+        db.query("PRAGMA index_list(`scheduled_task_songs`)").use { cursor ->
+            val names = generateSequence { if (cursor.moveToNext()) cursor.getString(cursor.getColumnIndexOrThrow("name")) else null }.toList()
+            assertTrue("Expected a song_id index, got $names", names.any { it.contains("song_id") })
+        }
+        db.query("PRAGMA index_list(`mastery_history`)").use { cursor ->
+            val names = generateSequence { if (cursor.moveToNext()) cursor.getString(cursor.getColumnIndexOrThrow("name")) else null }.toList()
+            assertTrue("Expected a practice_log_id index, got $names", names.any { it.contains("practice_log_id") })
+        }
+    }
+
+    @Test
+    fun migrate5To6_preservesRows() {
+        helper.createDatabase(testDb, 5).apply {
+            execSQL(seedV5Song("s1", 1_000L))
+            execSQL(seedV5Task("t1"))
+            execSQL(seedV5TaskSong("t1", "s1"))
+            execSQL(seedV5MasteryHistory("h1", "s1", null))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 6, true, GlissankiDatabase.MIGRATION_5_6)
+
+        db.query("SELECT COUNT(*) FROM scheduled_task_songs WHERE task_id = 't1' AND song_id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+        }
+        db.query("SELECT COUNT(*) FROM mastery_history WHERE id = 'h1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrateFullChain_1ToLatest_succeeds() {
+        helper.createDatabase(testDb, 1).apply {
+            execSQL(seedV1Song("s1", 1_000L))
+            close()
+        }
+
+        helper.runMigrationsAndValidate(
+            testDb,
+            6,
+            true,
+            GlissankiDatabase.MIGRATION_1_2,
+            GlissankiDatabase.MIGRATION_2_3,
+            GlissankiDatabase.MIGRATION_3_4,
+            GlissankiDatabase.MIGRATION_4_5,
+            GlissankiDatabase.MIGRATION_5_6,
+        )
     }
 }

@@ -31,6 +31,13 @@ import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
 
 /**
+ * Delimiter for [PreferenceKeys.USER_INSTRUMENTS] (M29, report §3.3). The ASCII Unit Separator
+ * control character cannot appear in a user-typed instrument name, unlike a comma. See
+ * [SettingsRepository.parseInstruments].
+ */
+private const val INSTRUMENT_DELIMITER = ""
+
+/**
  * Provides access to persisted app settings backed by DataStore Preferences.
  *
  * The [settings] Flow applies defaults for every key that is missing from the
@@ -90,12 +97,21 @@ class SettingsRepository(
             repertoireSortMode     = RepertoireSortMode.fromName(prefs[REPERTOIRE_SORT_MODE]),
             masteryIndicatorStyle  = MasteryIndicatorStyle.fromName(prefs[MASTERY_INDICATOR_STYLE]),
             optionalReviewsEnabled = prefs[OPTIONAL_REVIEWS_ENABLED] ?: defaults.optionalReviewsEnabled,
-            userInstruments        = prefs[USER_INSTRUMENTS]
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                ?: defaults.userInstruments,
+            userInstruments        = parseInstruments(prefs[USER_INSTRUMENTS]) ?: defaults.userInstruments,
         )
+    }
+
+    /**
+     * Parses the stored [USER_INSTRUMENTS] value. Values written by [setUserInstruments] since
+     * M29 use [INSTRUMENT_DELIMITER] (report §3.3 — a comma-joined instrument name containing a
+     * literal comma used to round-trip as two entries); a value still on disk from before this
+     * change contains no [INSTRUMENT_DELIMITER], so it falls back to the legacy comma-split. The
+     * next write re-persists it in the new format.
+     */
+    private fun parseInstruments(raw: String?): List<String>? {
+        if (raw == null) return null
+        val delimiter = if (raw.contains(INSTRUMENT_DELIMITER)) INSTRUMENT_DELIMITER else ","
+        return raw.split(delimiter).map { it.trim() }.filter { it.isNotBlank() }
     }
 
     // -------------------------------------------------------------------------
@@ -214,11 +230,13 @@ class SettingsRepository(
 
     /**
      * Persists the user's instrument list from onboarding or settings.
-     * Stored as a comma-delimited string. Not scheduling-related; no recalculation needed.
+     * Stored delimited by [INSTRUMENT_DELIMITER] (M29 — a comma-joined instrument name
+     * containing a literal comma used to round-trip as two instruments; see [parseInstruments]).
+     * Not scheduling-related; no recalculation needed.
      */
     suspend fun setUserInstruments(instruments: List<String>) {
         dataStore.edit { prefs ->
-            prefs[USER_INSTRUMENTS] = instruments.joinToString(",")
+            prefs[USER_INSTRUMENTS] = instruments.joinToString(INSTRUMENT_DELIMITER)
         }
     }
 
@@ -270,7 +288,7 @@ class SettingsRepository(
             prefs[REPERTOIRE_SORT_MODE] = repertoireSortMode.name
             prefs[MASTERY_INDICATOR_STYLE] = masteryIndicatorStyle.name
             prefs[OPTIONAL_REVIEWS_ENABLED] = optionalReviewsEnabled
-            prefs[USER_INSTRUMENTS] = userInstruments.joinToString(",")
+            prefs[USER_INSTRUMENTS] = userInstruments.joinToString(INSTRUMENT_DELIMITER)
         }
         // Deliberately no onDataChanged() call — the caller (BackupRepository.importBackup)
         // triggers exactly one recalculation itself after all data + settings are restored.

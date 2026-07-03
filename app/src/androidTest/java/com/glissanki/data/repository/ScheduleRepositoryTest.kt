@@ -4,11 +4,15 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
+import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -128,6 +132,35 @@ class ScheduleRepositoryTest {
         val tasks = repo.observeTasksForDate(LocalDate.of(2026, 6, 21)).first()
         assertEquals(1, tasks.size)
         assertEquals("t-obs", tasks[0].id)
+    }
+
+    /**
+     * M29 (report §3.3): before the `@Relation`/`@Transaction` fix, this Flow only watched
+     * `scheduled_tasks` — a change to the join table alone (a task's song set) never
+     * re-triggered it. Uses `runBlocking` (not `runTest`) because the assertion depends on a
+     * genuine cross-thread Room invalidation callback, not virtual time.
+     */
+    @Test
+    fun observeTasksForDate_reEmitsWhenOnlyTaskSongsChange() = runBlocking {
+        val date = LocalDate.of(2026, 6, 21)
+        repo.insertTask(makeTask("t-join", date))
+
+        val emissions = mutableListOf<List<ScheduledTask>>()
+        val job = launch {
+            repo.observeTasksForDate(date).collect { emissions.add(it) }
+        }
+
+        withTimeout(5_000) { while (emissions.isEmpty()) kotlinx.coroutines.yield() }
+        assertEquals(2, emissions[0][0].songs.size)
+
+        db.scheduledTaskDao().deleteTaskSong(
+            ScheduledTaskSongEntity(taskId = "t-join", songId = songId2, allocatedMinutes = 10, displayOrder = 1)
+        )
+
+        withTimeout(5_000) { while (emissions.size < 2) kotlinx.coroutines.yield() }
+        assertEquals(1, emissions[1][0].songs.size)
+
+        job.cancel()
     }
 
     // ─────────────────────────────────────────────────────────────────────────

@@ -62,11 +62,11 @@ class SongRepository(
 
     /** Emits active songs (alphabetically by title) whenever the underlying data changes. */
     val observeActiveSongs: Flow<List<Song>> =
-        songDao.observeActive().map { entities -> entities.map { it.toDomain() } }
+        songDao.observeByStatus(SongStatus.ACTIVE.name).map { entities -> entities.map { it.toDomain() } }
 
     /** Emits retired songs (alphabetically by title) whenever the underlying data changes. */
     val observeRetiredSongs: Flow<List<Song>> =
-        songDao.observeRetired().map { entities -> entities.map { it.toDomain() } }
+        songDao.observeByStatus(SongStatus.RETIRED.name).map { entities -> entities.map { it.toDomain() } }
 
     /** Emits all songs whenever the underlying data changes. */
     val observeAllSongs: Flow<List<Song>> =
@@ -90,7 +90,7 @@ class SongRepository(
 
     /** Returns a snapshot of all active songs. */
     suspend fun getActiveSongs(): List<Song> =
-        songDao.getActive().map { it.toDomain() }
+        songDao.getByStatus(SongStatus.ACTIVE.name).map { it.toDomain() }
 
     /** Returns a snapshot of the song with [id], or null if not found. */
     suspend fun getSong(id: String): Song? =

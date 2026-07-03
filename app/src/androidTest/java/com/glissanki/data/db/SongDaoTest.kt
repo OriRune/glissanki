@@ -91,7 +91,7 @@ class SongDaoTest {
     fun observeActiveEmitsOnlyActiveSongs() = runTest {
         dao.insert(song(id = "1", status = "ACTIVE"))
         dao.insert(song(id = "2", status = "RETIRED"))
-        val active = dao.observeActive().first()
+        val active = dao.observeByStatus("ACTIVE").first()
         assertEquals(1, active.size)
         assertEquals("1", active[0].id)
     }
@@ -100,7 +100,7 @@ class SongDaoTest {
     fun observeRetiredEmitsOnlyRetiredSongs() = runTest {
         dao.insert(song(id = "1", status = "ACTIVE"))
         dao.insert(song(id = "2", status = "RETIRED"))
-        val retired = dao.observeRetired().first()
+        val retired = dao.observeByStatus("RETIRED").first()
         assertEquals(1, retired.size)
         assertEquals("2", retired[0].id)
     }
@@ -110,7 +110,7 @@ class SongDaoTest {
         dao.insert(song(id = "1", title = "Waltz"))
         dao.insert(song(id = "2", title = "Aria"))
         dao.insert(song(id = "3", title = "Nocturne"))
-        val active = dao.observeActive().first()
+        val active = dao.observeByStatus("ACTIVE").first()
         assertEquals(listOf("Aria", "Nocturne", "Waltz"), active.map { it.title })
     }
 
@@ -118,7 +118,7 @@ class SongDaoTest {
     fun getActiveReturnsActiveSongs() = runTest {
         dao.insert(song(id = "1", status = "ACTIVE"))
         dao.insert(song(id = "2", status = "RETIRED"))
-        val active = dao.getActive()
+        val active = dao.getByStatus("ACTIVE")
         assertEquals(1, active.size)
         assertEquals("ACTIVE", active[0].status)
     }
@@ -137,9 +137,9 @@ class SongDaoTest {
         dao.insert(song(id = "1", status = "ACTIVE"))
         val retired = song(id = "1", status = "RETIRED")
         dao.update(retired)
-        val active = dao.observeActive().first()
+        val active = dao.observeByStatus("ACTIVE").first()
         assertTrue(active.isEmpty())
-        val retiredList = dao.observeRetired().first()
+        val retiredList = dao.observeByStatus("RETIRED").first()
         assertEquals(1, retiredList.size)
     }
 }

@@ -7,6 +7,7 @@ import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.SongStatus
@@ -79,6 +80,30 @@ class MappersTest {
     @Test
     fun `Song toDomain maps null retiredAt to null`() {
         assertNull(songEntity(retiredAt = null).toDomain().retiredAt)
+    }
+
+    @Test
+    fun `SongEntity with notes and referenceLinks round-trips`() {
+        val entity = songEntity(
+            notes = "Watch the LH voicing in bar 12",
+            referenceLinks = listOf(
+                ReferenceLink(label = "Reference performance", url = "https://example.com/video"),
+                ReferenceLink(url = "https://example.com/score"),
+            ),
+        )
+        val domain = entity.toDomain()
+        assertEquals("Watch the LH voicing in bar 12", domain.notes)
+        assertEquals(2, domain.referenceLinks.size)
+        assertEquals("Reference performance", domain.referenceLinks[0].label)
+        assertEquals("https://example.com/score", domain.referenceLinks[1].url)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `Song toDomain defaults notes and referenceLinks when unset`() {
+        val domain = songEntity().toDomain()
+        assertEquals("", domain.notes)
+        assertEquals(emptyList<ReferenceLink>(), domain.referenceLinks)
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -248,11 +273,14 @@ class MappersTest {
         status: String = "ACTIVE",
         createdAt: Long = 1_000_000L,
         retiredAt: Long? = null,
+        notes: String = "",
+        referenceLinks: List<ReferenceLink> = emptyList(),
     ) = SongEntity(
         id = id, title = title, composerArtist = "Beethoven", arranger = arranger,
         instrument = "Piano", difficulty = 5, masteryLevel = masteryLevel,
         needsMoreFrequentPractice = false, status = status,
         createdAt = createdAt, updatedAt = 2_000_000L, retiredAt = retiredAt,
+        notes = notes, referenceLinks = referenceLinks,
     )
 
     private fun logEntity(

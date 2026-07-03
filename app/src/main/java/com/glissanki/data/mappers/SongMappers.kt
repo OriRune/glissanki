@@ -37,6 +37,8 @@ fun SongEntity.toDomain(): Song = Song(
     dateAdded = runCatching { LocalDate.parse(dateAdded) }
         .getOrDefault(Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneOffset.UTC).toLocalDate()),
     estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -60,4 +62,6 @@ fun Song.toEntity(): SongEntity = SongEntity(
     retiredAt = retiredAt?.toEpochMilli(),
     dateAdded = dateAdded.toString(),
     estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks,
 )

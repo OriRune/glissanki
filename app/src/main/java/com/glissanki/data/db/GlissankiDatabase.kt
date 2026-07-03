@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
@@ -35,9 +36,10 @@ import java.time.LocalDate
         ScheduledTaskSongEntity::class,
         SongSchedulingStateEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
+@TypeConverters(Converters::class)
 abstract class GlissankiDatabase : RoomDatabase() {
 
     abstract fun songDao(): SongDao
@@ -256,6 +258,19 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the [com.glissanki.domain.model.Song.notes] and
+         * [com.glissanki.domain.model.Song.referenceLinks] columns (M35b). `reference_links`
+         * holds a JSON-encoded array (see [Converters]) and defaults to an empty array so
+         * existing rows read back as an empty list rather than failing to decode.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE songs ADD COLUMN reference_links TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -267,7 +282,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     DATABASE_NAME,
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                    MIGRATION_6_7, MIGRATION_7_8,
+                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
                 )
                     .build().also { instance = it }
             }

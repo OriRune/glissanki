@@ -1,6 +1,8 @@
 package com.glissanki.ui.screens.repertoire
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,9 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -23,18 +28,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.glissanki.ui.components.SwitchRow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.ui.components.AutocompleteTextField
 import com.glissanki.ui.components.MasteryLevelDropdown
+import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.glissankiTextFieldColors
 import com.glissanki.ui.theme.Spacing
@@ -78,6 +87,8 @@ fun SongEditScreen(
     val masteryLevel = MasteryLevel.fromLevel(masteryLevelOrdinal)
     val scheduleDoubleSessions by viewModel.scheduleDoubleSessions.collectAsStateWithLifecycle()
     val estimatedDurationMinutes by viewModel.estimatedDurationMinutes.collectAsStateWithLifecycle()
+    val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val referenceLinks by viewModel.referenceLinks.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -212,7 +223,84 @@ fun SongEditScreen(
                 onCheckedChange = { viewModel.setScheduleDoubleSessions(it) },
             )
 
+            // ── Notes (optional, multiline) ────────────────────────────────────
+            Spacer(modifier = Modifier.height(Spacing.m))
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { viewModel.setNotes(it) },
+                label = { Text(stringResource(R.string.song_edit_label_notes)) },
+                minLines = 3,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            // ── Reference links (optional) ─────────────────────────────────────
+            Spacer(modifier = Modifier.height(Spacing.m))
+            SectionHeader(stringResource(R.string.song_edit_section_reference_links))
+            referenceLinks.forEachIndexed { index, link ->
+                ReferenceLinkRow(
+                    link = link,
+                    onLabelChange = { viewModel.updateReferenceLink(index, it, link.url) },
+                    onUrlChange = { viewModel.updateReferenceLink(index, link.label, it) },
+                    onRemove = { viewModel.removeReferenceLink(index) },
+                )
+                Spacer(modifier = Modifier.height(Spacing.s))
+            }
+            TextButton(onClick = { viewModel.addReferenceLink() }) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = Spacing.xs),
+                )
+                Text(stringResource(R.string.song_edit_add_link))
+            }
+
             Spacer(modifier = Modifier.height(Spacing.xl))
+        }
+    }
+}
+
+/** One editable reference-link row: label + URL fields side by side, plus a delete button. */
+@Composable
+private fun ReferenceLinkRow(
+    link: ReferenceLink,
+    onLabelChange: (String) -> Unit,
+    onUrlChange: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            OutlinedTextField(
+                value = link.label,
+                onValueChange = onLabelChange,
+                label = { Text(stringResource(R.string.song_edit_label_link_label)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            OutlinedTextField(
+                value = link.url,
+                onValueChange = onUrlChange,
+                label = { Text(stringResource(R.string.song_edit_label_link_url)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.song_edit_remove_link),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

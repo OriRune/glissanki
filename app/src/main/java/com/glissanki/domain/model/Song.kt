@@ -42,4 +42,8 @@ data class Song(
      * at read time rather than backfilling existing rows on migration.
      */
     val estimatedDurationMinutes: Int? = null,
+    /** Free-form practice notes (M35b). Empty string when not set. */
+    val notes: String = "",
+    /** User-added reference links (M35b) — e.g. a performance video, a score, a tutorial. */
+    val referenceLinks: List<ReferenceLink> = emptyList(),
 )

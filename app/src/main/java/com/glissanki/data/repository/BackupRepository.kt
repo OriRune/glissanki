@@ -18,6 +18,7 @@ import com.glissanki.data.mappers.toEntity
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.backup.BackupMasteryHistoryEntry
 import com.glissanki.domain.backup.BackupPracticeLog
+import com.glissanki.domain.backup.BackupReferenceLink
 import com.glissanki.domain.backup.BackupScheduledTask
 import com.glissanki.domain.backup.BackupScheduledTaskSong
 import com.glissanki.domain.backup.BackupSettings
@@ -26,6 +27,7 @@ import com.glissanki.domain.backup.BackupSongSchedulingState
 import com.glissanki.domain.backup.GlissankiBackup
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
@@ -339,6 +341,8 @@ private fun SongEntity.toBackup() = BackupSong(
     dateAdded = dateAdded,
     scheduleDoubleSessions = scheduleDoubleSessions,
     estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks.map { BackupReferenceLink(label = it.label, url = it.url) },
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
@@ -401,6 +405,8 @@ private fun BackupSong.toEntity() = SongEntity(
     dateAdded = dateAdded,
     scheduleDoubleSessions = scheduleDoubleSessions,
     estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks.map { ReferenceLink(label = it.label, url = it.url) },
 )
 
 private fun BackupPracticeLog.toEntity() = PracticeLogEntity(

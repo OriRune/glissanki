@@ -1,5 +1,7 @@
 package com.glissanki.ui.screens.repertoire
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ import com.glissanki.R
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.ui.components.ConfirmDialog
@@ -201,6 +204,29 @@ fun SongDetailScreen(
                             label = stringResource(R.string.song_detail_label_difficulty),
                             value = currentSong.difficulty.toString(),
                         )
+                        if (currentSong.notes.isNotBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.song_detail_label_notes),
+                                value = currentSong.notes,
+                            )
+                        }
+                        if (currentSong.referenceLinks.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = Spacing.screenHorizontal,
+                                    vertical = Spacing.rowVertical,
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.song_detail_section_reference_links),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                currentSong.referenceLinks.forEach { link ->
+                                    ReferenceLinkRow(link)
+                                }
+                            }
+                        }
                         // Mastery level — framed chip for detail context
                         Column(
                             modifier = Modifier.padding(
@@ -357,6 +383,32 @@ private fun DetailRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+/**
+ * A single tappable reference link (M35b). Tapping launches an [Intent.ACTION_VIEW] for [link]'s
+ * url — a bare `example.com`-style url (no scheme) is treated as `https://`. A malformed url or a
+ * device with no app able to handle it is a silent no-op via [runCatching], matching how other
+ * best-effort external launches in this app degrade (no crash, no dialog).
+ */
+@Composable
+private fun ReferenceLinkRow(link: ReferenceLink) {
+    val context = LocalContext.current
+    val displayText = link.label.ifBlank { link.url }
+    Text(
+        text = displayText,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) {
+                runCatching {
+                    val url = if (link.url.contains("://")) link.url else "https://${link.url}"
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
+            .padding(vertical = Spacing.xs),
+    )
 }
 
 @Composable

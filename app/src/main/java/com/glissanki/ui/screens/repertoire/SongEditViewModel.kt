@@ -8,6 +8,7 @@ import com.glissanki.R
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 /**
  * ViewModel for the Add/Edit Song screen (five metadata fields).
@@ -74,6 +77,8 @@ class SongEditViewModel(
     val composerArtist: StateFlow<String> = savedStateHandle.getStateFlow(KEY_COMPOSER, "")
     val arranger: StateFlow<String> = savedStateHandle.getStateFlow(KEY_ARRANGER, "")
     val instrument: StateFlow<String> = savedStateHandle.getStateFlow(KEY_INSTRUMENT, "")
+    /** Free-form practice notes (M35b). */
+    val notes: StateFlow<String> = savedStateHandle.getStateFlow(KEY_NOTES, "")
     val difficulty: StateFlow<Int> = savedStateHandle.getStateFlow(KEY_DIFFICULTY, 1)
     val scheduleDoubleSessions: StateFlow<Boolean> =
         savedStateHandle.getStateFlow(KEY_SCHEDULE_DOUBLE, false)
@@ -96,6 +101,19 @@ class SongEditViewModel(
     val masteryLevel: StateFlow<Int> =
         savedStateHandle.getStateFlow(KEY_MASTERY_LEVEL, MasteryLevel.NEW_UNFAMILIAR.level)
 
+    /**
+     * User-added reference links (M35b). Unlike the other draft fields above, this isn't backed
+     * directly by [SavedStateHandle.getStateFlow] — a `SavedStateHandle` can't hold a
+     * `List<ReferenceLink>` natively. Instead, a JSON mirror lives under [KEY_LINKS] purely for
+     * process-death persistence, while this plain [MutableStateFlow] serves the composable list
+     * synchronously — a `.map { }.stateIn(...)` derived flow would run its own collector coroutine
+     * and could show a stale list for one dispatch cycle right after [addReferenceLink] /
+     * [updateReferenceLink] / [removeReferenceLink] (the same hazard noted on [masteryLevel]).
+     */
+    private val _referenceLinks =
+        MutableStateFlow(decodeReferenceLinks(savedStateHandle.get<String>(KEY_LINKS) ?: "[]"))
+    val referenceLinks: StateFlow<List<ReferenceLink>> = _referenceLinks.asStateFlow()
+
     fun setTitle(value: String) { savedStateHandle[KEY_TITLE] = value }
     fun setComposerArtist(value: String) { savedStateHandle[KEY_COMPOSER] = value }
     fun setArranger(value: String) { savedStateHandle[KEY_ARRANGER] = value }
@@ -104,6 +122,32 @@ class SongEditViewModel(
     fun setMasteryLevel(value: MasteryLevel) { savedStateHandle[KEY_MASTERY_LEVEL] = value.level }
     fun setScheduleDoubleSessions(value: Boolean) { savedStateHandle[KEY_SCHEDULE_DOUBLE] = value }
     fun setEstimatedDurationMinutes(value: Int) { savedStateHandle[KEY_ESTIMATED_DURATION] = value }
+    fun setNotes(value: String) { savedStateHandle[KEY_NOTES] = value }
+
+    /** Appends a blank link row for the user to fill in. */
+    fun addReferenceLink() { setReferenceLinks(referenceLinks.value + ReferenceLink(url = "")) }
+
+    /** Overwrites the link at [index] with the given [label] / [url] draft values. */
+    fun updateReferenceLink(index: Int, label: String, url: String) {
+        val updated = referenceLinks.value.toMutableList()
+        if (index in updated.indices) {
+            updated[index] = ReferenceLink(label = label, url = url)
+            setReferenceLinks(updated)
+        }
+    }
+
+    fun removeReferenceLink(index: Int) {
+        val updated = referenceLinks.value.toMutableList()
+        if (index in updated.indices) {
+            updated.removeAt(index)
+            setReferenceLinks(updated)
+        }
+    }
+
+    private fun setReferenceLinks(links: List<ReferenceLink>) {
+        _referenceLinks.value = links
+        savedStateHandle[KEY_LINKS] = encodeReferenceLinks(links)
+    }
 
     // ── Autocomplete suggestions ───────────────────────────────────────────────
     // Derived from observeAllSongs so no extra DAO queries are needed. The lists
@@ -158,6 +202,8 @@ class SongEditViewModel(
                     savedStateHandle[KEY_SCHEDULE_DOUBLE] = s.scheduleDoubleSessions
                     savedStateHandle[KEY_ESTIMATED_DURATION] = s.estimatedDurationMinutes
                         ?: settingsRepo.settings.first().sessionLengthMinutes
+                    savedStateHandle[KEY_NOTES] = s.notes
+                    setReferenceLinks(s.referenceLinks)
                     savedStateHandle[KEY_SEEDED] = true
                 }
             }
@@ -190,6 +236,9 @@ class SongEditViewModel(
     fun save(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try {
+                val cleanedLinks = referenceLinks.value
+                    .map { it.copy(label = it.label.trim(), url = it.url.trim()) }
+                    .filter { it.url.isNotBlank() }
                 if (!isEdit) {
                     repo.createSong(
                         title = title.value,
@@ -200,6 +249,8 @@ class SongEditViewModel(
                         arranger = arranger.value,
                         scheduleDoubleSessions = scheduleDoubleSessions.value,
                         estimatedDurationMinutes = estimatedDurationMinutes.value,
+                        notes = notes.value,
+                        referenceLinks = cleanedLinks,
                     )
                 } else {
                     val current = song.value ?: return@launch
@@ -213,6 +264,8 @@ class SongEditViewModel(
                             masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
                             scheduleDoubleSessions = scheduleDoubleSessions.value,
                             estimatedDurationMinutes = estimatedDurationMinutes.value,
+                            notes = notes.value,
+                            referenceLinks = cleanedLinks,
                         )
                     )
                 }
@@ -235,8 +288,19 @@ class SongEditViewModel(
         private const val KEY_MASTERY_LEVEL = "draft_masteryLevel"
         private const val KEY_SCHEDULE_DOUBLE = "draft_scheduleDoubleSessions"
         private const val KEY_ESTIMATED_DURATION = "draft_estimatedDurationMinutes"
+        private const val KEY_NOTES = "draft_notes"
+        /** JSON-encoded `List<ReferenceLink>` mirror — see [_referenceLinks]. */
+        private const val KEY_LINKS = "draft_referenceLinks"
         private const val KEY_SEEDED = "draft_seeded"
         private const val KEY_PREFILLED = "draft_prefilled"
+
+        private val linksJson = Json { ignoreUnknownKeys = true }
+
+        private fun decodeReferenceLinks(value: String): List<ReferenceLink> =
+            if (value.isBlank()) emptyList() else runCatching { linksJson.decodeFromString<List<ReferenceLink>>(value) }
+                .getOrDefault(emptyList())
+
+        private fun encodeReferenceLinks(links: List<ReferenceLink>): String = linksJson.encodeToString(links)
 
         val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
             SongEditViewModel(

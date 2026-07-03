@@ -10,6 +10,7 @@ import com.glissanki.data.mappers.toEntity
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryHistoryEntry
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.domain.repository.SongRepository as DomainSongRepository
@@ -115,6 +116,8 @@ class SongRepository(
         arranger: String = "",
         scheduleDoubleSessions: Boolean = false,
         estimatedDurationMinutes: Int? = null,
+        notes: String = "",
+        referenceLinks: List<ReferenceLink> = emptyList(),
     ): String {
         val id = newId()
         val timestamp = now()
@@ -135,6 +138,8 @@ class SongRepository(
                 retiredAt = null,
                 dateAdded = today(),
                 estimatedDurationMinutes = estimatedDurationMinutes,
+                notes = notes,
+                referenceLinks = referenceLinks,
             ).toEntity()
         )
         onDataChanged()

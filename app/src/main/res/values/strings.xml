@@ -389,6 +389,8 @@
     <string name="song_detail_label_arranger">Arranger</string>
     <string name="song_detail_label_instrument">Instrument</string>
     <string name="song_detail_label_difficulty">Difficulty</string>
+    <string name="song_detail_label_notes">Notes</string>
+    <string name="song_detail_section_reference_links">Reference links</string>
     <string name="song_detail_label_mastery_level">Mastery level</string>
     <string name="song_detail_label_needs_more_practice">Needs more frequent practice</string>
     <string name="song_detail_section_stats">Stats</string>
@@ -420,4 +422,10 @@
     <string name="song_edit_label_difficulty">Difficulty</string>
     <string name="song_edit_label_estimated_duration">Estimated session length</string>
     <string name="song_edit_label_schedule_double_sessions">Schedule double sessions</string>
+    <string name="song_edit_label_notes">Notes</string>
+    <string name="song_edit_section_reference_links">Reference links</string>
+    <string name="song_edit_label_link_label">Label</string>
+    <string name="song_edit_label_link_url">URL</string>
+    <string name="song_edit_add_link">Add link</string>
+    <string name="song_edit_remove_link">Remove link</string>
 </resources>

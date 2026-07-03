@@ -12,6 +12,7 @@ import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
 import com.glissanki.data.db.entities.SongSchedulingStateEntity
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.ReferenceLink
 import com.glissanki.domain.model.SchedulerEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -86,6 +87,8 @@ class BackupRepositoryTest {
         id: String = "song-1",
         scheduleDoubleSessions: Boolean = false,
         estimatedDurationMinutes: Int? = null,
+        notes: String = "",
+        referenceLinks: List<ReferenceLink> = emptyList(),
     ): String {
         db.songDao().insert(
             SongEntity(
@@ -102,6 +105,8 @@ class BackupRepositoryTest {
                 updatedAt = now,
                 retiredAt = null,
                 estimatedDurationMinutes = estimatedDurationMinutes,
+                notes = notes,
+                referenceLinks = referenceLinks,
             ),
         )
         return id
@@ -431,6 +436,34 @@ class BackupRepositoryTest {
         assertEquals(40, restoredSong?.estimatedDurationMinutes)
         val restoredSettings = settingsRepository.settings.first()
         assertEquals(90, restoredSettings.dailyTimeBudgetMinutes)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M35b: notes + referenceLinks backup v5 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsNotesAndReferenceLinks() = runTest {
+        val links = listOf(
+            ReferenceLink(label = "Performance", url = "https://example.com/video"),
+            ReferenceLink(url = "https://example.com/score"),
+        )
+        val songId = insertSong(notes = "Watch the pedaling", referenceLinks = links)
+
+        val backup = repo.exportBackup()
+        assertEquals("Watch the pedaling", backup.songs.first { it.id == songId }.notes)
+        assertEquals(2, backup.songs.first { it.id == songId }.referenceLinks.size)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.songDao().update(
+            db.songDao().getById(songId)!!.copy(notes = "", referenceLinks = emptyList()),
+        )
+
+        repo.importBackup(backup)
+
+        val restoredSong = db.songDao().getById(songId)
+        assertEquals("Watch the pedaling", restoredSong?.notes)
+        assertEquals(links, restoredSong?.referenceLinks)
     }
 
     @Test

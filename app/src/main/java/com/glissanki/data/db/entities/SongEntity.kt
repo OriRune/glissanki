@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.glissanki.domain.model.ReferenceLink
 
 @Entity(
     tableName = "songs",
@@ -61,4 +62,12 @@ data class SongEntity(
 
     @ColumnInfo(name = "estimated_duration_minutes")
     val estimatedDurationMinutes: Int? = null,
+
+    /** Free-form practice notes (M35b). Empty string when not set. */
+    @ColumnInfo(name = "notes")
+    val notes: String = "",
+
+    /** User-added reference links (M35b), JSON-encoded via [com.glissanki.data.db.Converters]. */
+    @ColumnInfo(name = "reference_links")
+    val referenceLinks: List<ReferenceLink> = emptyList(),
 )

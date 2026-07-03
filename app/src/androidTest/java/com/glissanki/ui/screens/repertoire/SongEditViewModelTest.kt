@@ -10,6 +10,7 @@ import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.ReferenceLink
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -177,6 +178,80 @@ class SongEditViewModelTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Reference links (M35b) — add / update / remove + process-death survival
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun addReferenceLink_appendsBlankRow() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        assertTrue(vm.referenceLinks.value.isEmpty())
+
+        vm.addReferenceLink()
+
+        assertEquals(1, vm.referenceLinks.value.size)
+        assertEquals("", vm.referenceLinks.value[0].url)
+    }
+
+    @Test
+    fun updateReferenceLink_overwritesLabelAndUrlAtIndex() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.addReferenceLink()
+
+        vm.updateReferenceLink(0, "Performance", "https://example.com/video")
+
+        assertEquals(ReferenceLink("Performance", "https://example.com/video"), vm.referenceLinks.value[0])
+    }
+
+    @Test
+    fun removeReferenceLink_removesRowAtIndex() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.addReferenceLink()
+        vm.updateReferenceLink(0, "First", "https://example.com/1")
+        vm.addReferenceLink()
+        vm.updateReferenceLink(1, "Second", "https://example.com/2")
+
+        vm.removeReferenceLink(0)
+
+        assertEquals(1, vm.referenceLinks.value.size)
+        assertEquals("Second", vm.referenceLinks.value[0].label)
+    }
+
+    @Test
+    fun referenceLinks_surviveAcrossFreshVmFromSameHandle() = runTest(mainDispatcher) {
+        val handle = SavedStateHandle()
+        val vm1 = newVm(songId = null, handle = handle)
+        vm1.addReferenceLink()
+        vm1.updateReferenceLink(0, "Performance", "https://example.com/video")
+
+        // Simulate process death: a brand-new VM instance, constructed from the SAME handle.
+        val vm2 = newVm(songId = null, handle = handle)
+
+        assertEquals(1, vm2.referenceLinks.value.size)
+        assertEquals(ReferenceLink("Performance", "https://example.com/video"), vm2.referenceLinks.value[0])
+    }
+
+    @Test
+    fun editMode_seedsNotesAndReferenceLinksFromRoom() = runTest(mainDispatcher) {
+        val songId = songRepo.createSong(
+            title = "Nocturne",
+            composerArtist = "Chopin",
+            instrument = "Piano",
+            difficulty = 3,
+            notes = "Watch the pedaling",
+            referenceLinks = listOf(ReferenceLink(label = "Performance", url = "https://example.com/video")),
+        )
+
+        val vm = newVm(songId = songId)
+        // referenceLinks is the last field the KEY_SEEDED-guarded init block assigns (after
+        // notes), so waiting on it also guarantees notes has already been seeded.
+        vm.referenceLinks.first { it.isNotEmpty() }
+
+        assertEquals("Watch the pedaling", vm.notes.value)
+        assertEquals(1, vm.referenceLinks.value.size)
+        assertEquals("Performance", vm.referenceLinks.value[0].label)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // save()
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -201,6 +276,27 @@ class SongEditViewModelTest {
         assertEquals("Piano", song.instrument)
         assertEquals(4, song.difficulty)
         assertEquals(MasteryLevel.FROM_MEMORY, song.masteryLevel)
+    }
+
+    @Test
+    fun save_addMode_persistsNotesAndCleanedReferenceLinks() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.setTitle("Nocturne")
+        vm.setInstrument("Piano")
+        vm.setNotes("Watch the pedaling")
+        vm.addReferenceLink()
+        vm.updateReferenceLink(0, "  Performance  ", "  https://example.com/video  ")
+        // A second, blank-url row must be dropped by save() rather than persisted.
+        vm.addReferenceLink()
+
+        val succeeded = CompletableDeferred<Boolean>()
+        vm.save(onSuccess = { succeeded.complete(true) })
+        assertTrue(succeeded.await())
+
+        val song = songRepo.observeAllSongs.first().first()
+        assertEquals("Watch the pedaling", song.notes)
+        assertEquals(1, song.referenceLinks.size)
+        assertEquals(ReferenceLink("Performance", "https://example.com/video"), song.referenceLinks[0])
     }
 
     @Test

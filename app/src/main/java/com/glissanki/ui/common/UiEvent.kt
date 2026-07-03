@@ -46,3 +46,38 @@ class SnackbarEvents {
         _channel.trySend(messageResId)
     }
 }
+
+/** One-shot Snackbar with an actionable button (e.g. "Undo"). See [ActionableSnackbarEvents]. */
+data class ActionSnackbar(@StringRes val messageResId: Int, @StringRes val actionResId: Int)
+
+/**
+ * Like [SnackbarEvents], but for messages that offer an undo-style action button (M34,
+ * "Running short today"). Kept as a separate channel rather than overloading [SnackbarEvents]
+ * since every existing [SnackbarEvents] consumer expects a plain `Int` and ignores
+ * [androidx.compose.material3.SnackbarResult].
+ *
+ * Usage in a Composable:
+ * ```
+ * LaunchedEffect(vm) {
+ *     vm.actionEvents.collect { event ->
+ *         val result = snackbarHostState.showSnackbar(
+ *             message = context.getString(event.messageResId),
+ *             actionLabel = context.getString(event.actionResId),
+ *             duration = SnackbarDuration.Long,
+ *         )
+ *         if (result == SnackbarResult.ActionPerformed) vm.onSnackbarActionPerformed()
+ *     }
+ * }
+ * ```
+ */
+class ActionableSnackbarEvents {
+    private val _channel = Channel<ActionSnackbar>(Channel.BUFFERED)
+
+    /** Stream of one-shot actionable snackbar events. */
+    val events: Flow<ActionSnackbar> = _channel.receiveAsFlow()
+
+    /** Emits [event] without suspending. Safe to call from any coroutine. */
+    fun tryEmit(event: ActionSnackbar) {
+        _channel.trySend(event)
+    }
+}

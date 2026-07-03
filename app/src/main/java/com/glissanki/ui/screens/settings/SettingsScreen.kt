@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
+import com.glissanki.domain.model.Settings
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.components.NotificationTimeRow
@@ -202,6 +203,28 @@ fun SettingsScreen(
             step = 1,
             onDecrement = { viewModel.incrementMaxSessions(-1, min = 1, max = 10) },
             onIncrement = { viewModel.incrementMaxSessions(1, min = 1, max = 10) },
+        )
+        StepperRow(
+            label = stringResource(R.string.settings_daily_time_budget_label),
+            value = settings.dailyTimeBudgetMinutes,
+            unit = stringResource(R.string.settings_unit_minutes),
+            min = Settings.MIN_DAILY_TIME_BUDGET_MINUTES,
+            max = Settings.MAX_DAILY_TIME_BUDGET_MINUTES,
+            step = Settings.DAILY_TIME_BUDGET_STEP_MINUTES,
+            onDecrement = {
+                viewModel.incrementDailyTimeBudget(
+                    -Settings.DAILY_TIME_BUDGET_STEP_MINUTES,
+                    min = Settings.MIN_DAILY_TIME_BUDGET_MINUTES,
+                    max = Settings.MAX_DAILY_TIME_BUDGET_MINUTES,
+                )
+            },
+            onIncrement = {
+                viewModel.incrementDailyTimeBudget(
+                    Settings.DAILY_TIME_BUDGET_STEP_MINUTES,
+                    min = Settings.MIN_DAILY_TIME_BUDGET_MINUTES,
+                    max = Settings.MAX_DAILY_TIME_BUDGET_MINUTES,
+                )
+            },
         )
         SwitchRow(
             label = stringResource(R.string.settings_optional_reviews_label),

@@ -36,4 +36,10 @@ data class Song(
      * explicitly; production code always stamps a real value at song creation.
      */
     val dateAdded: LocalDate = LocalDate.of(1970, 1, 1),
+    /**
+     * User-estimated minutes this song takes per practice session. Null means "unset" — the
+     * scheduler and edit screen fall back to [com.glissanki.domain.model.Settings.sessionLengthMinutes]
+     * at read time rather than backfilling existing rows on migration.
+     */
+    val estimatedDurationMinutes: Int? = null,
 )

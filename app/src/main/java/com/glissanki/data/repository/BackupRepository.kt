@@ -282,6 +282,7 @@ class BackupRepository(
             optionalReviewsEnabled = s.optionalReviewsEnabled,
             userInstruments = s.userInstruments,
             schedulerEngine = SchedulerEngine.fromName(s.schedulerEngine),
+            dailyTimeBudgetMinutes = s.dailyTimeBudgetMinutes,
         )
     }
 }
@@ -318,6 +319,7 @@ private fun Settings.toBackup() = BackupSettings(
     optionalReviewsEnabled = optionalReviewsEnabled,
     userInstruments = userInstruments,
     schedulerEngine = schedulerEngine.name,
+    dailyTimeBudgetMinutes = dailyTimeBudgetMinutes,
 )
 
 private fun SongEntity.toBackup() = BackupSong(
@@ -336,6 +338,7 @@ private fun SongEntity.toBackup() = BackupSong(
     retiredAt = retiredAt?.let { Instant.ofEpochMilli(it).toString() },
     dateAdded = dateAdded,
     scheduleDoubleSessions = scheduleDoubleSessions,
+    estimatedDurationMinutes = estimatedDurationMinutes,
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
@@ -397,6 +400,7 @@ private fun BackupSong.toEntity() = SongEntity(
     retiredAt = retiredAt?.let { Instant.parse(it).toEpochMilli() },
     dateAdded = dateAdded,
     scheduleDoubleSessions = scheduleDoubleSessions,
+    estimatedDurationMinutes = estimatedDurationMinutes,
 )
 
 private fun BackupPracticeLog.toEntity() = PracticeLogEntity(

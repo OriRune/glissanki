@@ -22,6 +22,8 @@ import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
+import com.glissanki.ui.common.ActionSnackbar
+import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.components.CompletionForm
 import com.glissanki.ui.components.EditLogForm
@@ -79,6 +81,11 @@ class TodayViewModel(
 
     /** One-shot Snackbar messages (write failures). Collect in the screen via LaunchedEffect. */
     val events: Flow<Int> get() = snackbar.events
+
+    private val actionSnackbar = ActionableSnackbarEvents()
+
+    /** One-shot actionable Snackbar messages (M34 — "Running short today" undo). */
+    val actionEvents: Flow<ActionSnackbar> get() = actionSnackbar.events
 
     private val _today = MutableStateFlow(LocalDate.now())
 
@@ -307,6 +314,22 @@ class TodayViewModel(
                 .associateBy { it.songId }
         }
 
+    /**
+     * Due songs for [date] that didn't fit today's time/session budget (M34) — the scheduler
+     * already excluded them from [PracticeScheduler.generateTodaySchedule]'s accepted drafts, so
+     * this recomputes the full priority list and subtracts whatever actually got a
+     * SCHEDULED/COMPLETED task, surfacing the rest as a labeled "over budget · optional" bucket.
+     */
+    suspend fun overflowFor(date: LocalDate): List<SongPriorityScore> = withContext(Dispatchers.Default) {
+        val input = buildSchedulerInput(date) ?: return@withContext emptyList()
+        val scores = practiceScheduler.calculatePriorityScores(input, date)
+        val scheduledOrCompletedIds = scheduleRepository.getTasksForDate(date)
+            .filter { it.status == ScheduledTaskStatus.SCHEDULED || it.status == ScheduledTaskStatus.COMPLETED }
+            .flatMap { it.songs.map { s -> s.songId } }
+            .toSet()
+        scores.filter { it.isDue && it.songId !in scheduledOrCompletedIds }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Actions
     // ─────────────────────────────────────────────────────────────────────────
@@ -419,7 +442,9 @@ class TodayViewModel(
                     .flatMap { t -> t.songs.map { it.songId } }
                     .toSet()
                 val topSong = scores.firstOrNull { it.songId !in existingSongIds } ?: return@launch
-                insertManualTask(topSong.songId, input.settings.sessionLengthMinutes, today)
+                val duration = input.activeSongs.find { it.id == topSong.songId }
+                    ?.estimatedDurationMinutes ?: input.settings.sessionLengthMinutes
+                insertManualTask(topSong.songId, duration, today)
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_add_session)
             }
@@ -433,9 +458,44 @@ class TodayViewModel(
         viewModelScope.launch {
             try {
                 val settings = settingsRepository.settings.first()
-                insertManualTask(songId, settings.sessionLengthMinutes)
+                val duration = activeSongs.value.find { it.id == songId }
+                    ?.estimatedDurationMinutes ?: settings.sessionLengthMinutes
+                insertManualTask(songId, duration)
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_add_session)
+            }
+        }
+    }
+
+    /**
+     * Shrinks today's practice budget to [newBudgetMinutes] ("Running short today", M34).
+     * Persisted as a same-day override via [SettingsRepository.setRunningShortBudget], whose
+     * `onDataChanged` hook immediately re-recalculates today's schedule, dropping the
+     * lowest-priority uncompleted items. Shows an actionable snackbar so the user can [undoRunningShort].
+     */
+    fun runningShortToday(newBudgetMinutes: Int) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.setRunningShortBudget(today.value, newBudgetMinutes.coerceAtLeast(0))
+                actionSnackbar.tryEmit(
+                    ActionSnackbar(
+                        messageResId = R.string.today_running_short_snackbar,
+                        actionResId = R.string.today_running_short_undo,
+                    )
+                )
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_adjust_budget)
+            }
+        }
+    }
+
+    /** Undoes [runningShortToday], restoring the full daily budget and re-adding dropped items. */
+    fun undoRunningShort() {
+        viewModelScope.launch {
+            try {
+                settingsRepository.clearRunningShortBudget()
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_adjust_budget)
             }
         }
     }

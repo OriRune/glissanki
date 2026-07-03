@@ -55,11 +55,21 @@ class RecalculateTodayScheduleUseCase(
         val todayDate = today()
 
         // ── 1. Assemble input snapshot ────────────────────────────────────────
+        // A "Running short today" shrink (M34) only overrides dailyTimeBudgetMinutes for the
+        // date it was set on — comparing against the injected `today()` here (not inside the
+        // repository) keeps this decision deterministic/test-seamed like the rest of the class.
+        val baseSettings = settingsRepository.settings.first()
+        val runningShort = settingsRepository.runningShortBudget.first()
+        val effectiveSettings = if (runningShort != null && runningShort.date == todayDate) {
+            baseSettings.copy(dailyTimeBudgetMinutes = runningShort.minutes)
+        } else {
+            baseSettings
+        }
         val input = SchedulerInput(
             activeSongs = songRepository.getActiveSongs(),
             practiceLogs = practiceLogRepository.getAllLogs(),
             existingTasks = scheduleRepository.getAllTasks(),
-            settings = settingsRepository.settings.first(),
+            settings = effectiveSettings,
             today = todayDate,
             schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
         )

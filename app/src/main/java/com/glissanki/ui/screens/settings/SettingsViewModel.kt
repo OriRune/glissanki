@@ -68,6 +68,11 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.incrementMaxSessions(delta, min, max) }
     }
 
+    /** See [incrementSessionLength] / [SettingsRepository.incrementDailyTimeBudget]. */
+    fun incrementDailyTimeBudget(delta: Int, min: Int, max: Int) {
+        viewModelScope.launch { repo.incrementDailyTimeBudget(delta, min, max) }
+    }
+
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch { repo.setNotificationsEnabled(enabled) }
     }

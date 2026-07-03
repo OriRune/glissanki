@@ -35,7 +35,7 @@ import java.time.LocalDate
         ScheduledTaskSongEntity::class,
         SongSchedulingStateEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class GlissankiDatabase : RoomDatabase() {
@@ -243,6 +243,19 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the [com.glissanki.domain.model.Song.estimatedDurationMinutes] column (M34,
+         * Daily Time Budget). Left NULL for existing rows — the scheduler and edit screen fall
+         * back to [com.glissanki.domain.model.Settings.sessionLengthMinutes] at read time, so no
+         * backfill is needed (and none is possible here: DataStore isn't reachable from a
+         * migration callback).
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN estimated_duration_minutes INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -252,7 +265,10 @@ abstract class GlissankiDatabase : RoomDatabase() {
                     context.applicationContext,
                     GlissankiDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                ).addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                    MIGRATION_6_7, MIGRATION_7_8,
+                )
                     .build().also { instance = it }
             }
     }

@@ -54,6 +54,9 @@ class AdaptivePracticeSchedulerTest {
         masteryIndicatorStyle = MasteryIndicatorStyle.GRADUATED_OPACITY,
         optionalReviewsEnabled = true,
         userInstruments = emptyList(),
+        // High enough that it's never the binding constraint for the existing slot-count-based
+        // assertions below (M34). Dedicated budget-packing tests override this explicitly.
+        dailyTimeBudgetMinutes = 10_000,
     )
 
     private fun song(
@@ -62,6 +65,7 @@ class AdaptivePracticeSchedulerTest {
         masteryLevel: MasteryLevel = MasteryLevel.FROM_MEMORY,
         needsMoreFrequentPractice: Boolean = false,
         dateAdded: LocalDate = TODAY,
+        estimatedDurationMinutes: Int? = null,
     ) = Song(
         id = id,
         title = "Test Song $id",
@@ -75,6 +79,7 @@ class AdaptivePracticeSchedulerTest {
         updatedAt = Instant.EPOCH,
         retiredAt = null,
         dateAdded = dateAdded,
+        estimatedDurationMinutes = estimatedDurationMinutes,
     )
 
     private fun log(
@@ -231,5 +236,31 @@ class AdaptivePracticeSchedulerTest {
         val todayDrafts = scheduler.generateTodaySchedule(inp)
         val forecast = scheduler.generateForecast(inp, startDate = TODAY, days = 1)
         assertEquals(todayDrafts.size, forecast[0].sessions.size)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Daily time budget (M34)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `daily time budget packs due songs by priority, dropping what doesn't fit`() = runTest {
+        // FROM_MEMORY (L5) is below the L6 grouping threshold, so these stay solo drafts.
+        val songs = listOf(
+            song(id = "s1", masteryLevel = MasteryLevel.FROM_MEMORY, estimatedDurationMinutes = 15),
+            song(id = "s2", masteryLevel = MasteryLevel.FROM_MEMORY, estimatedDurationMinutes = 15),
+            song(id = "s3", masteryLevel = MasteryLevel.FROM_MEMORY, estimatedDurationMinutes = 15),
+        )
+        val settings = defaultSettings.copy(maxSessionsPerDay = 10, dailyTimeBudgetMinutes = 30)
+        val drafts = scheduler.generateTodaySchedule(input(songs = songs, settings = settings))
+        val scheduledIds = drafts.flatMap { it.songs.map { s -> s.songId } }.toSet()
+        assertEquals(setOf("s1", "s2"), scheduledIds)
+    }
+
+    @Test
+    fun `solo draft uses the song's own estimatedDurationMinutes when set`() = runTest {
+        val s = song(id = "s1", estimatedDurationMinutes = 40)
+        val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s)))
+        assertEquals(1, drafts.size)
+        assertEquals(40, drafts[0].durationMinutes)
     }
 }

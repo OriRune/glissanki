@@ -45,7 +45,7 @@ data class SessionSongAllocation(
  * drafts into [com.glissanki.domain.model.ScheduledTask] aggregates via ScheduleRepository.
  *
  * A grouped draft with two songs still consumes exactly **one** session slot against
- * [Settings.maxSessionsPerDay].
+ * [Settings.maxSessionsPerDay] (a secondary cap; the primary cap is [Settings.dailyTimeBudgetMinutes], M34).
  *
  * @param reason Human-readable explanation for Developer Mode (e.g. "due: priority 1.84").
  *               Nullable and not load-bearing; callers must not branch on this value.
@@ -124,8 +124,9 @@ interface PracticeScheduler {
     /**
      * Returns the session drafts to schedule for [SchedulerInput.today].
      *
-     * Due songs (score >= 1.0) are selected first, up to [Settings.maxSessionsPerDay].
-     * Remaining capacity is filled with optional-review drafts from not-yet-due songs.
+     * Due songs (score >= 1.0) are selected first, packed greedily into
+     * [Settings.dailyTimeBudgetMinutes] (M34; [Settings.maxSessionsPerDay] remains a secondary
+     * cap). Remaining capacity is filled with optional-review drafts from not-yet-due songs.
      * Returns an empty list for non-practice days and vacation days.
      */
     suspend fun generateTodaySchedule(input: SchedulerInput): List<ScheduledSessionDraft>

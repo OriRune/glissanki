@@ -36,7 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +66,7 @@ import com.glissanki.R
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SongPriorityScore
@@ -78,6 +81,7 @@ import com.glissanki.ui.components.RatingChip
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.StatusChip
 import com.glissanki.ui.components.StatusChipTone
+import com.glissanki.ui.components.StepperRow
 import com.glissanki.ui.components.UnscheduledLogDialog
 import com.glissanki.ui.components.aggregateMasteryLevel
 import com.glissanki.ui.components.label
@@ -130,6 +134,20 @@ fun TodayScreen(
     // Phase A — collect VM error events → snackbar
     LaunchedEffect(viewModel) {
         viewModel.events.collect { msgResId -> snackbarHostState.showSnackbar(context.getString(msgResId)) }
+    }
+
+    // "Running short today" (M34) — actionable undo snackbar.
+    LaunchedEffect(viewModel) {
+        viewModel.actionEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoRunningShort()
+            }
+        }
     }
 
     // Re-reads the clock on resume so returning to the app after midnight rolls `today` over
@@ -470,6 +488,26 @@ private fun PastOrTodayContent(
             onDismiss = { explainTaskId = null },
         )
     }
+
+    // Due songs that didn't fit today's time/session budget (M34) — recomputed whenever the
+    // materialized schedule for this day changes, since that's what overflow is defined against.
+    val overflow by produceState<List<SongPriorityScore>>(emptyList(), date, tasks) {
+        value = if (isToday) viewModel.overflowFor(date) else emptyList()
+    }
+
+    var showRunningShort by rememberSaveable { mutableStateOf(false) }
+    if (showRunningShort) {
+        val settings by viewModel.settingsSnapshot.collectAsStateWithLifecycle()
+        RunningShortDialog(
+            currentBudgetMinutes = settings.dailyTimeBudgetMinutes,
+            onConfirm = { newBudget ->
+                viewModel.runningShortToday(newBudget)
+                showRunningShort = false
+            },
+            onDismiss = { showRunningShort = false },
+        )
+    }
+
     val scheduledTasks = tasks.filter { it.status == ScheduledTaskStatus.SCHEDULED }
     val inactiveTasks = tasks.filter {
         it.status in setOf(
@@ -530,6 +568,19 @@ private fun PastOrTodayContent(
             }
         }
 
+        // Over-budget optional songs (M34) — due but didn't fit today's time/session budget.
+        if (overflow.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.today_section_overflow)) }
+            items(overflow, key = { it.songId }) { score ->
+                OverflowSongRow(
+                    score = score,
+                    songsById = songsById,
+                    onAddAnyway = { viewModel.addCustomActiveSong(score.songId) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+
         if (!hasContent) {
             item {
                 // EmptyState fills its modifier's bounds and centers within them, but a plain
@@ -572,6 +623,10 @@ private fun PastOrTodayContent(
                         onClick = onLogUnscheduled,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.today_action_log_unscheduled)) }
+                    TextButton(
+                        onClick = { showRunningShort = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.today_action_running_short)) }
                 }
             }
         } else {
@@ -704,6 +759,83 @@ private fun ScheduledTaskRow(
             }
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Over-budget optional row (M34)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A due song that didn't fit today's time/session budget. Quiet styling distinguishes it from
+ * the budgeted [ScheduledTaskRow] list above; tapping schedules it anyway via
+ * [TodayViewModel.addCustomActiveSong], the same manual-add path used by "Add custom song".
+ */
+@Composable
+private fun OverflowSongRow(
+    score: SongPriorityScore,
+    songsById: Map<String, Song>,
+    onAddAnyway: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = songsById[score.songId]?.title ?: stringResource(R.string.today_song_unknown)
+    GlissankiCard(
+        onClick = onAddAnyway,
+        emphasis = GlissankiCardEmphasis.Quiet,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal),
+    ) {
+        Column(
+            modifier = Modifier.padding(Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = stringResource(R.string.today_overflow_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "Running short today" dialog (M34)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Lets the user shrink today's practice budget on the spot. Defaults the stepper to the current
+ * budget so a confirm with no adjustment is a no-op; [onConfirm] receives the chosen value.
+ */
+@Composable
+private fun RunningShortDialog(
+    currentBudgetMinutes: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by rememberSaveable(currentBudgetMinutes) { mutableStateOf(currentBudgetMinutes) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.today_action_running_short)) },
+        text = {
+            StepperRow(
+                label = stringResource(R.string.settings_daily_time_budget_label),
+                value = value,
+                unit = stringResource(R.string.settings_unit_minutes),
+                min = Settings.MIN_DAILY_TIME_BUDGET_MINUTES,
+                max = Settings.MAX_DAILY_TIME_BUDGET_MINUTES,
+                step = Settings.DAILY_TIME_BUDGET_STEP_MINUTES,
+                onDecrement = { value = (value - Settings.DAILY_TIME_BUDGET_STEP_MINUTES).coerceAtLeast(Settings.MIN_DAILY_TIME_BUDGET_MINUTES) },
+                onIncrement = { value = (value + Settings.DAILY_TIME_BUDGET_STEP_MINUTES).coerceAtMost(Settings.MAX_DAILY_TIME_BUDGET_MINUTES) },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }) { Text(stringResource(R.string.today_running_short_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.today_action_cancel)) }
+        },
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

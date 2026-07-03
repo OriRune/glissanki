@@ -3,6 +3,7 @@ package com.glissanki.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.glissanki.data.settings.PreferenceKeys.DAILY_TIME_BUDGET_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.MASTERY_INDICATOR_STYLE
@@ -15,6 +16,8 @@ import com.glissanki.data.settings.PreferenceKeys.OPTIONAL_REVIEWS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
 import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
+import com.glissanki.data.settings.PreferenceKeys.RUNNING_SHORT_BUDGET_MINUTES
+import com.glissanki.data.settings.PreferenceKeys.RUNNING_SHORT_DATE
 import com.glissanki.data.settings.PreferenceKeys.SCHEDULER_ENGINE
 import com.glissanki.data.settings.PreferenceKeys.SESSION_LENGTH_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.THEME_MODE
@@ -27,6 +30,7 @@ import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.domain.repository.RunningShortBudget
 import com.glissanki.domain.repository.SettingsRepository as DomainSettingsRepository
 import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import kotlinx.coroutines.flow.Flow
@@ -103,7 +107,21 @@ class SettingsRepository(
             optionalReviewsEnabled = prefs[OPTIONAL_REVIEWS_ENABLED] ?: defaults.optionalReviewsEnabled,
             userInstruments        = parseInstruments(prefs[USER_INSTRUMENTS]) ?: defaults.userInstruments,
             schedulerEngine        = SchedulerEngine.fromName(prefs[SCHEDULER_ENGINE]),
+            dailyTimeBudgetMinutes = prefs[DAILY_TIME_BUDGET_MINUTES]
+                ?: ((prefs[MAX_SESSIONS_PER_DAY] ?: defaults.maxSessionsPerDay) *
+                    (prefs[SESSION_LENGTH_MINUTES] ?: defaults.sessionLengthMinutes)),
         )
+    }
+
+    /**
+     * Non-null while a same-day "Running short today" shrink (M34) is active. Read directly by
+     * [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase], which compares
+     * [RunningShortBudget.date] against its own injected `today()`.
+     */
+    override val runningShortBudget: Flow<RunningShortBudget?> = dataStore.data.map { prefs ->
+        val date = prefs[RUNNING_SHORT_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val minutes = prefs[RUNNING_SHORT_BUDGET_MINUTES]
+        if (date != null && minutes != null) RunningShortBudget(date, minutes) else null
     }
 
     /**
@@ -248,6 +266,41 @@ class SettingsRepository(
         onDataChanged()
     }
 
+    suspend fun setDailyTimeBudget(minutes: Int) {
+        dataStore.edit { prefs -> prefs[DAILY_TIME_BUDGET_MINUTES] = minutes }
+        onDataChanged()
+    }
+
+    /** See [incrementSessionLength] — same atomic-read-modify-write pattern. */
+    suspend fun incrementDailyTimeBudget(delta: Int, min: Int, max: Int) {
+        dataStore.edit { prefs ->
+            val current = prefs[DAILY_TIME_BUDGET_MINUTES] ?: Settings.DEFAULT.dailyTimeBudgetMinutes
+            prefs[DAILY_TIME_BUDGET_MINUTES] = (current + delta).coerceIn(min, max)
+        }
+        onDataChanged()
+    }
+
+    /**
+     * Records a same-day budget shrink ("Running short today", M34). Triggers
+     * [onDataChanged] so today's schedule immediately drops lowest-priority items.
+     */
+    suspend fun setRunningShortBudget(date: LocalDate, minutes: Int) {
+        dataStore.edit { prefs ->
+            prefs[RUNNING_SHORT_DATE] = date.toString()
+            prefs[RUNNING_SHORT_BUDGET_MINUTES] = minutes
+        }
+        onDataChanged()
+    }
+
+    /** Clears the "Running short today" shrink (undo), restoring the full daily budget. */
+    suspend fun clearRunningShortBudget() {
+        dataStore.edit { prefs ->
+            prefs.remove(RUNNING_SHORT_DATE)
+            prefs.remove(RUNNING_SHORT_BUDGET_MINUTES)
+        }
+        onDataChanged()
+    }
+
     /**
      * Persists the user's instrument list from onboarding or settings.
      * Stored delimited by [INSTRUMENT_DELIMITER] (M29 — a comma-joined instrument name
@@ -289,6 +342,7 @@ class SettingsRepository(
         optionalReviewsEnabled: Boolean,
         userInstruments: List<String>,
         schedulerEngine: SchedulerEngine = SchedulerEngine.ADAPTIVE,
+        dailyTimeBudgetMinutes: Int = maxSessionsPerDay * sessionLengthMinutes,
     ) {
         dataStore.edit { prefs ->
             prefs[PRACTICE_DAYS] = practiceDays.joinToString(",") { it.name }
@@ -311,6 +365,7 @@ class SettingsRepository(
             prefs[OPTIONAL_REVIEWS_ENABLED] = optionalReviewsEnabled
             prefs[USER_INSTRUMENTS] = userInstruments.joinToString(INSTRUMENT_DELIMITER)
             prefs[SCHEDULER_ENGINE] = schedulerEngine.name
+            prefs[DAILY_TIME_BUDGET_MINUTES] = dailyTimeBudgetMinutes
         }
         // Deliberately no onDataChanged() call — the caller (BackupRepository.importBackup)
         // triggers exactly one recalculation itself after all data + settings are restored.

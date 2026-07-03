@@ -8,6 +8,7 @@ import com.glissanki.R
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
@@ -78,6 +79,14 @@ class SongEditViewModel(
         savedStateHandle.getStateFlow(KEY_SCHEDULE_DOUBLE, false)
 
     /**
+     * Estimated per-session duration in minutes (M34). Seeded from the song's own value in edit
+     * mode, or from [com.glissanki.domain.model.Settings.sessionLengthMinutes] in add mode /
+     * when a pre-M34 song has never had one set — see the [KEY_SEEDED] init block below.
+     */
+    val estimatedDurationMinutes: StateFlow<Int> =
+        savedStateHandle.getStateFlow(KEY_ESTIMATED_DURATION, Settings.DEFAULT.sessionLengthMinutes)
+
+    /**
      * The mastery-level draft, stored as its [MasteryLevel.level] ordinal (a `SavedStateHandle`-
      * native `Int`) rather than the enum itself. Converting via [MasteryLevel.fromLevel] at the
      * point of use keeps this a direct, synchronously-updated handle-backed flow — unlike a
@@ -94,6 +103,7 @@ class SongEditViewModel(
     fun setDifficulty(value: Int) { savedStateHandle[KEY_DIFFICULTY] = value }
     fun setMasteryLevel(value: MasteryLevel) { savedStateHandle[KEY_MASTERY_LEVEL] = value.level }
     fun setScheduleDoubleSessions(value: Boolean) { savedStateHandle[KEY_SCHEDULE_DOUBLE] = value }
+    fun setEstimatedDurationMinutes(value: Int) { savedStateHandle[KEY_ESTIMATED_DURATION] = value }
 
     // ── Autocomplete suggestions ───────────────────────────────────────────────
     // Derived from observeAllSongs so no extra DAO queries are needed. The lists
@@ -146,6 +156,8 @@ class SongEditViewModel(
                     savedStateHandle[KEY_DIFFICULTY] = s.difficulty
                     savedStateHandle[KEY_MASTERY_LEVEL] = s.masteryLevel.level
                     savedStateHandle[KEY_SCHEDULE_DOUBLE] = s.scheduleDoubleSessions
+                    savedStateHandle[KEY_ESTIMATED_DURATION] = s.estimatedDurationMinutes
+                        ?: settingsRepo.settings.first().sessionLengthMinutes
                     savedStateHandle[KEY_SEEDED] = true
                 }
             }
@@ -158,6 +170,7 @@ class SongEditViewModel(
                     if (instrument.value.isBlank()) {
                         savedStateHandle[KEY_INSTRUMENT] = recent
                     }
+                    savedStateHandle[KEY_ESTIMATED_DURATION] = settingsRepo.settings.first().sessionLengthMinutes
                     savedStateHandle[KEY_PREFILLED] = true
                 }
             }
@@ -186,6 +199,7 @@ class SongEditViewModel(
                         masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
                         arranger = arranger.value,
                         scheduleDoubleSessions = scheduleDoubleSessions.value,
+                        estimatedDurationMinutes = estimatedDurationMinutes.value,
                     )
                 } else {
                     val current = song.value ?: return@launch
@@ -198,6 +212,7 @@ class SongEditViewModel(
                             difficulty = difficulty.value,
                             masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
                             scheduleDoubleSessions = scheduleDoubleSessions.value,
+                            estimatedDurationMinutes = estimatedDurationMinutes.value,
                         )
                     )
                 }
@@ -219,6 +234,7 @@ class SongEditViewModel(
         private const val KEY_DIFFICULTY = "draft_difficulty"
         private const val KEY_MASTERY_LEVEL = "draft_masteryLevel"
         private const val KEY_SCHEDULE_DOUBLE = "draft_scheduleDoubleSessions"
+        private const val KEY_ESTIMATED_DURATION = "draft_estimatedDurationMinutes"
         private const val KEY_SEEDED = "draft_seeded"
         private const val KEY_PREFILLED = "draft_prefilled"
 

@@ -22,6 +22,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_6_7] is the M33 migration that adds the `song_scheduling_state` table and
  * backfills it by replaying each song's existing log history.
+ *
+ * [MIGRATION_7_8] is the M34 migration that adds the nullable
+ * [com.glissanki.domain.model.Song.estimatedDurationMinutes] column (Daily Time Budget).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -435,6 +438,53 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_7_8 — nullable songs.estimated_duration_minutes (M34)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV7Song(id: String, createdAtMillis: Long) = """
+        INSERT INTO songs (
+            id, title, composer_artist, arranger, instrument, difficulty,
+            mastery_level, needs_more_frequent_practice, schedule_double_sessions,
+            status, created_at, updated_at, retired_at, date_added
+        ) VALUES (
+            '$id', 'Test Song', 'Composer', '', 'Piano', 3,
+            1, 0, 0,
+            'ACTIVE', $createdAtMillis, $createdAtMillis, NULL, '2026-01-01'
+        )
+    """.trimIndent()
+
+    @Test
+    fun migrate7To8_addsEstimatedDurationColumnDefaultingNull() {
+        helper.createDatabase(testDb, 7).apply {
+            execSQL(seedV7Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 8, true, GlissankiDatabase.MIGRATION_7_8)
+
+        db.query("SELECT estimated_duration_minutes FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("estimated_duration_minutes")))
+        }
+    }
+
+    @Test
+    fun migrate7To8_preservesExistingSongRows() {
+        helper.createDatabase(testDb, 7).apply {
+            execSQL(seedV7Song("s1", 1_000L))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 8, true, GlissankiDatabase.MIGRATION_7_8)
+
+        db.query("SELECT title, composer_artist FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Test Song", cursor.getString(cursor.getColumnIndexOrThrow("title")))
+            assertEquals("Composer", cursor.getString(cursor.getColumnIndexOrThrow("composer_artist")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -447,7 +497,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            7,
+            8,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -455,6 +505,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_4_5,
             GlissankiDatabase.MIGRATION_5_6,
             GlissankiDatabase.MIGRATION_6_7,
+            GlissankiDatabase.MIGRATION_7_8,
         )
     }
 }

@@ -114,6 +114,7 @@ class SongRepository(
         masteryLevel: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
         arranger: String = "",
         scheduleDoubleSessions: Boolean = false,
+        estimatedDurationMinutes: Int? = null,
     ): String {
         val id = newId()
         val timestamp = now()
@@ -133,6 +134,7 @@ class SongRepository(
                 updatedAt = timestamp,
                 retiredAt = null,
                 dateAdded = today(),
+                estimatedDurationMinutes = estimatedDurationMinutes,
             ).toEntity()
         )
         onDataChanged()

@@ -43,4 +43,7 @@ internal object PreferenceKeys {
     val OPTIONAL_REVIEWS_ENABLED = booleanPreferencesKey("optional_reviews_enabled")
     val USER_INSTRUMENTS         = stringPreferencesKey("user_instruments")
     val SCHEDULER_ENGINE         = stringPreferencesKey("scheduler_engine")
+    val DAILY_TIME_BUDGET_MINUTES = intPreferencesKey("daily_time_budget_minutes")
+    val RUNNING_SHORT_DATE        = stringPreferencesKey("running_short_date")
+    val RUNNING_SHORT_BUDGET_MINUTES = intPreferencesKey("running_short_budget_minutes")
 }

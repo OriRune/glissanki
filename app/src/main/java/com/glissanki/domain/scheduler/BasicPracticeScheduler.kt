@@ -331,11 +331,13 @@ class BasicPracticeScheduler(
      * Builds the session drafts for a single practice day.
      *
      * Selection order:
-     * 1. Due songs (score >= 1.0), highest priority first. Up to [Settings.maxSessionsPerDay]
-     *    slots, minus any sessions already [ScheduledTaskStatus.COMPLETED] for [date] (report
-     *    §2.1 item 2 — completing a session must not let a same-day recalculation exceed the
-     *    configured daily limit).
-     * 2. Remaining slots filled with not-due songs as optional reviews.
+     * 1. Due songs (score >= 1.0), highest priority first, packed greedily into
+     *    [Settings.dailyTimeBudgetMinutes] (M34) — a song is admitted whenever any budget
+     *    remains, even if its own duration pushes the running total slightly over. Also capped at
+     *    [Settings.maxSessionsPerDay] slots (secondary cap), minus any sessions already
+     *    [ScheduledTaskStatus.COMPLETED] for [date] (report §2.1 item 2 — completing a session
+     *    must not let a same-day recalculation exceed the configured daily limit).
+     * 2. Remaining budget/slots filled with not-due songs as optional reviews.
      *
      * Both queues exclude any song that already has a non-[ScheduledTaskStatus.SCHEDULED] task
      * for [date] (DEFERRED/COMPLETED/CANCELLED — prevents re-inserting a fresh SCHEDULED draft
@@ -372,6 +374,13 @@ class BasicPracticeScheduler(
 
         val result = mutableListOf<ScheduledSessionDraft>()
         var slotsRemaining = (settings.maxSessionsPerDay - completedForDate).coerceAtLeast(0)
+        // ── Daily time budget (M34) — maxSessionsPerDay remains a secondary cap. Checked
+        // BEFORE admitting the next draft (allow slight overshoot): a song is admitted whenever
+        // any budget remains, even if its own duration pushes the running total past the budget.
+        val minutesCompleted = tasksForDate
+            .filter { it.status == ScheduledTaskStatus.COMPLETED }
+            .sumOf { task -> task.songs.sumOf { it.allocatedMinutes } }
+        var minutesRemaining = (settings.dailyTimeBudgetMinutes - minutesCompleted).coerceAtLeast(0)
 
         // ── Due sessions ──────────────────────────────────────────────────────
         // Post-vacation ramp-back (M32): for RAMP_BACK_WINDOW_DAYS after a vacation ends, songs
@@ -393,10 +402,10 @@ class BasicPracticeScheduler(
             due
         }
         val dueQueue = ArrayDeque(orderedDue)
-        while (dueQueue.isNotEmpty() && slotsRemaining > 0) {
+        while (dueQueue.isNotEmpty() && slotsRemaining > 0 && minutesRemaining > 0) {
             val s = dueQueue.removeFirst()
             val song = songById[s.songId] ?: continue
-            result += maybeGroup(
+            val draft = maybeGroup(
                 primary = s,
                 primarySong = song,
                 queue = dueQueue,
@@ -405,11 +414,15 @@ class BasicPracticeScheduler(
                 settings = settings,
                 isOptionalReview = false,
             )
+            result += draft
             slotsRemaining--
+            minutesRemaining -= draft.durationMinutes
             // Double sessions: emit a second solo slot for flagged songs when space allows.
-            if (song.scheduleDoubleSessions && slotsRemaining > 0) {
-                result += makeSoloDraft(date, s, settings, isOptionalReview = false)
+            if (song.scheduleDoubleSessions && slotsRemaining > 0 && minutesRemaining > 0) {
+                val extra = makeSoloDraft(date, s, song, settings, isOptionalReview = false)
+                result += extra
                 slotsRemaining--
+                minutesRemaining -= extra.durationMinutes
             }
         }
 
@@ -417,10 +430,10 @@ class BasicPracticeScheduler(
         // Skipped entirely when the user has disabled optional reviews in Settings.
         if (settings.optionalReviewsEnabled) {
             val optQueue = ArrayDeque(notDue)
-            while (optQueue.isNotEmpty() && slotsRemaining > 0) {
+            while (optQueue.isNotEmpty() && slotsRemaining > 0 && minutesRemaining > 0) {
                 val s = optQueue.removeFirst()
                 val song = songById[s.songId] ?: continue
-                result += maybeGroup(
+                val draft = maybeGroup(
                     primary = s,
                     primarySong = song,
                     queue = optQueue,
@@ -429,7 +442,9 @@ class BasicPracticeScheduler(
                     settings = settings,
                     isOptionalReview = true,
                 )
+                result += draft
                 slotsRemaining--
+                minutesRemaining -= draft.durationMinutes
             }
         }
 
@@ -466,7 +481,7 @@ class BasicPracticeScheduler(
                 return makeGroupedDraft(date, primary, partner, settings, isOptionalReview)
             }
         }
-        return makeSoloDraft(date, primary, settings, isOptionalReview)
+        return makeSoloDraft(date, primary, primarySong, settings, isOptionalReview)
     }
 
     /**
@@ -514,10 +529,11 @@ class BasicPracticeScheduler(
     private fun makeSoloDraft(
         date: LocalDate,
         score: SongPriorityScore,
+        song: Song,
         settings: Settings,
         isOptionalReview: Boolean,
     ): ScheduledSessionDraft {
-        val len = settings.sessionLengthMinutes
+        val len = song.estimatedDurationMinutes ?: settings.sessionLengthMinutes
         return ScheduledSessionDraft(
             date = date,
             songs = listOf(

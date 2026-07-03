@@ -31,7 +31,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 3
+        const val CURRENT_VERSION = 4
     }
 }
 
@@ -62,6 +62,8 @@ data class BackupSettings(
     val userInstruments: List<String> = emptyList(),
     /** Defaulted so v1/v2 backups (which lack this field) still deserialize (M33). */
     val schedulerEngine: String = "ADAPTIVE",
+    /** Defaulted so v1/v2/v3 backups (which lack this field) still deserialize (M34). */
+    val dailyTimeBudgetMinutes: Int = 25,
 )
 
 @Serializable
@@ -83,6 +85,8 @@ data class BackupSong(
     val dateAdded: String = "1970-01-01",
     /** Defaulted so v1 backups (which lack this field) still deserialize. */
     val scheduleDoubleSessions: Boolean = false,
+    /** Defaulted so pre-M34 backups (which lack this field) still deserialize. */
+    val estimatedDurationMinutes: Int? = null,
 )
 
 @Serializable

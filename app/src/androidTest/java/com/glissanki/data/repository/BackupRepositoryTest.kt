@@ -82,7 +82,11 @@ class BackupRepositoryTest {
 
     private val now = 1_000_000L
 
-    private suspend fun insertSong(id: String = "song-1", scheduleDoubleSessions: Boolean = false): String {
+    private suspend fun insertSong(
+        id: String = "song-1",
+        scheduleDoubleSessions: Boolean = false,
+        estimatedDurationMinutes: Int? = null,
+    ): String {
         db.songDao().insert(
             SongEntity(
                 id = id,
@@ -97,6 +101,7 @@ class BackupRepositoryTest {
                 createdAt = now,
                 updatedAt = now,
                 retiredAt = null,
+                estimatedDurationMinutes = estimatedDurationMinutes,
             ),
         )
         return id
@@ -402,6 +407,30 @@ class BackupRepositoryTest {
         val restoredState = db.songSchedulingStateDao().getBySong(songId)
         assertTrue("Import should backfill a scheduling state via replay", restoredState != null)
         assertEquals(2.0, restoredState?.stabilityDays ?: 0.0, 0.0001)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M34: estimatedDurationMinutes + dailyTimeBudgetMinutes backup v4 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsEstimatedDurationAndDailyTimeBudget() = runTest {
+        val songId = insertSong(estimatedDurationMinutes = 40)
+        settingsRepository.setDailyTimeBudget(90)
+
+        val backup = repo.exportBackup()
+        assertEquals(40, backup.songs.first { it.id == songId }.estimatedDurationMinutes)
+        assertEquals(90, backup.settings.dailyTimeBudgetMinutes)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        settingsRepository.setDailyTimeBudget(25)
+
+        repo.importBackup(backup)
+
+        val restoredSong = db.songDao().getById(songId)
+        assertEquals(40, restoredSong?.estimatedDurationMinutes)
+        val restoredSettings = settingsRepository.settings.first()
+        assertEquals(90, restoredSettings.dailyTimeBudgetMinutes)
     }
 
     @Test

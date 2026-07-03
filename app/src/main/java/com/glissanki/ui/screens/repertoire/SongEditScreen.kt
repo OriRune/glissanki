@@ -77,6 +77,7 @@ fun SongEditScreen(
     val masteryLevelOrdinal by viewModel.masteryLevel.collectAsStateWithLifecycle()
     val masteryLevel = MasteryLevel.fromLevel(masteryLevelOrdinal)
     val scheduleDoubleSessions by viewModel.scheduleDoubleSessions.collectAsStateWithLifecycle()
+    val estimatedDurationMinutes by viewModel.estimatedDurationMinutes.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -178,6 +179,21 @@ fun SongEditScreen(
                 step = 1,
                 onDecrement = { viewModel.setDifficulty(difficulty - 1) },
                 onIncrement = { viewModel.setDifficulty(difficulty + 1) },
+            )
+
+            // ── Estimated session duration stepper (M34) — same 5–120/step-5 range as the
+            // Settings screen's session-length stepper, since this replaces that flat default
+            // on a per-song basis.
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            StepperRow(
+                label = stringResource(R.string.song_edit_label_estimated_duration),
+                value = estimatedDurationMinutes,
+                unit = stringResource(R.string.settings_unit_minutes),
+                min = 5,
+                max = 120,
+                step = 5,
+                onDecrement = { viewModel.setEstimatedDurationMinutes((estimatedDurationMinutes - 5).coerceAtLeast(5)) },
+                onIncrement = { viewModel.setEstimatedDurationMinutes((estimatedDurationMinutes + 5).coerceAtMost(120)) },
             )
 
             // ── Mastery level dropdown ────────────────────────────────────────

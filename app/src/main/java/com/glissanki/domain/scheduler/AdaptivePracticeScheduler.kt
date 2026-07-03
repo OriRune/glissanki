@@ -275,6 +275,12 @@ class AdaptivePracticeScheduler(
 
         val result = mutableListOf<ScheduledSessionDraft>()
         var slotsRemaining = (settings.maxSessionsPerDay - completedForDate).coerceAtLeast(0)
+        // ── Daily time budget (M34) — see BasicPracticeScheduler for rationale (allow slight
+        // overshoot; maxSessionsPerDay remains a secondary cap).
+        val minutesCompleted = tasksForDate
+            .filter { it.status == ScheduledTaskStatus.COMPLETED }
+            .sumOf { task -> task.songs.sumOf { it.allocatedMinutes } }
+        var minutesRemaining = (settings.dailyTimeBudgetMinutes - minutesCompleted).coerceAtLeast(0)
 
         val orderedDue = if (isRampBackWindow(date, settings)) {
             val (backlog, caughtUp) = due.partition { isVacationBacklog(it, date, settings) }
@@ -283,30 +289,36 @@ class AdaptivePracticeScheduler(
             due
         }
         val dueQueue = ArrayDeque(orderedDue)
-        while (dueQueue.isNotEmpty() && slotsRemaining > 0) {
+        while (dueQueue.isNotEmpty() && slotsRemaining > 0 && minutesRemaining > 0) {
             val s = dueQueue.removeFirst()
             val song = songById[s.songId] ?: continue
-            result += maybeGroup(
+            val draft = maybeGroup(
                 primary = s, primarySong = song, queue = dueQueue, songById = songById,
                 date = date, settings = settings, isOptionalReview = false,
             )
+            result += draft
             slotsRemaining--
-            if (song.scheduleDoubleSessions && slotsRemaining > 0) {
-                result += makeSoloDraft(date, s, settings, isOptionalReview = false)
+            minutesRemaining -= draft.durationMinutes
+            if (song.scheduleDoubleSessions && slotsRemaining > 0 && minutesRemaining > 0) {
+                val extra = makeSoloDraft(date, s, song, settings, isOptionalReview = false)
+                result += extra
                 slotsRemaining--
+                minutesRemaining -= extra.durationMinutes
             }
         }
 
         if (settings.optionalReviewsEnabled) {
             val optQueue = ArrayDeque(notDue)
-            while (optQueue.isNotEmpty() && slotsRemaining > 0) {
+            while (optQueue.isNotEmpty() && slotsRemaining > 0 && minutesRemaining > 0) {
                 val s = optQueue.removeFirst()
                 val song = songById[s.songId] ?: continue
-                result += maybeGroup(
+                val draft = maybeGroup(
                     primary = s, primarySong = song, queue = optQueue, songById = songById,
                     date = date, settings = settings, isOptionalReview = true,
                 )
+                result += draft
                 slotsRemaining--
+                minutesRemaining -= draft.durationMinutes
             }
         }
 
@@ -344,7 +356,7 @@ class AdaptivePracticeScheduler(
                 return makeGroupedDraft(date, primary, partner, settings, isOptionalReview)
             }
         }
-        return makeSoloDraft(date, primary, settings, isOptionalReview)
+        return makeSoloDraft(date, primary, primarySong, settings, isOptionalReview)
     }
 
     private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
@@ -357,10 +369,11 @@ class AdaptivePracticeScheduler(
     private fun makeSoloDraft(
         date: LocalDate,
         score: SongPriorityScore,
+        song: Song,
         settings: Settings,
         isOptionalReview: Boolean,
     ): ScheduledSessionDraft {
-        val len = settings.sessionLengthMinutes
+        val len = song.estimatedDurationMinutes ?: settings.sessionLengthMinutes
         return ScheduledSessionDraft(
             date = date,
             songs = listOf(SessionSongAllocation(songId = score.songId, allocatedMinutes = len, displayOrder = 0)),

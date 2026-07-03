@@ -58,4 +58,7 @@ data class SongEntity(
     /** ISO-8601 date string (e.g. "2026-07-02"). See [com.glissanki.domain.model.Song.dateAdded]. */
     @ColumnInfo(name = "date_added")
     val dateAdded: String = "1970-01-01",
+
+    @ColumnInfo(name = "estimated_duration_minutes")
+    val estimatedDurationMinutes: Int? = null,
 )

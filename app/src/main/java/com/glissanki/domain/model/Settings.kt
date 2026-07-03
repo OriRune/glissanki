@@ -43,6 +43,11 @@ private const val FALLBACK_PALETTE_ID = "parchment_journal"
  * @param schedulerEngine         Which [com.glissanki.domain.scheduler.PracticeScheduler]
  *                                implementation is live (M33). Selectable in Developer Mode to
  *                                A/B the adaptive engine against the original. Default [SchedulerEngine.ADAPTIVE].
+ * @param dailyTimeBudgetMinutes  Total minutes of due-song practice the scheduler packs into a
+ *                                single day (M34), by priority. Default 25 = the pre-M34
+ *                                `maxSessionsPerDay(1) × sessionLengthMinutes(25)`, so upgrading
+ *                                installs see no behavior change until the user adjusts it.
+ *                                `maxSessionsPerDay` remains a secondary cap.
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -64,8 +69,14 @@ data class Settings(
     val optionalReviewsEnabled: Boolean,
     val userInstruments: List<String>,
     val schedulerEngine: SchedulerEngine = SchedulerEngine.ADAPTIVE,
+    val dailyTimeBudgetMinutes: Int = 25,
 ) {
     companion object {
+        /** Stepper bounds for [dailyTimeBudgetMinutes] (M34), mirroring the session-length/max-sessions steppers. */
+        const val MIN_DAILY_TIME_BUDGET_MINUTES = 5
+        const val MAX_DAILY_TIME_BUDGET_MINUTES = 600
+        const val DAILY_TIME_BUDGET_STEP_MINUTES = 5
+
         /** Sentinel used as the initial / placeholder value before DataStore emits. */
         val DEFAULT = Settings(
             practiceDays = DayOfWeek.entries.toSet(),
@@ -87,6 +98,7 @@ data class Settings(
             optionalReviewsEnabled = true,
             userInstruments = emptyList(),
             schedulerEngine = SchedulerEngine.ADAPTIVE,
+            dailyTimeBudgetMinutes = 25,
         )
     }
 }

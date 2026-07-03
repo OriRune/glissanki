@@ -8,6 +8,7 @@ import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
+import com.glissanki.domain.repository.RunningShortBudget
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -82,6 +83,22 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `default daily time budget derives from maxSessionsPerDay times sessionLengthMinutes`() = testScope.runTest {
+        assertEquals(25, repo.settings.first().dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun `default daily time budget stays behavior-neutral after only maxSessions changes`() = testScope.runTest {
+        repo.setMaxSessions(3)
+        assertEquals(75, repo.settings.first().dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun `running short budget is null by default`() = testScope.runTest {
+        assertNull(repo.runningShortBudget.first())
+    }
+
+    @Test
     fun `default theme mode is SYSTEM`() = testScope.runTest {
         assertEquals(ThemeMode.SYSTEM, repo.settings.first().themeMode)
     }
@@ -119,6 +136,41 @@ class SettingsRepositoryTest {
     fun `setMaxSessions round-trips correctly`() = testScope.runTest {
         repo.setMaxSessions(3)
         assertEquals(3, repo.settings.first().maxSessionsPerDay)
+    }
+
+    @Test
+    fun `setDailyTimeBudget round-trips correctly`() = testScope.runTest {
+        repo.setDailyTimeBudget(45)
+        assertEquals(45, repo.settings.first().dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun `incrementDailyTimeBudget applies delta to the persisted value`() = testScope.runTest {
+        repo.setDailyTimeBudget(30)
+        repo.incrementDailyTimeBudget(5, min = 5, max = 600)
+        assertEquals(35, repo.settings.first().dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun `incrementDailyTimeBudget clamps to min and max`() = testScope.runTest {
+        repo.setDailyTimeBudget(5)
+        repo.incrementDailyTimeBudget(-100, min = 5, max = 600)
+        assertEquals(5, repo.settings.first().dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun `setRunningShortBudget round-trips date and minutes`() = testScope.runTest {
+        val date = LocalDate.of(2026, 7, 3)
+        repo.setRunningShortBudget(date, 20)
+        val override = repo.runningShortBudget.first()
+        assertEquals(RunningShortBudget(date, 20), override)
+    }
+
+    @Test
+    fun `clearRunningShortBudget removes the override`() = testScope.runTest {
+        repo.setRunningShortBudget(LocalDate.of(2026, 7, 3), 20)
+        repo.clearRunningShortBudget()
+        assertNull(repo.runningShortBudget.first())
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.domain.repository.PracticeLogRepository
+import com.glissanki.domain.repository.RunningShortBudget
 import com.glissanki.domain.repository.ScheduleRepository
 import com.glissanki.domain.repository.SettingsRepository
 import com.glissanki.domain.repository.SongRepository
@@ -121,6 +122,25 @@ class RecalculateTodayScheduleUseCaseTest {
         assertEquals(fixedToday, scheduler.receivedInput!!.today)
     }
 
+    @Test
+    fun invoke_runningShortBudgetForToday_overridesDailyTimeBudget() = runTest {
+        settingsRepo.runningShortBudgetValue = RunningShortBudget(date = fixedToday, minutes = 10)
+
+        useCase()
+
+        assertEquals(10, scheduler.receivedInput!!.settings.dailyTimeBudgetMinutes)
+    }
+
+    @Test
+    fun invoke_runningShortBudgetForAnotherDate_isIgnored() = runTest {
+        settingsRepo.runningShortBudgetValue =
+            RunningShortBudget(date = fixedToday.minusDays(1), minutes = 10)
+
+        useCase()
+
+        assertEquals(Settings.DEFAULT.dailyTimeBudgetMinutes, scheduler.receivedInput!!.settings.dailyTimeBudgetMinutes)
+    }
+
     private fun testSong(id: String) = Song(
         id = id,
         title = "Song $id",
@@ -177,6 +197,8 @@ private class FakeScheduleRepositoryForRecalc : ScheduleRepository {
 
 private class FakeSettingsRepository(val settingsValue: Settings) : SettingsRepository {
     override val settings = MutableStateFlow(settingsValue)
+    var runningShortBudgetValue: RunningShortBudget? = null
+    override val runningShortBudget get() = MutableStateFlow(runningShortBudgetValue)
 }
 
 private class FakeScheduler : PracticeScheduler {

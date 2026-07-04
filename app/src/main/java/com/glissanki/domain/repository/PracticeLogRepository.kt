@@ -25,6 +25,7 @@ interface PracticeLogRepository {
         masteryLevelAfter: MasteryLevel,
         wasScheduled: Boolean,
         scheduledTaskId: String? = null,
+        sectionId: String? = null,
     ): String
 
     suspend fun getAllLogs(): List<PracticeLog>

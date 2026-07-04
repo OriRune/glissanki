@@ -180,6 +180,7 @@ private class FakePracticeLogRepositoryForRecalc : PracticeLogRepository {
         masteryLevelAfter: com.glissanki.domain.model.MasteryLevel,
         wasScheduled: Boolean,
         scheduledTaskId: String?,
+        sectionId: String?,
     ): String = "unused"
 
     override suspend fun getAllLogs(): List<com.glissanki.domain.model.PracticeLog> = emptyList()

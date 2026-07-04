@@ -10,7 +10,7 @@ Branch: `feat/m37c-section-completion-mastery` (off `feat/m37b-scheduler-section
 | Step | Description | Status | Commit |
 |---|---|---|---|
 | 1 | Plumb `sectionId` through `PracticeLog` domain model + mappers | done | (pending commit) |
-| 2 | `PracticeLogRepository` section-aware create/update/delete reconciliation | pending | |
+| 2 | `PracticeLogRepository` section-aware create/update/delete reconciliation | done | (pending commit) |
 | 3 | `CompletionForm.Slot` keyed by `(songId, sectionId)` | pending | |
 | 4 | `CompletionDialog` + `SongCompletionInput` surface section identity | pending | |
 | 5 | `CompletePracticeSessionUseCase` threads `sectionId` end-to-end | pending | |

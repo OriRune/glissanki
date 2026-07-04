@@ -36,10 +36,18 @@ M37a/b, only feature branches get pushed).
    Step 2), and (b) reconciliation on edit/delete targets the correct entity (section vs. song). Users
    cannot retarget which section a log belongs to via Edit Log in this milestone — out of scope, not
    asked for by the acceptance criteria.
-4. **`PracticeLogRepository` gains a direct constructor dependency on `SectionRepository`** (same
-   layer, `data.repository` → `data.repository`, no cycle — `SectionRepository` has no reference back
-   to `PracticeLogRepository`). Wired in `AppContainer.kt` alongside the existing `songDao`/`songRepository`
-   wiring.
+4. **Revised after reading the actual code (was: "gains a dependency on `SectionRepository`"):**
+   `PracticeLogRepository` gains a direct constructor dependency on **`SectionDao`** (nullable,
+   defaulted `null`, exactly mirroring the existing `songSchedulingStateDao: SongSchedulingStateDao? =
+   null` pattern), not `SectionRepository`. Rationale: `PracticeLogRepository` already accesses
+   `songDao: SongDao` directly rather than going through `SongRepository`, and it already has its own
+   `onDataChanged()` hook fired at the end of every write (wired to `scheduleRecalculator.request(...)`
+   in `AppContainer`) — adding a `SectionRepository` dependency would introduce a second,
+   redundant `onSchedulingDataChanged` trigger path for the same recalculation. Section mastery writes
+   go through `sectionDao.getById(id)` / `sectionDao.update(...)` directly (the exact two calls
+   `SectionRepository.setSectionMastery` itself makes internally, minus its own hook call — this
+   repository's own `onDataChanged()` already covers it). Wired in `AppContainer.kt` as
+   `sectionDao = database.sectionDao()` alongside the existing `songDao = database.songDao()` line.
 
 ### Step 1 — Plumb `sectionId` through the `PracticeLog` domain model + mappers
 

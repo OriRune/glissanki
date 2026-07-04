@@ -103,6 +103,7 @@ class AppContainer(val context: Context) {
             songDao = database.songDao(),
             masteryHistoryDao = database.masteryHistoryDao(),
             songSchedulingStateDao = database.songSchedulingStateDao(),
+            sectionDao = database.sectionDao(),
             database = database,
             onDataChanged = { scheduleRecalculator.request("log") },
         )

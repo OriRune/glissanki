@@ -451,6 +451,14 @@ class PracticeLogRepository(
     override suspend fun getAllLogs(): List<PracticeLog> =
         practiceLogDao.getAll().mapNotNull { it.toDomain() }
 
+    /** Most recent [limit] whole-song logs for [songId] (M38 tempo-milestone nudge). */
+    override suspend fun getRecentLogsForSong(songId: String, limit: Int): List<PracticeLog> =
+        practiceLogDao.getRecentForSong(songId, limit).mapNotNull { it.toDomain() }
+
+    /** Most recent [limit] logs targeting section [sectionId] (M38 tempo-milestone nudge). */
+    override suspend fun getRecentLogsForSection(sectionId: String, limit: Int): List<PracticeLog> =
+        practiceLogDao.getRecentForSection(sectionId, limit).mapNotNull { it.toDomain() }
+
     /** Total practice minutes across all logs, or 0 if no logs exist. */
     suspend fun totalMinutes(): Int = practiceLogDao.totalMinutes() ?: 0
 

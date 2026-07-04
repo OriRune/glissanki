@@ -8,6 +8,7 @@ import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -391,5 +392,170 @@ class StatsAggregatorTest {
             log(id = "b", completedAt = Instant.ofEpochSecond(2000), achievedTempoBpm = null),  // skipped
         )
         assertEquals(listOf(80, 120), StatsAggregator.tempoSparkline(logs))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // tempoMilestoneReached (M38 tempo-milestone nudge)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `exact 3 consecutive hits at L3 fires`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `only 2 logs total does not fire`() {
+        val logs = List(2) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `3rd (oldest of the 3) is a miss does not fire`() {
+        val logs = listOf(
+            log(id = "newest", achievedTempoBpm = 100),
+            log(id = "middle", achievedTempoBpm = 95),
+            log(id = "oldest-of-3", achievedTempoBpm = 80), // below target — misses
+        )
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `dip in the middle of an otherwise-longer streak resets it`() {
+        // 5 logs newest-first: hit, hit, MISS, hit, hit. Naively checking "3 hits somewhere in the
+        // last N" would wrongly fire (there are 4 hits total); the correct "last 3 IN A ROW"
+        // check must fail because index 2 (part of the most recent 3) is a miss.
+        val logs = listOf(
+            log(id = "1", achievedTempoBpm = 100), // newest
+            log(id = "2", achievedTempoBpm = 95),
+            log(id = "3", achievedTempoBpm = null), // dip — missing tempo data
+            log(id = "4", achievedTempoBpm = 100),
+            log(id = "5", achievedTempoBpm = 100),  // oldest
+        )
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `4th-most-recent log missing the target still fires (streak just formed)`() {
+        val logs = listOf(
+            log(id = "1", achievedTempoBpm = 100),
+            log(id = "2", achievedTempoBpm = 100),
+            log(id = "3", achievedTempoBpm = 100),
+            log(id = "4", achievedTempoBpm = null), // 4th-most-recent doesn't also hit — genuinely new streak
+        )
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `4th-most-recent log also hitting target means streak already existed, does not re-fire`() {
+        // 5 logs newest-first, ALL hitting target: the last 3 alone would satisfy a naive check,
+        // but the streak was already 3+ long before this session (the 4th-most-recent log also
+        // hit), so this completion is a continuation of an existing streak, not the transition
+        // into one — must not re-fire (otherwise the snackbar would nag after every subsequent
+        // session for as long as the streak continues).
+        val logs = List(5) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `exactly 4 logs with the 4th also hitting does not re-fire`() {
+        // Same "already existed" case as above but with the minimum number of logs (4) needed to
+        // observe it, rather than 5 — the 4th-most-recent is examined even when it's the oldest
+        // log passed in at all.
+        val logs = List(4) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `wrong mastery level does not fire even with 3 tempo hits`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        for (level in MasteryLevel.entries) {
+            if (level == MasteryLevel.SLOW_WITH_REFERENCE) continue
+            assertFalse(
+                "Expected no fire at mastery level $level",
+                StatsAggregator.tempoMilestoneReached(
+                    recentLogsNewestFirst = logs,
+                    targetTempoBpm = 90,
+                    currentMasteryLevel = level,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `null targetTempoBpm never fires`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = null,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `achieved tempo exactly at target counts as a hit`() {
+        val logs = List(3) { log(achievedTempoBpm = 90) }
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `empty logs never fires`() {
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = emptyList(),
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
     }
 }

@@ -478,6 +478,51 @@ class PracticeLogRepositoryTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // getRecentLogsForSong / getRecentLogsForSection (M38 tempo-milestone nudge)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun getRecentLogsForSong_returnsNewestFirstAndExcludesSectionTargetedLogs() = runTest {
+        // Whole-song logs, oldest → newest.
+        createLog(durationMinutes = 10)
+        createLog(durationMinutes = 20)
+        createLog(durationMinutes = 30)
+        // A section-targeted log for the same song must never appear in the whole-song read.
+        createLog(durationMinutes = 99, sectionId = seedSectionId)
+
+        val recent = repo.getRecentLogsForSong(seedSongId, limit = 3)
+
+        assertEquals(3, recent.size)
+        assertEquals(listOf(30, 20, 10), recent.map { it.durationMinutes })
+        assertTrue(recent.none { it.sectionId != null })
+    }
+
+    @Test
+    fun getRecentLogsForSong_respectsLimit() = runTest {
+        repeat(5) { i -> createLog(durationMinutes = i + 1) }
+
+        val recent = repo.getRecentLogsForSong(seedSongId, limit = 3)
+
+        assertEquals(3, recent.size)
+        assertEquals(listOf(5, 4, 3), recent.map { it.durationMinutes })
+    }
+
+    @Test
+    fun getRecentLogsForSection_returnsOnlyThatSectionsLogsNewestFirst() = runTest {
+        val otherSectionId = sectionRepo.addSection(seedSongId, "Coda")
+        createLog(durationMinutes = 10, sectionId = seedSectionId)
+        createLog(durationMinutes = 20, sectionId = otherSectionId)
+        createLog(durationMinutes = 30, sectionId = seedSectionId)
+        createLog(durationMinutes = 40) // whole-song — must not leak into a section-scoped read
+
+        val recent = repo.getRecentLogsForSection(seedSectionId, limit = 3)
+
+        assertEquals(2, recent.size)
+        assertEquals(listOf(30, 10), recent.map { it.durationMinutes })
+        assertTrue(recent.all { it.sectionId == seedSectionId })
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helper
     // ─────────────────────────────────────────────────────────────────────────
 

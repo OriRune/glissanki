@@ -191,6 +191,21 @@ fun TodayScreen(
         }
     }
 
+    // Tempo-milestone nudge (M38) — "move to L4?" actionable snackbar, separate channel from
+    // "Running short today" above (see TodayViewModel.tempoMilestoneEvents kdoc).
+    LaunchedEffect(viewModel) {
+        viewModel.tempoMilestoneEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId, *event.messageArgs.toTypedArray()),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.onTempoMilestoneActionPerformed()
+            }
+        }
+    }
+
     // Re-reads the clock on resume so returning to the app after midnight rolls `today` over
     // without waiting for the ViewModel's own midnight ticker (report §4.2, M28).
     LifecycleResumeEffect(viewModel) {

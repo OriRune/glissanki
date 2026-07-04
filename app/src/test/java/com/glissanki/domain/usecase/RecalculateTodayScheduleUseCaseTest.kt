@@ -185,6 +185,10 @@ private class FakePracticeLogRepositoryForRecalc : PracticeLogRepository {
     ): String = "unused"
 
     override suspend fun getAllLogs(): List<com.glissanki.domain.model.PracticeLog> = emptyList()
+
+    override suspend fun getRecentLogsForSong(songId: String, limit: Int): List<com.glissanki.domain.model.PracticeLog> = emptyList()
+
+    override suspend fun getRecentLogsForSection(sectionId: String, limit: Int): List<com.glissanki.domain.model.PracticeLog> = emptyList()
 }
 
 private class FakeScheduleRepositoryForRecalc : ScheduleRepository {

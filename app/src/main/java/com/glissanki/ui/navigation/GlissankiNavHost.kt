@@ -129,7 +129,7 @@ fun GlissankiNavHost(
 
         composable(Destinations.SCHEDULING) { SchedulingScreen() }
         composable(Destinations.STATS) { StatsScreen() }
-        composable(Destinations.TIMER) { TimerScreen() }
+        composable(Destinations.TIMER) { TimerScreen(snackbarHostState = snackbarHostState) }
         composable(Destinations.SETTINGS) {
             SettingsScreen(
                 onOpenDeveloperTools = {

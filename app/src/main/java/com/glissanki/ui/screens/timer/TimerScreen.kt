@@ -23,9 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +71,7 @@ import com.glissanki.ui.theme.glissanki
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimerScreen(
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     viewModel: TimerViewModel = viewModel(factory = TimerViewModel.Factory),
 ) {
     val phase by viewModel.phase.collectAsStateWithLifecycle()
@@ -77,6 +83,23 @@ fun TimerScreen(
     val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
     val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()
     val metronomeState by viewModel.metronomeState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Tempo-milestone nudge (M38) — "move to L4?" actionable snackbar. Timer-tab completions
+    // don't route through TodayViewModel, so this mirrors TodayScreen's own collector against
+    // TimerViewModel.tempoMilestoneEvents instead.
+    LaunchedEffect(viewModel) {
+        viewModel.tempoMilestoneEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId, *event.messageArgs.toTypedArray()),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.onTempoMilestoneActionPerformed()
+            }
+        }
+    }
 
     // Completion dialogs — shown while phase == COMPLETED.
     if (phase == TimerPhase.COMPLETED) {

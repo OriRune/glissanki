@@ -132,6 +132,10 @@
     <string name="today_section_overflow">Over budget · optional</string>
     <string name="today_overflow_description">Didn\'t fit today\'s practice budget — tap to practice anyway</string>
 
+    <!-- Tempo-milestone nudge (M38) -->
+    <string name="today_tempo_milestone_snackbar">You\'ve hit target tempo 3 sessions running for %1$s — move to L4?</string>
+    <string name="today_tempo_milestone_action">Change</string>
+
     <!-- Settings screen -->
     <string name="settings_section_practice">Practice</string>
     <string name="settings_section_notifications">Notifications</string>

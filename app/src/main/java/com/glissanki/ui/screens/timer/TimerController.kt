@@ -1,5 +1,6 @@
 package com.glissanki.ui.screens.timer
 
+import com.glissanki.R
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
@@ -14,6 +15,11 @@ import com.glissanki.domain.timer.SavedTimerState
 import com.glissanki.domain.timer.TimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
+import com.glissanki.domain.usecase.TempoMilestoneCrossing
+import com.glissanki.ui.common.ActionSnackbar
+import com.glissanki.ui.common.ActionableSnackbarEvents
+import com.glissanki.ui.common.applyTempoMilestoneCrossing
+import com.glissanki.ui.common.resolveTempoMilestoneLabel
 import com.glissanki.ui.components.CompletionForm
 import com.glissanki.ui.components.UnscheduledLogForm
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -177,6 +184,22 @@ class TimerController(
 
     /** Song-less "log time only" logging is supported (report §4.3 item 7) — see [UnscheduledLogForm]. */
     val unscheduledLogForm = UnscheduledLogForm()
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tempo-milestone nudge (M38) — see TodayViewModel.tempoMilestoneEvents kdoc for why this is
+    // its own channel. TimerController didn't previously own any snackbar bus of its own (unlike
+    // TodayViewModel/its actionSnackbar) — this is the first Timer-tab-completion suggestion, so
+    // it's added here rather than plumbed back to a caller that doesn't have one either.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private val tempoMilestoneSnackbar = ActionableSnackbarEvents()
+
+    /** One-shot actionable Snackbar messages (M38 — "move to L4?" tempo-milestone nudge). */
+    val tempoMilestoneEvents: Flow<ActionSnackbar> get() = tempoMilestoneSnackbar.events
+
+    /** The crossing [tempoMilestoneEvents]'s most recently emitted event refers to, consumed (and
+     * cleared) by [onTempoMilestoneActionPerformed]. */
+    private var pendingTempoMilestoneCrossing: TempoMilestoneCrossing? = null
 
     // ─────────────────────────────────────────────────────────────────────────
     // Init — seed duration from settings; restore any persisted timer state
@@ -372,8 +395,41 @@ class TimerController(
         val t = completionForm.currentTask() ?: return
         val completions = completionForm.toInputs()
         scope.launch {
-            completePracticeSession.completeScheduled(t, completions)
+            val crossings = completePracticeSession.completeScheduled(t, completions)
             resetToIdle()
+            emitTempoMilestoneSnackbar(crossings)
+        }
+    }
+
+    /**
+     * Surfaces the first M38 tempo-milestone [crossings] entry (if any) as an actionable
+     * suggestion snackbar — mirrors [com.glissanki.ui.screens.today.TodayViewModel]'s own
+     * `emitTempoMilestoneSnackbar`. Only the first (one snackbar at a time); no-ops if the
+     * crossing's song/section can no longer be resolved to a label.
+     */
+    private fun emitTempoMilestoneSnackbar(crossings: List<TempoMilestoneCrossing>) {
+        val crossing = crossings.firstOrNull() ?: return
+        val label = resolveTempoMilestoneLabel(crossing, songsById.value, sectionsBySong.value) ?: return
+        pendingTempoMilestoneCrossing = crossing
+        tempoMilestoneSnackbar.tryEmit(
+            ActionSnackbar(
+                messageResId = R.string.today_tempo_milestone_snackbar,
+                actionResId = R.string.today_tempo_milestone_action,
+                messageArgs = listOf(label),
+            )
+        )
+    }
+
+    /**
+     * Applies the mastery bump [emitTempoMilestoneSnackbar]'s last-emitted event suggested — only
+     * called when the user taps the snackbar's action button (suggest, never auto-apply). No-op
+     * if there's no pending crossing.
+     */
+    fun onTempoMilestoneActionPerformed() {
+        val crossing = pendingTempoMilestoneCrossing ?: return
+        pendingTempoMilestoneCrossing = null
+        scope.launch {
+            applyTempoMilestoneCrossing(crossing, songRepository, sectionRepository)
         }
     }
 

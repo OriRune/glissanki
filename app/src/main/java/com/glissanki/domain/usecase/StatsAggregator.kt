@@ -1,6 +1,7 @@
 package com.glissanki.domain.usecase
 
 import com.glissanki.domain.model.MasteryHistoryEntry
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Song
 import java.time.DayOfWeek
@@ -225,5 +226,60 @@ object StatsAggregator {
                 )
             }
             .sortedBy { it.title }
+    }
+
+    /**
+     * Detects the M38 "tempo-milestone nudge" trigger for a single song or section: its 3 most
+     * recent practice sessions each hit a non-null [PracticeLog.achievedTempoBpm] at or above
+     * [targetTempoBpm], its current mastery level is still exactly
+     * [MasteryLevel.SLOW_WITH_REFERENCE] (L3) — i.e. the user hasn't already advanced it — AND
+     * this is the session where the streak first FORMED (not a continuation of one that already
+     * existed). Used by
+     * [com.glissanki.domain.usecase.CompletePracticeSessionUseCase.completeScheduled] to decide
+     * whether to surface a one-time "move to L4?" suggestion after logging a session's tempo.
+     *
+     * Placed here rather than in `MetronomeLogic.kt` (M38's real-time BPM/tick logic) because this
+     * is streak detection over already-logged history — the same "pure aggregation over
+     * [PracticeLog]s" shape as [tempoSparkline]/[weeklyBuckets] above, just gated by mastery level
+     * and a target instead of grouped by song/week.
+     *
+     * Fires ONCE, at streak formation — not on every subsequent session where a trailing 3-window
+     * still qualifies. Concretely: the newest 3 logs must all hit target (strict "last 3 IN A
+     * ROW" semantics, not "3 hits somewhere in the last N" — a dip anywhere inside the most recent
+     * 3 entries resets the streak to false), AND EITHER there is no 4th-most-recent log for this
+     * entity, OR that 4th log does NOT also hit target. If the 4th log also hits, the streak was
+     * already 3+ long before this session, so this completion is a continuation, not the
+     * transition into a qualifying streak, and must not re-fire. Fewer than 3 logs never fires —
+     * there's no way to have had 3 consecutive hits yet.
+     *
+     * @param recentLogsNewestFirst The entity's practice logs, newest first (index 0 = most
+     *   recent) — matches [com.glissanki.data.db.dao.PracticeLogDao]'s own
+     *   `ORDER BY completed_at DESC` convention. Only the first 4 entries are examined (the 4th
+     *   solely to distinguish streak formation from continuation); passing more (or exactly 4)
+     *   yields the same result.
+     * @param targetTempoBpm The entity's target tempo. Null (unset) never fires.
+     * @param currentMasteryLevel The entity's mastery level as of right now (i.e. reflecting this
+     *   session's own mastery change, if any) — an entity already moved off L3 this session or
+     *   earlier never re-fires.
+     */
+    fun tempoMilestoneReached(
+        recentLogsNewestFirst: List<PracticeLog>,
+        targetTempoBpm: Int?,
+        currentMasteryLevel: MasteryLevel,
+    ): Boolean {
+        if (targetTempoBpm == null) return false
+        if (currentMasteryLevel != MasteryLevel.SLOW_WITH_REFERENCE) return false
+        val lastThree = recentLogsNewestFirst.take(3)
+        if (lastThree.size < 3) return false
+        fun hits(log: PracticeLog): Boolean {
+            val bpm = log.achievedTempoBpm
+            return bpm != null && bpm >= targetTempoBpm
+        }
+        if (!lastThree.all(::hits)) return false
+        // The streak of >=3 already existed before this session iff the 4th-most-recent log also
+        // hits target — in that case this completion is a continuation, not the formation, so it
+        // must not re-fire.
+        val fourthLog = recentLogsNewestFirst.getOrNull(3) ?: return true
+        return !hits(fourthLog)
     }
 }

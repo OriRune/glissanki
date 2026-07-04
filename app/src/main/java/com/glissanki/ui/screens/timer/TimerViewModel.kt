@@ -6,9 +6,11 @@ import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.ui.common.ActionSnackbar
 import com.glissanki.ui.components.CompletionForm
 import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.util.glissankiViewModelFactory
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -43,6 +45,10 @@ class TimerViewModel(
 
     /** Metronome tempo/time-signature/playback state (M38 Step 7). */
     val metronomeState: StateFlow<MetronomeState> get() = metronomeController.state
+
+    /** One-shot actionable Snackbar messages (M38 — "move to L4?" tempo-milestone nudge), delegated
+     * from [controller] — see [TimerController.tempoMilestoneEvents] kdoc. */
+    val tempoMilestoneEvents: Flow<ActionSnackbar> get() = controller.tempoMilestoneEvents
 
     // Delegated actions.
     /**
@@ -97,6 +103,7 @@ class TimerViewModel(
     fun completeScheduled() = controller.completeScheduled()
     fun confirmLogUnscheduled() = controller.confirmLogUnscheduled()
     fun dismissCompletion() = controller.dismissCompletion()
+    fun onTempoMilestoneActionPerformed() = controller.onTempoMilestoneActionPerformed()
 
     // Delegated metronome actions (M38 Step 7).
     fun setMetronomeBpm(bpm: Int) = metronomeController.setBpm(bpm)

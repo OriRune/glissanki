@@ -26,9 +26,12 @@ import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.StreakCalculator
+import com.glissanki.domain.usecase.TempoMilestoneCrossing
 import com.glissanki.ui.common.ActionSnackbar
 import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
+import com.glissanki.ui.common.applyTempoMilestoneCrossing
+import com.glissanki.ui.common.resolveTempoMilestoneLabel
 import com.glissanki.ui.components.CompletionForm
 import com.glissanki.ui.components.EditLogForm
 import com.glissanki.ui.components.UnscheduledLogForm
@@ -92,6 +95,21 @@ class TodayViewModel(
 
     /** One-shot actionable Snackbar messages (M34 — "Running short today" undo). */
     val actionEvents: Flow<ActionSnackbar> get() = actionSnackbar.events
+
+    /**
+     * Separate channel (M38 tempo-milestone nudge) rather than overloading [actionSnackbar] —
+     * same rationale as [ActionableSnackbarEvents]'s own kdoc for why it's split from
+     * [SnackbarEvents]: a shared channel would force the screen to disambiguate "which action did
+     * the user just tap" from an otherwise-identical [ActionSnackbar] payload.
+     */
+    private val tempoMilestoneSnackbar = ActionableSnackbarEvents()
+
+    /** One-shot actionable Snackbar messages (M38 — "move to L4?" tempo-milestone nudge). */
+    val tempoMilestoneEvents: Flow<ActionSnackbar> get() = tempoMilestoneSnackbar.events
+
+    /** The crossing [tempoMilestoneEvents]'s most recently emitted event refers to, consumed (and
+     * cleared) by [onTempoMilestoneActionPerformed]. */
+    private var pendingTempoMilestoneCrossing: TempoMilestoneCrossing? = null
 
     private val _today = MutableStateFlow(LocalDate.now())
 
@@ -389,10 +407,49 @@ class TodayViewModel(
         val completions = completionForm.toInputs()
         viewModelScope.launch {
             try {
-                completePracticeSession.completeScheduled(task, completions)
+                val crossings = completePracticeSession.completeScheduled(task, completions)
                 completionForm.dismiss()
+                emitTempoMilestoneSnackbar(crossings)
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_complete_session)
+            }
+        }
+    }
+
+    /**
+     * Surfaces the first M38 tempo-milestone [crossings] entry (if any) as an actionable
+     * suggestion snackbar. Only ever the first — a single grouped completion crossing the
+     * threshold for multiple slots at once is rare, and one snackbar at a time matches
+     * [runningShortToday]'s own single-actionable-snackbar precedent. No-ops (silently) if the
+     * crossing's song/section can no longer be resolved to a label.
+     */
+    private fun emitTempoMilestoneSnackbar(crossings: List<TempoMilestoneCrossing>) {
+        val crossing = crossings.firstOrNull() ?: return
+        val label = resolveTempoMilestoneLabel(crossing, songsById.value, sectionsBySong.value) ?: return
+        pendingTempoMilestoneCrossing = crossing
+        tempoMilestoneSnackbar.tryEmit(
+            ActionSnackbar(
+                messageResId = R.string.today_tempo_milestone_snackbar,
+                actionResId = R.string.today_tempo_milestone_action,
+                messageArgs = listOf(label),
+            )
+        )
+    }
+
+    /**
+     * Applies the mastery bump [emitTempoMilestoneSnackbar]'s last-emitted event suggested — only
+     * called when the user taps the snackbar's action button (report §4.1-adjacent contract: a
+     * suggestion never auto-applies). No-op if there's no pending crossing (e.g. called twice, or
+     * the snackbar timed out and this is a stray call).
+     */
+    fun onTempoMilestoneActionPerformed() {
+        val crossing = pendingTempoMilestoneCrossing ?: return
+        pendingTempoMilestoneCrossing = null
+        viewModelScope.launch {
+            try {
+                applyTempoMilestoneCrossing(crossing, songRepository, sectionRepository)
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_update_song)
             }
         }
     }

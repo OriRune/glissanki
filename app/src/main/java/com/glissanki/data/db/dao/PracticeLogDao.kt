@@ -59,6 +59,29 @@ interface PracticeLogDao {
     """)
     suspend fun getMostRecentBySong(songId: String): PracticeLogEntity?
 
+    /**
+     * Most recent [limit] WHOLE-SONG logs for [songId] (M38 tempo-milestone nudge) — excludes
+     * section-targeted logs (`section_id IS NULL`), since a section-targeted log's tempo streak
+     * belongs to the section, not the parent song, even though [PracticeLogEntity.songId] is set
+     * on both kinds of rows (see [com.glissanki.data.repository.PracticeLogRepository.createPracticeLog]).
+     */
+    @Query("""
+        SELECT * FROM practice_logs
+        WHERE song_id = :songId AND section_id IS NULL
+        ORDER BY completed_at DESC
+        LIMIT :limit
+    """)
+    suspend fun getRecentForSong(songId: String, limit: Int): List<PracticeLogEntity>
+
+    /** Most recent [limit] logs targeting section [sectionId] (M38 tempo-milestone nudge). */
+    @Query("""
+        SELECT * FROM practice_logs
+        WHERE section_id = :sectionId
+        ORDER BY completed_at DESC
+        LIMIT :limit
+    """)
+    suspend fun getRecentForSection(sectionId: String, limit: Int): List<PracticeLogEntity>
+
     @Query("SELECT * FROM practice_logs ORDER BY completed_at DESC")
     suspend fun getAll(): List<PracticeLogEntity>
 

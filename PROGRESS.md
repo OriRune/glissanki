@@ -37,8 +37,8 @@ Branch: `feat/m38-tempo-metronome` (off `feat/m37c-section-completion-mastery` @
 | 5 | Song Detail: tempo-over-time chart | done | (pending commit) |
 | 6 | `MetronomeController` (BPM, tap-tempo, time signature, tick playback) | done | (pending commit) |
 | 7 | Timer screen: metronome UI wired to controller | done | (pending commit) |
-| 8 | Screen-off coexistence verification + tempo-milestone suggestion nudge | pending | |
-| — | Commit/push/memory | pending | |
+| 8 | Screen-off coexistence verification + tempo-milestone suggestion nudge | done | (pending commit) |
+| — | Commit/push/memory | in-progress | |
 
 ## Milestone 39 — Engagement & Glanceability
 

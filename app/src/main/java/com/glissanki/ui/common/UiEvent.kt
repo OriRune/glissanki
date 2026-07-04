@@ -48,7 +48,17 @@ class SnackbarEvents {
 }
 
 /** One-shot Snackbar with an actionable button (e.g. "Undo"). See [ActionableSnackbarEvents]. */
-data class ActionSnackbar(@StringRes val messageResId: Int, @StringRes val actionResId: Int)
+data class ActionSnackbar(
+    @StringRes val messageResId: Int,
+    @StringRes val actionResId: Int,
+    /**
+     * Format args substituted into [messageResId] (M38 tempo-milestone nudge — e.g. a song/section
+     * title dropped into "...for %1$s..."). Empty for events with a fully static message (e.g. the
+     * M34 "running short today" snackbar). Resolve via
+     * `context.getString(event.messageResId, *event.messageArgs.toTypedArray())`.
+     */
+    val messageArgs: List<Any> = emptyList(),
+)
 
 /**
  * Like [SnackbarEvents], but for messages that offer an undo-style action button (M34,

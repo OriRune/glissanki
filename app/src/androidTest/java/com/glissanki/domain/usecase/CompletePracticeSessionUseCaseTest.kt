@@ -368,6 +368,172 @@ class CompletePracticeSessionUseCaseTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Tempo-milestone nudge (M38) — end-to-end wiring
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Section-targeted slots share [seedSongId], so this reuses a single [CompletePracticeSessionUseCase]
+     * built with a per-call-incrementing clock — [fixedNow] alone would give every session the
+     * same `completedAt`, making the DAO's `ORDER BY completed_at DESC` tie-break (and therefore
+     * "the last 3") database-implementation-dependent rather than deterministic.
+     */
+    private fun useCaseWithIncrementingClock(): CompletePracticeSessionUseCase {
+        var callCount = 0
+        return CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow.plusSeconds((callCount++) * 60L) },
+        )
+    }
+
+    private fun sectionTask(sectionId: String): ScheduledTask {
+        val taskId = "task-${++idCounter}"
+        return ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 15, displayOrder = 0, sectionId = sectionId),
+            ),
+        )
+    }
+
+    private fun sectionCompletion(sectionId: String, bpm: Int, masteryAfter: MasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE) =
+        SongCompletionInput(
+            songId = seedSongId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = masteryAfter,
+            needsMoreFrequentPractice = false,
+            sectionId = sectionId,
+            achievedTempoBpm = bpm,
+        )
+
+    /** Whole-song counterpart of [sectionCompletion] — no [SongCompletionInput.sectionId]. */
+    private fun wholeSongCompletion(songId: String, bpm: Int, masteryAfter: MasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE) =
+        SongCompletionInput(
+            songId = songId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = masteryAfter,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = bpm,
+        )
+
+    @Test
+    fun completeScheduled_thirdConsecutiveSectionTempoHit_crossesMilestone() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        // Sessions 1 and 2 hit target but haven't yet reached the 3rd-in-a-row threshold.
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        assertTrue(clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92))).isEmpty())
+
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        assertTrue(clockedUseCase.completeScheduled(task2, listOf(sectionCompletion(secId, 95))).isEmpty())
+
+        // Session 3 — the 3rd consecutive hit — crosses the threshold.
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(sectionCompletion(secId, 100)))
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertEquals(secId, crossings[0].sectionId)
+    }
+
+    @Test
+    fun completeScheduled_alreadyAdvancedPastL3_doesNotCrossMilestoneEvenWith3Hits() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92)))
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        clockedUseCase.completeScheduled(task2, listOf(sectionCompletion(secId, 95)))
+
+        // This 3rd session hits tempo too, but the user already manually advanced the section to
+        // L4 as part of THIS completion — the suggestion would be moot, so it must not fire.
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(
+            task3,
+            listOf(sectionCompletion(secId, 100, masteryAfter = MasteryLevel.AT_TEMPO_WITH_REFERENCE)),
+        )
+
+        assertTrue(crossings.isEmpty())
+    }
+
+    @Test
+    fun completeScheduled_dipBreaksStreak_doesNotCrossMilestone() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92)))
+
+        // A miss (no achievedTempoBpm recorded) breaks the streak.
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        val missCompletion = SongCompletionInput(
+            songId = seedSongId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+            sectionId = secId,
+            achievedTempoBpm = null,
+        )
+        clockedUseCase.completeScheduled(task2, listOf(missCompletion))
+
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(sectionCompletion(secId, 100)))
+
+        // Only 1 consecutive hit since the dip (this 3rd session) — not 3 in a row.
+        assertTrue(crossings.isEmpty())
+    }
+
+    /**
+     * All 3 tests above use a section-targeted slot; this exercises the WHOLE-SONG branch
+     * (`sectionId == null`, [SongRepository.getSong]/[SongRepository]'s own `targetTempoBpm`,
+     * `getRecentLogsForSong`) end-to-end through the use case, which previously had zero coverage.
+     */
+    @Test
+    fun completeScheduled_thirdConsecutiveWholeSongTempoHit_crossesMilestoneWithNullSectionId() = runTest {
+        songRepo.updateSong(
+            songRepo.getSong(seedSongId)!!.copy(
+                masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+                targetTempoBpm = 90,
+            )
+        )
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        // Sessions 1 and 2 hit target but haven't yet reached the 3rd-in-a-row threshold.
+        val task1 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task1)
+        assertTrue(clockedUseCase.completeScheduled(task1, listOf(wholeSongCompletion(seedSongId, 92))).isEmpty())
+
+        val task2 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task2)
+        assertTrue(clockedUseCase.completeScheduled(task2, listOf(wholeSongCompletion(seedSongId, 95))).isEmpty())
+
+        // Session 3 — the 3rd consecutive hit — crosses the threshold.
+        val task3 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(wholeSongCompletion(seedSongId, 100)))
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertNull(crossings[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // logUnscheduled
     // ─────────────────────────────────────────────────────────────────────────
 

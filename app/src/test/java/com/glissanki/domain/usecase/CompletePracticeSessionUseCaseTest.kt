@@ -303,6 +303,12 @@ private class FakePracticeLogRepository : PracticeLogRepository {
     }
 
     override suspend fun getAllLogs(): List<PracticeLog> = created.toList()
+
+    override suspend fun getRecentLogsForSong(songId: String, limit: Int): List<PracticeLog> =
+        created.asReversed().filter { it.songId == songId && it.sectionId == null }.take(limit)
+
+    override suspend fun getRecentLogsForSection(sectionId: String, limit: Int): List<PracticeLog> =
+        created.asReversed().filter { it.sectionId == sectionId }.take(limit)
 }
 
 private class FakeScheduleRepository : ScheduleRepository {

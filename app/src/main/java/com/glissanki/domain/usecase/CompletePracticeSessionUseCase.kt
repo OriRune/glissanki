@@ -13,6 +13,23 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
+ * Identifies one entity (song or section) whose 3-consecutive-tempo-hit streak crossed the M38
+ * "tempo-milestone nudge" threshold during a single [CompletePracticeSessionUseCase.completeScheduled]
+ * call — see [StatsAggregator.tempoMilestoneReached] for the detection logic. Exactly one of
+ * [songId]/[sectionId] identifies the target: [sectionId] non-null means the section itself
+ * crossed the threshold (the song's own mastery is untouched); [sectionId] null means the
+ * whole-song slot crossed it.
+ *
+ * This is a SUGGESTION signal only — [completeScheduled] never applies the mastery bump itself.
+ * The caller (a ViewModel/controller) decides whether/how to surface it and only applies it if
+ * the user explicitly taps an action (see [com.glissanki.ui.common.applyTempoMilestoneCrossing]).
+ */
+data class TempoMilestoneCrossing(
+    val songId: String,
+    val sectionId: String? = null,
+)
+
+/**
  * Encapsulates the shared completion logic for both scheduled and unscheduled practice sessions.
  *
  * Extracted from [com.glissanki.ui.screens.today.TodayViewModel] so that [TimerViewModel] and
@@ -57,8 +74,16 @@ class CompletePracticeSessionUseCase(
      *    the song's stored mastery level.
      * 2. Re-fetch the song so its `masteryLevel` is already the new value before [SongRepository.updateSong].
      * 3. [SongRepository.updateSong] with `needsMoreFrequentPractice` changed — only when it differs.
+     *
+     * @return the songs/sections (if any) whose 3-consecutive-tempo-hit streak just crossed the
+     *   M38 tempo-milestone threshold (see [TempoMilestoneCrossing]) — empty when none did. This
+     *   is a pure signal for the caller to optionally surface as a suggestion; nothing here
+     *   applies the mastery bump itself.
      */
-    suspend fun completeScheduled(task: ScheduledTask, completions: List<SongCompletionInput>) {
+    suspend fun completeScheduled(
+        task: ScheduledTask,
+        completions: List<SongCompletionInput>,
+    ): List<TempoMilestoneCrossing> {
         val now = now()
         val practiceDate = today()
         // Only fetched when at least one slot targets a section (M37c) — the common whole-song
@@ -69,6 +94,7 @@ class CompletePracticeSessionUseCase(
             } else {
                 emptyMap()
             }
+        val crossings = mutableListOf<TempoMilestoneCrossing>()
         for (slot in task.songs) {
             val song = songRepository.getSong(slot.songId) ?: continue
             val input = completions.firstOrNull {
@@ -95,6 +121,30 @@ class CompletePracticeSessionUseCase(
                 sectionId = slot.sectionId,
                 achievedTempoBpm = input.achievedTempoBpm,
             )
+            // M38 tempo-milestone nudge: only relevant for slots that just recorded a tempo. The
+            // just-created log above is already the newest row, so the "last 4" read below
+            // includes this session as the newest of the 4. The 4th (oldest) entry is fetched
+            // solely so tempoMilestoneReached can tell "streak just formed" (fires) apart from
+            // "streak already existed before this session" (doesn't re-fire) — see its KDoc.
+            // Placed before the NMFP block (which has its own early `continue` on a missing song)
+            // so a deleted-mid-flight song can't accidentally skip this check.
+            if (input.achievedTempoBpm != null) {
+                val sectionId = slot.sectionId
+                if (sectionId != null) {
+                    val section = sectionsBySong[slot.songId]?.firstOrNull { it.id == sectionId }
+                    if (section != null) {
+                        val recentLogs = practiceLogRepository.getRecentLogsForSection(sectionId, limit = 4)
+                        if (StatsAggregator.tempoMilestoneReached(recentLogs, section.targetTempoBpm, input.masteryLevelAfter)) {
+                            crossings += TempoMilestoneCrossing(songId = slot.songId, sectionId = sectionId)
+                        }
+                    }
+                } else {
+                    val recentLogs = practiceLogRepository.getRecentLogsForSong(slot.songId, limit = 4)
+                    if (StatsAggregator.tempoMilestoneReached(recentLogs, song.targetTempoBpm, input.masteryLevelAfter)) {
+                        crossings += TempoMilestoneCrossing(songId = slot.songId, sectionId = null)
+                    }
+                }
+            }
             // Update NMFP only when changed; re-fetch so song.masteryLevel == input.masteryLevelAfter.
             if (input.needsMoreFrequentPractice != song.needsMoreFrequentPractice) {
                 val fresh = songRepository.getSong(slot.songId) ?: continue
@@ -105,6 +155,7 @@ class CompletePracticeSessionUseCase(
         }
         scheduleRepository.markCompleted(task.id)
         // createPracticeLog calls onDataChanged → recalculateTodaySchedule automatically.
+        return crossings
     }
 
     /**

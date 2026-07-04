@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
@@ -42,6 +43,7 @@ class CompletePracticeSessionUseCaseTest {
     private lateinit var songRepo: SongRepository
     private lateinit var practiceLogRepo: PracticeLogRepository
     private lateinit var scheduleRepo: ScheduleRepository
+    private lateinit var sectionRepo: SectionRepository
     private lateinit var useCase: CompletePracticeSessionUseCase
 
     private val fixedNow = Instant.ofEpochMilli(1_000_000L)
@@ -70,6 +72,7 @@ class CompletePracticeSessionUseCaseTest {
             practiceLogDao = db.practiceLogDao(),
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            sectionDao = db.sectionDao(),
             now = { fixedNow },
             newId = sharedNewId,
             database = db,
@@ -79,10 +82,16 @@ class CompletePracticeSessionUseCaseTest {
             now = { fixedNow },
             database = db,
         )
+        sectionRepo = SectionRepository(
+            sectionDao = db.sectionDao(),
+            now = { fixedNow },
+            newId = sharedNewId,
+        )
         useCase = CompletePracticeSessionUseCase(
             songRepository = songRepo,
             practiceLogRepository = practiceLogRepo,
             scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
         )
 
         seedSongId = songRepo.createSong("Moonlight Sonata", "Beethoven", "Piano", 5)
@@ -201,6 +210,119 @@ class CompletePracticeSessionUseCaseTest {
 
         // No mastery-history entries (no mastery change, no NMFP manual-change entry).
         assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Section-split slots (M37c) — two ScheduledTaskSong rows sharing one songId
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_sectionSplitTask_writesTwoLogsAndUpdatesEachSectionMasteryIndependently() = runTest {
+        val secAId = sectionRepo.addSection(seedSongId, "Exposition")
+        val secBId = sectionRepo.addSection(seedSongId, "Coda")
+
+        val taskId = "task-${++idCounter}"
+        val task = ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 10, displayOrder = 0, sectionId = secAId),
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 15, displayOrder = 1, sectionId = secBId),
+            ),
+        )
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "Section A notes",
+                    masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secAId,
+                ),
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.HARD,
+                    notes = "Section B notes",
+                    masteryLevelAfter = MasteryLevel.FROM_MEMORY,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secBId,
+                ),
+            ),
+        )
+
+        // Two distinct logs written, one per section.
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(2, logs.size)
+        val logA = logs.first { it.sectionId == secAId }
+        val logB = logs.first { it.sectionId == secBId }
+        assertEquals(10, logA.durationMinutes)
+        assertEquals("Section A notes", logA.notes)
+        assertEquals(15, logB.durationMinutes)
+        assertEquals("Section B notes", logB.notes)
+
+        // Each section's mastery updated independently.
+        val sections = db.sectionDao().getAll().associateBy { it.id }
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, sections.getValue(secAId).masteryLevel)
+        assertEquals(MasteryLevel.FROM_MEMORY.level, sections.getValue(secBId).masteryLevel)
+
+        // The parent song's own mastery is untouched by section-targeted logs.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+
+        // Section-targeted logs never write a song-scoped mastery_history row.
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+
+        // Task still marked completed even though its slots share a songId.
+        val tasks = scheduleRepo.getTasksForDate(LocalDate.now())
+        assertEquals(ScheduledTaskStatus.COMPLETED, tasks.first { it.id == taskId }.status)
+    }
+
+    @Test
+    fun completeScheduled_sectionTargetedSlot_masteryLevelBeforeUsesSectionsOwnLevel_notSongs() = runTest {
+        // Seed song stays at its default (NEW_UNFAMILIAR); bump only the section's mastery so the
+        // two diverge — masteryLevelBefore must reflect the SECTION's level, not the song's.
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.AT_TEMPO_WITH_REFERENCE)
+
+        val taskId = "task-${++idCounter}"
+        val task = ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 20, displayOrder = 0, sectionId = secId),
+            ),
+        )
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.AT_TEMPO_WITH_REFERENCE,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secId,
+                )
+            ),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(MasteryLevel.AT_TEMPO_WITH_REFERENCE, log.masteryLevelBefore)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

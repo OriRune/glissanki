@@ -369,7 +369,7 @@ class TodayViewModel(
      * songs hasn't loaded into [songsById] yet — see [CompletionForm.open] (report §1.2 fix).
      */
     fun requestCompletion(task: ScheduledTask) {
-        completionForm.open(task, songsById.value)
+        completionForm.open(task, songsById.value, sectionsBySong.value)
     }
 
     /**

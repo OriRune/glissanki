@@ -169,6 +169,7 @@ class AppContainer(val context: Context) {
             songRepository = songRepository,
             practiceLogRepository = practiceLogRepository,
             scheduleRepository = scheduleRepository,
+            sectionRepository = sectionRepository,
         )
     }
 
@@ -192,6 +193,7 @@ class AppContainer(val context: Context) {
             songRepository = songRepository,
             settingsRepository = settingsRepository,
             completePracticeSession = completePracticeSession,
+            sectionRepository = sectionRepository,
             persistence = timerStatePersistence,
             completionAlarm = timerCompletionAlarmScheduler,
         )

@@ -2,6 +2,7 @@ package com.glissanki.ui.components
 
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongCompletionInput
@@ -29,6 +30,11 @@ class CompletionForm {
         val notes: String = "",
         val mastery: MasteryLevel,
         val needsMoreFrequentPractice: Boolean,
+        /** The section this slot targets (M37c), or null for a whole-song slot. */
+        val sectionId: String? = null,
+        /** Display-only section name, resolved once at [open] time. Null when [sectionId] is
+         * null, or when the section couldn't be resolved (e.g. retired after scheduling). */
+        val sectionName: String? = null,
     )
 
     data class CompletionFormState(
@@ -45,35 +51,66 @@ class CompletionForm {
      * Opens the form for [task], seeding each slot from [songsById]. Returns false (and leaves
      * [state] unchanged) if any of [task]'s songs is missing from [songsById] — the caller
      * should keep the dialog closed and retry once song data has loaded.
+     *
+     * One [Slot] is created per [ScheduledTask.songs] entry — never deduplicated by songId — so
+     * a section-split slot (M37c: two [com.glissanki.domain.model.ScheduledTaskSong] rows sharing
+     * one songId, one per named section) produces two independent slots. A section-targeted slot
+     * seeds [Slot.mastery] from the *section's* current mastery (via [sectionsBySong]), not the
+     * song's; if the section can't be resolved (e.g. retired after scheduling), it falls back to
+     * the song's mastery and leaves [Slot.sectionName] null, exactly like a whole-song slot.
      */
-    fun open(task: ScheduledTask, songsById: Map<String, Song>): Boolean {
+    fun open(
+        task: ScheduledTask,
+        songsById: Map<String, Song>,
+        sectionsBySong: Map<String, List<Section>> = emptyMap(),
+    ): Boolean {
         if (task.songs.any { songsById[it.songId] == null }) return false
         _state.value = CompletionFormState(
             task = task,
             slots = task.songs.map { slot ->
                 val song = songsById.getValue(slot.songId)
+                val section = slot.sectionId?.let { id ->
+                    sectionsBySong[slot.songId]?.firstOrNull { it.id == id }
+                }
                 Slot(
                     songId = slot.songId,
                     title = song.title,
-                    mastery = song.masteryLevel,
+                    mastery = section?.masteryLevel ?: song.masteryLevel,
                     needsMoreFrequentPractice = song.needsMoreFrequentPractice,
+                    sectionId = slot.sectionId,
+                    sectionName = section?.name,
                 )
             },
         )
         return true
     }
 
-    fun setRating(songId: String, rating: SessionRating) =
-        updateSlot(songId) { it.copy(rating = rating) }
+    fun setRating(songId: String, sectionId: String?, rating: SessionRating) =
+        updateSlot(songId, sectionId) { it.copy(rating = rating) }
 
-    fun setNotes(songId: String, notes: String) =
-        updateSlot(songId) { it.copy(notes = notes) }
+    fun setNotes(songId: String, sectionId: String?, notes: String) =
+        updateSlot(songId, sectionId) { it.copy(notes = notes) }
 
-    fun setMastery(songId: String, mastery: MasteryLevel) =
-        updateSlot(songId) { it.copy(mastery = mastery) }
+    fun setMastery(songId: String, sectionId: String?, mastery: MasteryLevel) =
+        updateSlot(songId, sectionId) { it.copy(mastery = mastery) }
 
-    fun setNeedsMoreFrequentPractice(songId: String, value: Boolean) =
-        updateSlot(songId) { it.copy(needsMoreFrequentPractice = value) }
+    /**
+     * NMFP is a song-level flag (there is no per-[Section] counterpart) — a section-split task
+     * (M37c) has multiple slots sharing one [songId], and this must update ALL of them so they
+     * stay identical by construction. This is deliberately unlike [setRating]/[setNotes]/
+     * [setMastery], which are genuinely per-slot and only touch the `(songId, sectionId)` match.
+     * [sectionId] is accepted (and ignored for matching) purely to keep the call-site signature
+     * uniform with the other per-slot setters in [CompletionDialog].
+     */
+    fun setNeedsMoreFrequentPractice(songId: String, sectionId: String?, value: Boolean) {
+        _state.update { current ->
+            current?.copy(
+                slots = current.slots.map {
+                    if (it.songId == songId) it.copy(needsMoreFrequentPractice = value) else it
+                },
+            )
+        }
+    }
 
     /** Converts the current slots to the payload [com.glissanki.domain.usecase.CompletePracticeSessionUseCase] expects. */
     fun toInputs(): List<SongCompletionInput> =
@@ -84,6 +121,7 @@ class CompletionForm {
                 notes = slot.notes,
                 masteryLevelAfter = slot.mastery,
                 needsMoreFrequentPractice = slot.needsMoreFrequentPractice,
+                sectionId = slot.sectionId,
             )
         }
 
@@ -94,9 +132,13 @@ class CompletionForm {
         _state.value = null
     }
 
-    private inline fun updateSlot(songId: String, transform: (Slot) -> Slot) {
+    private inline fun updateSlot(songId: String, sectionId: String?, transform: (Slot) -> Slot) {
         _state.update { current ->
-            current?.copy(slots = current.slots.map { if (it.songId == songId) transform(it) else it })
+            current?.copy(
+                slots = current.slots.map {
+                    if (it.songId == songId && it.sectionId == sectionId) transform(it) else it
+                },
+            )
         }
     }
 }

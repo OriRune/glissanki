@@ -14,4 +14,6 @@ data class SongCompletionInput(
     /** User-selected mastery level; defaults to the song's current level (i.e. "unchanged"). */
     val masteryLevelAfter: MasteryLevel,
     val needsMoreFrequentPractice: Boolean,
+    /** The section this input targets (M37c), or null for a whole-song slot. */
+    val sectionId: String? = null,
 )

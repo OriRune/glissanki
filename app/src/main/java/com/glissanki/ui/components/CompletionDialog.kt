@@ -17,6 +17,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.glissanki.R
@@ -40,10 +41,10 @@ import com.glissanki.ui.theme.Spacing
 @Composable
 internal fun CompletionDialog(
     state: CompletionForm.CompletionFormState,
-    onRatingChange: (songId: String, SessionRating) -> Unit,
-    onNotesChange: (songId: String, String) -> Unit,
-    onMasteryChange: (songId: String, MasteryLevel) -> Unit,
-    onNeedsMoreFrequentPracticeChange: (songId: String, Boolean) -> Unit,
+    onRatingChange: (songId: String, sectionId: String?, SessionRating) -> Unit,
+    onNotesChange: (songId: String, sectionId: String?, String) -> Unit,
+    onMasteryChange: (songId: String, sectionId: String?, MasteryLevel) -> Unit,
+    onNeedsMoreFrequentPracticeChange: (songId: String, sectionId: String?, Boolean) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -68,47 +69,66 @@ internal fun CompletionDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                state.slots.forEachIndexed { index, slot ->
-                    if (isGrouped) {
-                        if (index > 0) HorizontalDivider()
-                        Text(
-                            text = slot.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = Spacing.xs),
-                        )
-                    }
-                    MasteryLevelDropdown(
-                        selected = slot.mastery,
-                        onSelect = { onMasteryChange(slot.songId, it) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SessionRating.entries.forEachIndexed { i, r ->
-                            SegmentedButton(
-                                selected = slot.rating == r,
-                                onClick = { onRatingChange(slot.songId, r) },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = i,
-                                    count = SessionRating.entries.size,
-                                ),
-                                label = { Text(r.label()) },
+                // NMFP is song-level, not per-section (there is no Section counterpart) — a
+                // section-split task (M37c) has multiple slots sharing one songId, so the toggle
+                // is rendered once per songId group rather than once per slot like the genuinely
+                // per-section rating/mastery/notes fields below. Grouping preserves slot order
+                // (groupBy returns a LinkedHashMap), so divider placement is unaffected.
+                var renderIndex = 0
+                state.slots.groupBy { it.songId }.forEach { (songId, songSlots) ->
+                    songSlots.forEach { slot ->
+                        key(slot.songId, slot.sectionId) {
+                            if (isGrouped) {
+                                if (renderIndex > 0) HorizontalDivider()
+                                Text(
+                                    text = if (slot.sectionName != null) {
+                                        "${slot.title} (${slot.sectionName})"
+                                    } else {
+                                        slot.title
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(vertical = Spacing.xs),
+                                )
+                            }
+                            MasteryLevelDropdown(
+                                selected = slot.mastery,
+                                onSelect = { onMasteryChange(slot.songId, slot.sectionId, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                SessionRating.entries.forEachIndexed { i, r ->
+                                    SegmentedButton(
+                                        selected = slot.rating == r,
+                                        onClick = { onRatingChange(slot.songId, slot.sectionId, r) },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = i,
+                                            count = SessionRating.entries.size,
+                                        ),
+                                        label = { Text(r.label()) },
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = slot.notes,
+                                onValueChange = { onNotesChange(slot.songId, slot.sectionId, it) },
+                                label = { Text(notesLabel) },
+                                colors = glissankiTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 3,
                             )
                         }
+                        renderIndex++
                     }
-                    SwitchRow(
-                        label = needsMoreFrequentPracticeLabel,
-                        checked = slot.needsMoreFrequentPractice,
-                        onCheckedChange = { onNeedsMoreFrequentPracticeChange(slot.songId, it) },
-                    )
-                    OutlinedTextField(
-                        value = slot.notes,
-                        onValueChange = { onNotesChange(slot.songId, it) },
-                        label = { Text(notesLabel) },
-                        colors = glissankiTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                    )
+                    key(songId) {
+                        SwitchRow(
+                            label = needsMoreFrequentPracticeLabel,
+                            checked = songSlots.first().needsMoreFrequentPractice,
+                            onCheckedChange = {
+                                onNeedsMoreFrequentPracticeChange(songId, songSlots.first().sectionId, it)
+                            },
+                        )
+                    }
                 }
             }
         },

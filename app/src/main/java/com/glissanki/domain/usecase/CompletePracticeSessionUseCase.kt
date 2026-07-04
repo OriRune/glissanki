@@ -1,7 +1,9 @@
 package com.glissanki.domain.usecase
 
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.SongCompletionInput
 import com.glissanki.domain.repository.PracticeLogRepository
@@ -33,6 +35,10 @@ class CompletePracticeSessionUseCase(
     private val songRepository: SongRepository,
     private val practiceLogRepository: PracticeLogRepository,
     private val scheduleRepository: ScheduleRepository,
+    /** M37c — null in tests/callers that predate sections; a section-targeted slot then falls
+     * back to the song's own mastery for `masteryLevelBefore`, mirroring [RecalculateTodayScheduleUseCase]'s
+     * nullable [SectionRepository] precedent. */
+    private val sectionRepository: SectionRepository? = null,
     /**
      * Injectable clock/date, mirroring [RecalculateTodayScheduleUseCase] — makes midnight
      * rollover deterministic and testable (report §2.1 item 3) instead of hard-coding
@@ -55,9 +61,25 @@ class CompletePracticeSessionUseCase(
     suspend fun completeScheduled(task: ScheduledTask, completions: List<SongCompletionInput>) {
         val now = now()
         val practiceDate = today()
+        // Only fetched when at least one slot targets a section (M37c) — the common whole-song
+        // case never touches sectionRepository.
+        val sectionsBySong: Map<String, List<Section>> =
+            if (task.songs.any { it.sectionId != null }) {
+                sectionRepository?.getActiveSectionsBySong() ?: emptyMap()
+            } else {
+                emptyMap()
+            }
         for (slot in task.songs) {
             val song = songRepository.getSong(slot.songId) ?: continue
-            val input = completions.firstOrNull { it.songId == slot.songId } ?: continue
+            val input = completions.firstOrNull {
+                it.songId == slot.songId && it.sectionId == slot.sectionId
+            } ?: continue
+            // A section-targeted slot's "before" mastery is the SECTION's current level, not the
+            // song's — falls back to the song's mastery if the section can't be resolved (e.g.
+            // retired between scheduling and completion), same as CompletionForm.open's seeding.
+            val masteryLevelBefore = slot.sectionId
+                ?.let { id -> sectionsBySong[slot.songId]?.firstOrNull { it.id == id }?.masteryLevel }
+                ?: song.masteryLevel
             practiceLogRepository.createPracticeLog(
                 songId = slot.songId,
                 startedAt = now.minusSeconds(slot.allocatedMinutes * 60L),
@@ -66,10 +88,11 @@ class CompletePracticeSessionUseCase(
                 durationMinutes = slot.allocatedMinutes,
                 rating = input.rating,
                 notes = input.notes,
-                masteryLevelBefore = song.masteryLevel,
+                masteryLevelBefore = masteryLevelBefore,
                 masteryLevelAfter = input.masteryLevelAfter,
                 wasScheduled = true,
                 scheduledTaskId = task.id,
+                sectionId = slot.sectionId,
             )
             // Update NMFP only when changed; re-fetch so song.masteryLevel == input.masteryLevelAfter.
             if (input.needsMoreFrequentPractice != song.needsMoreFrequentPractice) {

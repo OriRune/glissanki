@@ -11,10 +11,10 @@ Branch: `feat/m37c-section-completion-mastery` (off `feat/m37b-scheduler-section
 |---|---|---|---|
 | 1 | Plumb `sectionId` through `PracticeLog` domain model + mappers | done | (pending commit) |
 | 2 | `PracticeLogRepository` section-aware create/update/delete reconciliation | done | (pending commit) |
-| 3 | `CompletionForm.Slot` keyed by `(songId, sectionId)` | pending | |
-| 4 | `CompletionDialog` + `SongCompletionInput` surface section identity | pending | |
-| 5 | `CompletePracticeSessionUseCase` threads `sectionId` end-to-end | pending | |
-| 6 | ViewModel wiring (`TodayViewModel`, `TimerController`, screens) | pending | |
+| 3 | `CompletionForm.Slot` keyed by `(songId, sectionId)` | done (combined w/ 4-6) | (pending commit) |
+| 4 | `CompletionDialog` + `SongCompletionInput` surface section identity | done (combined w/ 3,5-6) | (pending commit) |
+| 5 | `CompletePracticeSessionUseCase` threads `sectionId` end-to-end | done (combined w/ 3-4,6) | (pending commit) |
+| 6 | ViewModel wiring (`TodayViewModel`, `TimerController`, screens) | done (combined w/ 3-5) | (pending commit) |
 | 7 | Test sweep + manual verification + commit/push/memory | pending | |
 
 ## Milestone 38 — Tempo Tracking & Metronome

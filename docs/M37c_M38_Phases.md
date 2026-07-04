@@ -91,6 +91,17 @@ and edit-reconciliation tests (list above from research), but with `sectionId` s
 green. If `MasteryHistoryEntity` turns out to require a schema change to support section-scoped
 history, **stop and report** — that's a contract change beyond this step's scope.
 
+### Steps 3–6 — executed as one combined implementer pass
+
+Steps 3 (`CompletionForm.Slot` re-key), 4 (`CompletionDialog`/`SongCompletionInput`), 5
+(`CompletePracticeSessionUseCase`), and 6 (ViewModel/screen wiring) are compile-coupled: re-keying
+`Slot` to `(songId, sectionId)` immediately breaks `CompletionDialog`'s callbacks, `toInputs()`'s
+output shape, and every call site — there is no intermediate state where only Step 3 lands and the
+module still compiles. Executed together below as a single delegated task with one commit, rather
+than 4 artificially-independent commits that would each leave the build red. Acceptance criteria for
+each original step still apply; this is purely an execution-grouping change, not a scope or contract
+change.
+
 ### Step 3 — `CompletionForm`: `Slot` keyed by `(songId, sectionId)`
 
 **Files:** `ui/components/CompletionForm.kt`.

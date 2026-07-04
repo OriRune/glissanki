@@ -1,9 +1,11 @@
 package com.glissanki.ui.screens.timer
 
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.timer.NoOpTimerCompletionAlarmScheduler
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -35,6 +38,15 @@ enum class TimerPhase { IDLE, PREP, RUNNING, PAUSED, COMPLETED }
 
 private const val PREP_SECONDS = 15
 private const val TICK_INTERVAL_MS = 250L
+
+/** Combined snapshot used to drive [TimerController.completionForm]'s open/dismiss (M37c: added
+ * [sectionsBySong] alongside the pre-existing phase/task/songsById triple). */
+private data class CompletionSnapshot(
+    val phase: TimerPhase,
+    val task: ScheduledTask?,
+    val songsById: Map<String, Song>,
+    val sectionsBySong: Map<String, List<Section>>,
+)
 
 /**
  * App-scoped singleton that owns all practice timer state.
@@ -78,6 +90,9 @@ class TimerController(
     private val songRepository: SongRepository,
     private val settingsRepository: SettingsRepository,
     private val completePracticeSession: CompletePracticeSessionUseCase,
+    /** M37c — null in tests/callers that predate sections; empty map falls back safely, same
+     * precedent as [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase]. */
+    private val sectionRepository: SectionRepository? = null,
     /** Persistence for cross-process survival. No-op in JVM tests. */
     private val persistence: TimerStatePersistence = NoOpTimerStatePersistence,
     /** AlarmManager-backed completion backstop (M22). No-op in JVM tests. */
@@ -121,6 +136,15 @@ class TimerController(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = Settings.DEFAULT,
     )
+
+    /** Active sections per song (M37c) — feeds [completionForm] so a section-targeted slot's
+     * mastery dropdown seeds from the section's own current level, not the song's. */
+    val sectionsBySong: StateFlow<Map<String, List<Section>>> =
+        (sectionRepository?.observeActiveSectionsBySong() ?: flowOf(emptyMap())).stateIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
 
     // ─────────────────────────────────────────────────────────────────────────
     // Timer state
@@ -170,10 +194,11 @@ class TimerController(
         // rather than falling back to a default mastery level. Closes the form outside COMPLETED
         // so a cancel/dismiss/re-stage is always reflected.
         scope.launch {
-            combine(phase, task, songsById) { p, t, songs -> Triple(p, t, songs) }
-                .collect { (p, t, songs) ->
+            combine(phase, task, songsById, sectionsBySong, ::CompletionSnapshot)
+                .collect { snapshot ->
+                    val (p, t, songs, sections) = snapshot
                     if (p == TimerPhase.COMPLETED && t != null) {
-                        if (completionForm.state.value == null) completionForm.open(t, songs)
+                        if (completionForm.state.value == null) completionForm.open(t, songs, sections)
                     } else {
                         completionForm.dismiss()
                     }

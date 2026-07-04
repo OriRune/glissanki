@@ -109,6 +109,7 @@ class AdaptivePracticeSchedulerTest {
         settings: Settings = defaultSettings,
         today: LocalDate = TODAY,
         schedulingStates: Map<String, SongSchedulingState> = emptyMap(),
+        performanceDates: Map<String, LocalDate> = emptyMap(),
     ) = SchedulerInput(
         activeSongs = songs,
         practiceLogs = logs,
@@ -116,6 +117,7 @@ class AdaptivePracticeSchedulerTest {
         settings = settings,
         today = today,
         schedulingStates = schedulingStates,
+        performanceDates = performanceDates,
     )
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -262,5 +264,101 @@ class AdaptivePracticeSchedulerTest {
         val drafts = scheduler.generateTodaySchedule(input(songs = listOf(s)))
         assertEquals(1, drafts.size)
         assertEquals(40, drafts[0].durationMinutes)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Performance-date ramp (M36a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `performanceRampMultiplier is 1_0 for a song with no attached performance date`() = runTest {
+        val s = song(id = "s1", masteryLevel = MasteryLevel.PERFORMANCE_READY) // L6 -> 8.0
+        val logs = listOf(log(practiceDate = TODAY.minusDays(4)))
+        val scores = scheduler.calculatePriorityScores(input(songs = listOf(s), logs = logs), TODAY)
+        assertEquals(1.0, scores[0].performanceRampMultiplier, 0.0001)
+        assertEquals(8.0, scores[0].stabilityDays, 0.0001)
+    }
+
+    @Test
+    fun `a performance date shrinks effective stability and can pull isDue forward`() = runTest {
+        val s = song(id = "s1", masteryLevel = MasteryLevel.PERFORMANCE_READY) // L6 -> 8.0
+        val logs = listOf(log(practiceDate = TODAY.minusDays(4)))
+        // On the performance date itself: ramp = PEAK_MULTIPLIER = 2.5 -> effective stability = 8/2.5 = 3.2.
+        val scores = scheduler.calculatePriorityScores(
+            input(songs = listOf(s), logs = logs, performanceDates = mapOf("s1" to TODAY)),
+            TODAY,
+        )
+        assertEquals(PerformanceRamp.PEAK_MULTIPLIER, scores[0].performanceRampMultiplier, 0.0001)
+        assertEquals(3.2, scores[0].stabilityDays, 0.001)
+        // 4 days since practice / 3.2-day ramped stability = 1.25 -> due, whereas the raw 8-day
+        // stability (baseUrgency = 4/8 = 0.5) would not be.
+        assertTrue("the ramp should pull isDue forward relative to raw stability", scores[0].isDue)
+    }
+
+    @Test
+    fun `the day after a performance date the ramp relaxes back to 1_0`() = runTest {
+        val s = song(id = "s1", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val logs = listOf(log(practiceDate = TODAY.minusDays(4)))
+        val scores = scheduler.calculatePriorityScores(
+            input(songs = listOf(s), logs = logs, performanceDates = mapOf("s1" to TODAY.minusDays(1))),
+            TODAY,
+        )
+        assertEquals(1.0, scores[0].performanceRampMultiplier, 0.0001)
+        assertEquals(8.0, scores[0].stabilityDays, 0.0001)
+    }
+
+    /**
+     * Acceptance criteria (spec §Milestone 36): "A setlist dated 4 weeks out visibly increases
+     * those songs' scheduling frequency week over week... After the date passes, frequency
+     * returns to stability-driven intervals."
+     *
+     * Runs a 35-day forecast for two otherwise-identical never-practiced L6 songs (raw stability
+     * 8.0 days): [DATED] belongs to a setlist performing exactly [RAMP_WINDOW] (28) days out,
+     * [CONTROL] belongs to none. Optional reviews are disabled so only genuinely-due sessions
+     * appear, isolating the ramp's effect on cadence from any other scheduling noise.
+     */
+    @Test
+    fun `a dated song recurs more often week over week, then relaxes back to baseline after the date`() = runTest {
+        val dated = song(id = "dated", masteryLevel = MasteryLevel.PERFORMANCE_READY) // L6 -> 8.0
+        val control = song(id = "control", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val performanceDate = TODAY.plusDays(PerformanceRamp.RAMP_WINDOW_DAYS)
+        val settings = defaultSettings.copy(
+            maxSessionsPerDay = 5,
+            optionalReviewsEnabled = false, // isolate genuinely-due sessions from optional-review noise
+        )
+        val inp = input(
+            songs = listOf(dated, control),
+            settings = settings,
+            performanceDates = mapOf("dated" to performanceDate),
+        )
+        val forecast = scheduler.generateForecast(inp, startDate = TODAY, days = 35)
+
+        fun dueSessionCount(songId: String, dayRange: IntRange): Int =
+            dayRange.count { dayOffset ->
+                forecast[dayOffset].sessions.any { !it.isOptionalReview && it.songs.any { s -> s.songId == songId } }
+            }
+
+        val rampWindow = 0..27 // the 4 weeks (0-indexed days) leading up to the performance date
+        val firstWeek = 0..6
+        val lastWeekBeforeDate = 21..27
+        val firstWeekAfterDate = 29..34 // day 28 is the date itself; 29+ is strictly after it
+
+        // "increases those songs' scheduling frequency": more due sessions overall in the run-up.
+        assertTrue(
+            "dated song should recur more often than the control over the ramp window",
+            dueSessionCount("dated", rampWindow) > dueSessionCount("control", rampWindow),
+        )
+        // "week over week": the dated song's cadence in the final week before the date is at
+        // least as tight as its own first week (the control's cadence is unaffected throughout).
+        assertTrue(
+            "dated song's last-week-before-date frequency should be >= its first-week frequency",
+            dueSessionCount("dated", lastWeekBeforeDate) >= dueSessionCount("dated", firstWeek),
+        )
+        // "after the date passes, frequency returns to stability-driven intervals": once relaxed,
+        // the dated song should no longer out-pace the control (both back on an 8-day cadence).
+        assertTrue(
+            "after the date, the dated song's frequency should no longer exceed the control's",
+            dueSessionCount("dated", firstWeekAfterDate) <= dueSessionCount("control", firstWeekAfterDate),
+        )
     }
 }

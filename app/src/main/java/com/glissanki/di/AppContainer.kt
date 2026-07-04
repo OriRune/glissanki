@@ -111,9 +111,17 @@ class AppContainer(val context: Context) {
         ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao(), database = database)
     }
 
-    /** Named, ordered song collections (M35d). Setlists don't affect scheduling. */
+    /**
+     * Named, ordered song collections (M35d). A setlist's performance date (M36a) feeds the
+     * scheduler's ramp, so setting/clearing a date or changing a dated setlist's membership
+     * triggers a recalculation, same as [songRepository]/[practiceLogRepository] above.
+     */
     val setlistRepository: SetlistRepository by lazy {
-        SetlistRepository(setlistDao = database.setlistDao(), database = database)
+        SetlistRepository(
+            setlistDao = database.setlistDao(),
+            database = database,
+            onSchedulingDataChanged = { scheduleRecalculator.request("setlist") },
+        )
     }
 
     /** Read-side access to per-song adaptive-scheduling state (M33). */
@@ -236,6 +244,7 @@ class AppContainer(val context: Context) {
             scheduleRepository = scheduleRepository,
             settingsRepository = settingsRepository,
             songSchedulingStateRepository = songSchedulingStateRepository,
+            setlistRepository = setlistRepository,
         )
     }
 

@@ -153,12 +153,14 @@ class BasicPracticeSchedulerTest {
         tasks: List<ScheduledTask> = emptyList(),
         settings: Settings = defaultSettings,
         today: LocalDate = TODAY,
+        performanceDates: Map<String, LocalDate> = emptyMap(),
     ) = SchedulerInput(
         activeSongs = songs,
         practiceLogs = logs,
         existingTasks = tasks,
         settings = settings,
         today = today,
+        performanceDates = performanceDates,
     )
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1289,5 +1291,32 @@ class BasicPracticeSchedulerTest {
         assertEquals(1, drafts.size)
         assertTrue(drafts[0].isGrouped)
         assertEquals(25, drafts[0].durationMinutes)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Performance-date ramp (M36a) — parity smoke test; the full simulation lives in
+    // AdaptivePracticeSchedulerTest since Adaptive is the default engine.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a dated song comes due sooner than an otherwise-identical undated song`() = runTest {
+        // L6 -> targetInterval 8; practiced 5 days ago (baseUrgency 5/8 = 0.625, not yet due).
+        val dated = song(id = "dated", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val control = song(id = "control", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val logs = listOf(
+            log(songId = "dated", practiceDate = TODAY.minusDays(5)),
+            log(songId = "control", practiceDate = TODAY.minusDays(5)),
+        )
+        // On the date itself: ramp = PEAK_MULTIPLIER = 2.5 -> effective interval = 8/2.5 = 3.2;
+        // baseUrgency = 5/3.2 = 1.5625 -> due.
+        val scores = scheduler.calculatePriorityScores(
+            input(songs = listOf(dated, control), logs = logs, performanceDates = mapOf("dated" to TODAY)),
+            TODAY,
+        )
+        val byId = scores.associateBy { it.songId }
+        assertEquals(PerformanceRamp.PEAK_MULTIPLIER, byId.getValue("dated").performanceRampMultiplier, 0.0001)
+        assertEquals(1.0, byId.getValue("control").performanceRampMultiplier, 0.0001)
+        assertTrue("the dated song should be due", byId.getValue("dated").isDue)
+        assertFalse("the undated control should not yet be due", byId.getValue("control").isDue)
     }
 }

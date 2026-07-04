@@ -189,6 +189,7 @@ class BasicPracticeScheduler(
                     lastPracticed = simLastPracticed[song.id],
                     missedDueCount = simMissedCounts[song.id] ?: 0,
                     rating = simRatings[song.id] ?: SessionRating.NORMAL,
+                    performanceDate = input.performanceDates[song.id],
                 )
             }.sortedWith(scoreComparator)
 
@@ -240,6 +241,7 @@ class BasicPracticeScheduler(
                 lastPracticed = last,
                 missedDueCount = missedDueCountFor(song.id, input.existingTasks, since = last),
                 rating = mostRecentRating(song.id, input.practiceLogs),
+                performanceDate = input.performanceDates[song.id],
             )
         }.sortedWith(scoreComparator)
     }
@@ -258,6 +260,12 @@ class BasicPracticeScheduler(
      * threshold and could be starved indefinitely by overdue practiced songs). [isDue] is also
      * forced true for never-practiced songs regardless of score, so difficulty no longer gates
      * a brand-new song out of "Today" — this is the "new-song protection" fix.
+     *
+     * [performanceDate] (M36a) — the song's nearest upcoming dated-setlist performance, if any —
+     * shrinks [targetIntervalForLevel]'s fixed value via [PerformanceRamp.multiplier] as the date
+     * nears, so the song comes due more often in the run-up (this engine gates [isDue] on the
+     * fully-modified `score`, so the ramp reaches it via `baseUrgency` same as every other
+     * modifier), then relaxes back to the raw per-level interval afterward.
      */
     private fun scoreFromSimState(
         song: Song,
@@ -265,17 +273,20 @@ class BasicPracticeScheduler(
         lastPracticed: LocalDate?,
         missedDueCount: Int,
         rating: SessionRating,
+        performanceDate: LocalDate? = null,
     ): SongPriorityScore {
-        val targetInterval = targetIntervalForLevel(song.masteryLevel.level)
+        val rawTargetInterval = targetIntervalForLevel(song.masteryLevel.level)
+        val rampMultiplier = PerformanceRamp.multiplier(performanceDate?.let { ChronoUnit.DAYS.between(date, it) })
+        val effectiveInterval = rawTargetInterval / rampMultiplier
         val daysSince = if (lastPracticed == null) {
             val daysSinceAdded = ChronoUnit.DAYS.between(song.dateAdded, date).toInt().coerceAtLeast(0)
-            targetInterval + daysSinceAdded
+            rawTargetInterval + daysSinceAdded
         } else {
             // Clamp: a future-dated log (clock rollback, edited/imported log, or a backward
             // forecast start date) must not yield a negative baseUrgency (report §2.1 item 4).
             ChronoUnit.DAYS.between(lastPracticed, date).toInt().coerceAtLeast(0)
         }
-        val baseUrgency = daysSince.toDouble() / targetInterval
+        val baseUrgency = daysSince.toDouble() / effectiveInterval
         val diffMod = 1.0 + ((song.difficulty.coerceIn(1, 5) - DIFFICULTY_PIVOT) * DIFFICULTY_MODIFIER_STEP)
         val needsMod = if (song.needsMoreFrequentPractice) NEEDS_FREQUENT_PRACTICE_MODIFIER else 1.0
         val ratingMod = when (rating) {
@@ -294,17 +305,18 @@ class BasicPracticeScheduler(
             songId = song.id,
             score = score,
             daysSincePractice = daysSince,
-            targetInterval = targetInterval,
+            targetInterval = effectiveInterval.roundToInt(),
             baseUrgency = baseUrgency,
             difficultyModifier = diffMod,
             needsMorePracticeModifier = needsMod,
             ratingModifier = ratingMod,
             missedModifier = missedMod,
             fuzzModifier = fuzzMod,
-            stabilityDays = targetInterval.toDouble(),
+            stabilityDays = effectiveInterval,
             missedDueCount = missedDueCount,
             rating = rating,
             isDue = lastPracticed == null || score >= DUE_THRESHOLD || maxIntervalExceeded,
+            performanceRampMultiplier = rampMultiplier,
         )
     }
 

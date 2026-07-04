@@ -324,6 +324,32 @@ class MappersTest {
         assertEquals(setlistEntity().toDomain(songs), relation.toDomain())
     }
 
+    // ── performanceDate (M36a) ─────────────────────────────────────────────
+
+    @Test
+    fun `SetlistEntity round-trips a set performanceDate`() {
+        val entity = setlistEntity(performanceDate = "2026-08-15")
+        val domain = entity.toDomain(emptyList())
+        assertEquals(LocalDate.of(2026, 8, 15), domain.performanceDate)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `SetlistEntity round-trips a null performanceDate`() {
+        val entity = setlistEntity(performanceDate = null)
+        val domain = entity.toDomain(emptyList())
+        assertNull(domain.performanceDate)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `SetlistEntity toDomain falls back to null for an unparseable performanceDate string`() {
+        // Guarded like SongEntity's dateAdded: a corrupt string must not crash the mapper.
+        val entity = setlistEntity(performanceDate = "not-a-date")
+        val domain = entity.toDomain(emptyList())
+        assertNull(domain.performanceDate)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
@@ -383,7 +409,8 @@ class MappersTest {
     private fun setlistEntity(
         id: String = "sl1",
         name: String = "Autumn Recital",
+        performanceDate: String? = null,
     ) = SetlistEntity(
-        id = id, name = name, createdAt = 1_000_000L, updatedAt = 1_000_000L,
+        id = id, name = name, createdAt = 1_000_000L, updatedAt = 1_000_000L, performanceDate = performanceDate,
     )
 }

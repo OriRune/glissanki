@@ -1,6 +1,7 @@
 package com.glissanki.domain.model
 
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Domain model for a named, ordered collection of songs (M35d).
@@ -16,4 +17,10 @@ data class Setlist(
     val updatedAt: Instant,
     /** Ordered list of song slots for this setlist (by [SetlistSong.displayOrder]). */
     val songs: List<SetlistSong>,
+    /**
+     * Target performance date (M36a), e.g. "recital Aug 15". Null means the setlist has no
+     * attached date — its member songs schedule as normal, with no ramp (see
+     * [com.glissanki.domain.scheduler.PerformanceRamp]).
+     */
+    val performanceDate: LocalDate? = null,
 )

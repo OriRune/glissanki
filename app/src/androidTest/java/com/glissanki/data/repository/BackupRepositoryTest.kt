@@ -528,6 +528,49 @@ class BackupRepositoryTest {
         assertEquals(listOf(songId), restoredSongs.map { it.songId })
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // M36a: setlist performanceDate backup v8 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSetlistPerformanceDate() = runTest {
+        db.setlistDao().insertSetlist(
+            SetlistEntity(
+                id = "sl1", name = "Autumn Recital", createdAt = now, updatedAt = now,
+                performanceDate = "2026-08-15",
+            )
+        )
+
+        val backup = repo.exportBackup()
+        assertEquals("2026-08-15", backup.setlists.first { it.id == "sl1" }.performanceDate)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.setlistDao().deleteAllSetlistSongs()
+        db.setlistDao().deleteAll()
+        assertTrue(db.setlistDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restored = db.setlistDao().getAll().first { it.id == "sl1" }
+        assertEquals("2026-08-15", restored.performanceDate)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsNullSetlistPerformanceDate() = runTest {
+        db.setlistDao().insertSetlist(
+            SetlistEntity(id = "sl1", name = "Autumn Recital", createdAt = now, updatedAt = now, performanceDate = null)
+        )
+
+        val backup = repo.exportBackup()
+        assertNull(backup.setlists.first { it.id == "sl1" }.performanceDate)
+
+        db.setlistDao().deleteAllSetlistSongs()
+        db.setlistDao().deleteAll()
+        repo.importBackup(backup)
+
+        assertNull(db.setlistDao().getAll().first { it.id == "sl1" }.performanceDate)
+    }
+
     @Test
     fun importBackup_triggersExactlyOneRecalculation() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

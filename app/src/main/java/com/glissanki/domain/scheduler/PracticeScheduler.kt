@@ -23,6 +23,10 @@ import java.time.LocalDate
  * [schedulingStates] (M33) is keyed by songId; only consulted by
  * [com.glissanki.domain.scheduler.AdaptivePracticeScheduler]. Defaults to empty so existing
  * [BasicPracticeScheduler] callers/tests are unaffected.
+ *
+ * [performanceDates] (M36a) is keyed by songId — each song's nearest upcoming dated-setlist
+ * performance date, per [com.glissanki.domain.scheduler.PerformanceRamp.nearestUpcomingBySong].
+ * Consulted by both engines; defaults to empty so existing callers/tests are unaffected.
  */
 data class SchedulerInput(
     val activeSongs: List<Song>,
@@ -31,6 +35,7 @@ data class SchedulerInput(
     val settings: Settings,
     val today: LocalDate,
     val schedulingStates: Map<String, SongSchedulingState> = emptyMap(),
+    val performanceDates: Map<String, LocalDate> = emptyMap(),
 )
 
 /** One song's time allocation inside a (possibly grouped) session draft. */
@@ -107,6 +112,12 @@ data class SongPriorityScore(
     val rating: SessionRating,
     /** True when [score] >= 1.0 (eligible as a real "due" session, not optional review). */
     val isDue: Boolean,
+    /**
+     * The performance-date ramp multiplier (M36a — [com.glissanki.domain.scheduler.PerformanceRamp])
+     * this score's [stabilityDays] was divided by before computing [baseUrgency]. 1.0 when the
+     * song belongs to no dated setlist, or its nearest date is outside the ramp window.
+     */
+    val performanceRampMultiplier: Double = 1.0,
 )
 
 /**

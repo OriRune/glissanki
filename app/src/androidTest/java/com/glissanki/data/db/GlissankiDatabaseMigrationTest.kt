@@ -34,6 +34,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_10_11] is the M35d migration that adds the `setlists` + `setlist_songs` tables
  * (see [com.glissanki.data.db.entities.SetlistEntity]).
+ *
+ * [MIGRATION_11_12] is the M36a migration that adds the nullable `setlists.performance_date`
+ * column (see [com.glissanki.data.db.entities.SetlistEntity.performanceDate]).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -658,6 +661,40 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_11_12 — setlists.performance_date column (M36a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrate11To12_addsNullablePerformanceDateColumn() {
+        helper.createDatabase(testDb, 11).apply {
+            execSQL(seedV10Song("s1", 1_000L))
+            execSQL(
+                "INSERT INTO setlists (id, name, created_at, updated_at) VALUES ('sl1', 'Recital', 1000, 1000)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 12, true, GlissankiDatabase.MIGRATION_11_12)
+
+        // Existing row preserved, new column defaults to NULL.
+        db.query("SELECT name, performance_date FROM setlists WHERE id = 'sl1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Recital", cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("performance_date")))
+        }
+
+        // New rows can set it.
+        db.execSQL(
+            "INSERT INTO setlists (id, name, created_at, updated_at, performance_date) " +
+                "VALUES ('sl2', 'Spring Concert', 2000, 2000, '2026-08-15')"
+        )
+        db.query("SELECT performance_date FROM setlists WHERE id = 'sl2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("2026-08-15", cursor.getString(cursor.getColumnIndexOrThrow("performance_date")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -670,7 +707,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            11,
+            12,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -682,6 +719,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_8_9,
             GlissankiDatabase.MIGRATION_9_10,
             GlissankiDatabase.MIGRATION_10_11,
+            GlissankiDatabase.MIGRATION_11_12,
         )
     }
 }

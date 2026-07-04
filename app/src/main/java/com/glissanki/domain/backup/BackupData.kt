@@ -36,7 +36,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 7
+        const val CURRENT_VERSION = 8
     }
 }
 
@@ -179,6 +179,11 @@ data class BackupSetlist(
     val createdAt: String,
     val updatedAt: String,
     val songs: List<BackupSetlistSong>,
+    /**
+     * Target performance date (M36a) — an ISO [java.time.LocalDate] string, or `null`. Defaulted
+     * so pre-M36a (v7) backups, which lack this field, still deserialize.
+     */
+    val performanceDate: String? = null,
 )
 
 @Serializable

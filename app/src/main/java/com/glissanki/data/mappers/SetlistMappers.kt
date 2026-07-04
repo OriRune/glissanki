@@ -6,6 +6,7 @@ import com.glissanki.data.db.relations.SetlistWithSongs
 import com.glissanki.domain.model.Setlist
 import com.glissanki.domain.model.SetlistSong
 import java.time.Instant
+import java.time.LocalDate
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SetlistSong — Entity ↔ Domain
@@ -40,6 +41,9 @@ fun SetlistEntity.toDomain(songRows: List<SetlistSongEntity>): Setlist = Setlist
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
     songs = songRows.sortedBy { it.displayOrder }.map { it.toDomain() },
+    // Guarded like SongMappers' dateAdded: a corrupt/malformed date string falls back to null
+    // (no attached performance date) rather than crashing every Flow that maps this table.
+    performanceDate = performanceDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
 )
 
 /** Maps a [SetlistWithSongs] relation row to the [Setlist] aggregate; see the overload above. */
@@ -55,4 +59,5 @@ fun Setlist.toEntity(): SetlistEntity = SetlistEntity(
     name = name,
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
+    performanceDate = performanceDate?.toString(),
 )

@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 7`() {
-        assertEquals(7, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 8`() {
+        assertEquals(8, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -889,6 +889,79 @@ class BackupDataTest {
         val result = json.decodeFromString<GlissankiBackup>(v6Json)
 
         assertEquals(emptyList<BackupSetlist>(), result.setlists)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v8 — setlist performanceDate (M36a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v8 backup with a dated setlist round-trips`() {
+        val setlist = BackupSetlist(
+            id = "sl1",
+            name = "Autumn Recital",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            songs = listOf(BackupSetlistSong(setlistId = "sl1", songId = "s1", displayOrder = 0)),
+            performanceDate = "2026-08-15",
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-03T00:00:00Z",
+            settings = defaultSettings(),
+            songs = emptyList(),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+            setlists = listOf(setlist),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("2026-08-15", deserialized.setlists[0].performanceDate)
+    }
+
+    @Test
+    fun `v7-shaped backup missing performanceDate deserializes to null`() {
+        val v7Json = """
+            {
+                "version": 7,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": [],
+                "setlists": [
+                    {
+                        "id": "sl1",
+                        "name": "Autumn Recital",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z",
+                        "songs": []
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v7Json)
+
+        assertEquals(null, result.setlists[0].performanceDate)
     }
 
     private fun defaultSettings() = BackupSettings(

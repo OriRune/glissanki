@@ -72,4 +72,37 @@ interface SetlistDao {
 
     @Query("DELETE FROM setlist_songs")
     suspend fun deleteAllSetlistSongs()
+
+    /**
+     * One row per (song, dated setlist) membership (M36a) — a song in more than one dated
+     * setlist appears more than once here. [com.glissanki.data.repository.SetlistRepository]
+     * reduces these to each song's single nearest-upcoming date via
+     * [com.glissanki.domain.scheduler.PerformanceRamp.nearestUpcomingBySong].
+     */
+    @Query(
+        """
+        SELECT ss.song_id AS songId, s.performance_date AS performanceDate
+        FROM setlist_songs ss
+        INNER JOIN setlists s ON ss.setlist_id = s.id
+        WHERE s.performance_date IS NOT NULL
+        """
+    )
+    fun observePerformanceDateRows(): Flow<List<SongPerformanceDateRow>>
+
+    @Query(
+        """
+        SELECT ss.song_id AS songId, s.performance_date AS performanceDate
+        FROM setlist_songs ss
+        INNER JOIN setlists s ON ss.setlist_id = s.id
+        WHERE s.performance_date IS NOT NULL
+        """
+    )
+    suspend fun getPerformanceDateRows(): List<SongPerformanceDateRow>
 }
+
+/** Raw projection row backing [SetlistDao.observePerformanceDateRows]/[SetlistDao.getPerformanceDateRows]. */
+data class SongPerformanceDateRow(
+    val songId: String,
+    /** ISO [java.time.LocalDate] string — see [SetlistEntity.performanceDate]. */
+    val performanceDate: String,
+)

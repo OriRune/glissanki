@@ -44,7 +44,7 @@ import java.time.LocalDate
         SetlistEntity::class,
         SetlistSongEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -337,6 +337,19 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the nullable `performance_date` column to `setlists` (M36a —
+         * [com.glissanki.domain.model.Setlist.performanceDate]). Stored as an ISO
+         * [java.time.LocalDate] TEXT string, mirroring `songs.date_added` — no [Converters]
+         * needed. Null (the default for every existing row) means the setlist has no attached
+         * date and never ramps (see [com.glissanki.domain.scheduler.PerformanceRamp]).
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE setlists ADD COLUMN performance_date TEXT")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -349,6 +362,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                     .build().also { instance = it }
             }

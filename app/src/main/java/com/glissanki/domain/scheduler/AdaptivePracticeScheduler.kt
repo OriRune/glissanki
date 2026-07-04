@@ -37,6 +37,11 @@ import kotlin.math.roundToInt
  * once a song is already due. This retires the "due-ness conflates priority" class of bug (§1.1)
  * for this engine permanently, since a song's due/not-due boundary can no longer shift based on a
  * transient rating or missed-session modifier.
+ *
+ * **Performance-date ramp (M36a):** a song belonging to a dated setlist has [StabilityUpdate]'s
+ * denominator further divided by [PerformanceRamp.multiplier] as the date nears, so it comes due
+ * more often (feeding [baseUrgency]/[isDue] directly, not just the ordering [score]) in the run-up
+ * to the performance, then relaxes back to its raw stability-driven cadence afterward.
  */
 class AdaptivePracticeScheduler(
     /** Test-only seam (mirrors [BasicPracticeScheduler]) to disable/replace the interval fuzz. */
@@ -131,6 +136,7 @@ class AdaptivePracticeScheduler(
                     missedDueCount = simMissedCounts[song.id] ?: 0,
                     rating = simRatings[song.id] ?: SessionRating.NORMAL,
                     schedulingState = input.schedulingStates[song.id],
+                    performanceDate = input.performanceDates[song.id],
                 )
             }.sortedWith(scoreComparator)
 
@@ -171,6 +177,7 @@ class AdaptivePracticeScheduler(
                 missedDueCount = missedDueCountFor(song.id, input.existingTasks, since = last),
                 rating = mostRecentRating(song.id, input.practiceLogs),
                 schedulingState = input.schedulingStates[song.id],
+                performanceDate = input.performanceDates[song.id],
             )
         }.sortedWith(scoreComparator)
     }
@@ -184,6 +191,11 @@ class AdaptivePracticeScheduler(
      * `stabilityDays` (or [StabilityUpdate.initialStability] when the song has no state yet — a
      * brand-new song, or one added before the M33 migration backfilled it) as the urgency
      * denominator in place of [BasicPracticeScheduler]'s fixed per-level target interval.
+     *
+     * [performanceDate] (M36a) — the song's nearest upcoming dated-setlist performance, if any —
+     * shrinks that denominator via [PerformanceRamp.multiplier] as the date approaches, so the
+     * song genuinely comes due more often (not just reordered; see [isDue] below) the closer it
+     * gets, then relaxes back to the raw stability-driven baseline once the date has passed.
      */
     private fun scoreFor(
         song: Song,
@@ -192,12 +204,15 @@ class AdaptivePracticeScheduler(
         missedDueCount: Int,
         rating: SessionRating,
         schedulingState: SongSchedulingState?,
+        performanceDate: LocalDate? = null,
     ): SongPriorityScore {
-        val stabilityDays = schedulingState?.stabilityDays
+        val rawStabilityDays = schedulingState?.stabilityDays
             ?: StabilityUpdate.initialStability(song.masteryLevel)
+        val rampMultiplier = PerformanceRamp.multiplier(performanceDate?.let { ChronoUnit.DAYS.between(date, it) })
+        val stabilityDays = rawStabilityDays / rampMultiplier
         val daysSince = if (lastPracticed == null) {
             val daysSinceAdded = ChronoUnit.DAYS.between(song.dateAdded, date).toInt().coerceAtLeast(0)
-            stabilityDays.roundToInt() + daysSinceAdded
+            rawStabilityDays.roundToInt() + daysSinceAdded
         } else {
             ChronoUnit.DAYS.between(lastPracticed, date).toInt().coerceAtLeast(0)
         }
@@ -218,7 +233,8 @@ class AdaptivePracticeScheduler(
         // urgency plus the never-practiced/14-day-ceiling forced-due flags — never on the
         // difficulty/rating/missed/fuzz modifiers baked into `score`, which orders the list once
         // a song is already due (or breaks grouping/optional-review ties) but never decides
-        // due-ness itself.
+        // due-ness itself. The M36a ramp is folded into `baseUrgency`'s denominator (not treated
+        // as a `score`-only modifier) specifically so it *can* shift due-ness.
         val isDue = lastPracticed == null || baseUrgency >= DUE_THRESHOLD || maxIntervalExceeded
 
         return SongPriorityScore(
@@ -236,6 +252,7 @@ class AdaptivePracticeScheduler(
             missedDueCount = missedDueCount,
             rating = rating,
             isDue = isDue,
+            performanceRampMultiplier = rampMultiplier,
         )
     }
 

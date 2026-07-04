@@ -134,6 +134,9 @@ class BackupRepository(
                             displayOrder = sr.displayOrder,
                         )
                     },
+                    // M36a — an ISO LocalDate string already (see SetlistEntity.performanceDate); no
+                    // conversion needed, unlike createdAt/updatedAt above which are epoch-millis Instants.
+                    performanceDate = setlist.performanceDate,
                 )
             }
             ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists)
@@ -201,6 +204,11 @@ class BackupRepository(
         backup.setlists.forEach { s ->
             requireInstant(s.createdAt, "setlist ${s.id} createdAt")
             requireInstant(s.updatedAt, "setlist ${s.id} updatedAt")
+            // M36a: performanceDate is a plain LocalDate, not an Instant — validated separately.
+            s.performanceDate?.let { date ->
+                runCatching { LocalDate.parse(date) }
+                    .getOrElse { throw IllegalArgumentException("Invalid performanceDate in setlist ${s.id}: \"$date\"") }
+            }
         }
     }
 
@@ -537,6 +545,7 @@ private fun BackupSetlist.toEntity() = SetlistEntity(
     name = name,
     createdAt = Instant.parse(createdAt).toEpochMilli(),
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
+    performanceDate = performanceDate,
 )
 
 private fun BackupSetlistSong.toEntity() = SetlistSongEntity(

@@ -23,4 +23,13 @@ data class SetlistEntity(
 
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+
+    /**
+     * Target performance date (M36a), e.g. "recital Aug 15" — an ISO [java.time.LocalDate]
+     * string, mirroring [SongEntity.dateAdded]'s TEXT-date convention (no [Converters] needed).
+     * Null means the setlist has no attached date and never ramps (see
+     * [com.glissanki.domain.scheduler.PerformanceRamp]).
+     */
+    @ColumnInfo(name = "performance_date")
+    val performanceDate: String? = null,
 )

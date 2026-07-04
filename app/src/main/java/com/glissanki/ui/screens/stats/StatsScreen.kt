@@ -39,12 +39,10 @@ import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
-import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import androidx.compose.ui.text.TextStyle
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import com.glissanki.domain.usecase.InstrumentTotal
@@ -53,6 +51,7 @@ import com.glissanki.domain.usecase.SongTotal
 import com.glissanki.domain.usecase.WeeklyBucket
 import com.glissanki.ui.components.EmptyState
 import com.glissanki.ui.components.SectionHeader
+import com.glissanki.ui.components.SparklineChart
 import com.glissanki.ui.util.formatMinutes
 import java.time.format.DateTimeFormatter
 
@@ -423,35 +422,13 @@ private fun MasterySparklineRow(sparkline: MasterySparkline) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        MasterySparklineChart(
+        SparklineChart(
             points = sparkline.points,
             modifier = Modifier
                 .weight(1f)
                 .height(Spacing.xl + Spacing.xxl),
         )
     }
-}
-
-@Composable
-private fun MasterySparklineChart(
-    points: List<Int>,
-    modifier: Modifier = Modifier,
-) {
-    val modelProducer = remember { CartesianChartModelProducer() }
-
-    LaunchedEffect(points) {
-        modelProducer.runTransaction {
-            lineModel { series(y = points) }
-        }
-    }
-
-    CartesianChartHost(
-        chart = rememberCartesianChart(
-            rememberLineCartesianLayer(),
-        ),
-        modelProducer = modelProducer,
-        modifier = modifier,
-    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

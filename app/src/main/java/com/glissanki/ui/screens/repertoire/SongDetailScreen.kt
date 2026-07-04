@@ -2,7 +2,9 @@ package com.glissanki.ui.screens.repertoire
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MusicNote
@@ -29,11 +33,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,8 +63,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
 import com.glissanki.domain.model.MasteryChangeSource
 import com.glissanki.domain.model.MasteryHistoryEntry
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ReferenceLink
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import com.glissanki.ui.components.ConfirmDialog
@@ -63,9 +75,12 @@ import com.glissanki.ui.components.EmptyState
 import com.glissanki.ui.components.InfoChip
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.MasteryChip
+import com.glissanki.ui.components.MasteryLevelDot
+import com.glissanki.ui.components.MasteryLevelDropdown
 import com.glissanki.ui.components.RatingChip
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.SwitchRow
+import com.glissanki.ui.components.glissankiTextFieldColors
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.theme.glissanki
 import com.glissanki.ui.util.formatMinutes
@@ -87,6 +102,10 @@ fun SongDetailScreen(
     val masteryHistory by viewModel.masteryHistory.collectAsStateWithLifecycle()
     val setlistsForSong by viewModel.setlistsForSong.collectAsStateWithLifecycle()
     val allSetlists by viewModel.allSetlists.collectAsStateWithLifecycle()
+    val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val sectionNameDraft by viewModel.sectionNameDraft.collectAsStateWithLifecycle()
+    val sectionMasteryLevelDraft by viewModel.sectionMasteryLevelDraft.collectAsStateWithLifecycle()
+    val sectionMasteryDraft = MasteryLevel.fromLevel(sectionMasteryLevelDraft)
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -94,9 +113,26 @@ fun SongDetailScreen(
         viewModel.events.collect { msgResId -> snackbarHostState.showSnackbar(context.getString(msgResId)) }
     }
 
+    // Section-retire-undo (M37a) — mirrors RepertoireScreen's swipe-retire-undo snackbar.
+    LaunchedEffect(viewModel) {
+        viewModel.actionEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoRetireSection()
+            }
+        }
+    }
+
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     // Dialog visibility only — each checkbox toggle writes immediately (no draft to preserve).
     var showAddToSetlistDialog by rememberSaveable { mutableStateOf(false) }
+    // Dialog visibility only — its draft (name + mastery) is VM-owned; see SongDetailViewModel.
+    var showSectionDialog by rememberSaveable { mutableStateOf(false) }
+    var isEditingSection by rememberSaveable { mutableStateOf(false) }
     val editLogState by viewModel.editLogForm.state.collectAsStateWithLifecycle()
 
     if (showAddToSetlistDialog) {
@@ -132,6 +168,48 @@ fun SongDetailScreen(
             confirmButton = {
                 TextButton(onClick = { showAddToSetlistDialog = false }) {
                     Text(stringResource(R.string.common_confirm))
+                }
+            },
+        )
+    }
+
+    if (showSectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showSectionDialog = false },
+            title = {
+                Text(
+                    stringResource(
+                        if (isEditingSection) R.string.song_section_dialog_title_edit
+                        else R.string.song_section_dialog_title_add
+                    )
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    OutlinedTextField(
+                        value = sectionNameDraft,
+                        onValueChange = viewModel::setSectionNameDraft,
+                        label = { Text(stringResource(R.string.song_section_name_hint)) },
+                        colors = glissankiTextFieldColors(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    MasteryLevelDropdown(
+                        selected = sectionMasteryDraft,
+                        onSelect = viewModel::setSectionMasteryDraft,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.confirmSectionDialog()
+                    showSectionDialog = false
+                }) { Text(stringResource(R.string.settings_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSectionDialog = false }) {
+                    Text(stringResource(R.string.settings_cancel))
                 }
             },
         )
@@ -353,6 +431,44 @@ fun SongDetailScreen(
                 }
             }
 
+            // ── Sections (M37a) ──────────────────────────────────────────────
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionHeader(
+                        title = stringResource(R.string.song_sections_header),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = {
+                        viewModel.startAddSection()
+                        isEditingSection = false
+                        showSectionDialog = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.song_section_add),
+                        )
+                    }
+                }
+            }
+            items(sections, key = { it.id }) { section ->
+                SectionRow(
+                    section = section,
+                    onClick = {
+                        viewModel.startEditSection(section)
+                        isEditingSection = true
+                        showSectionDialog = true
+                    },
+                    onSwipeRetire = { viewModel.retireSection(section.id) },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
+            }
+            if (sections.isNotEmpty()) {
+                item { Spacer(modifier = Modifier.height(Spacing.s)) }
+            }
+
             // ── Stats ─────────────────────────────────────────────────────────
             item {
                 Column {
@@ -532,6 +648,77 @@ private fun PracticeLogRow(log: PracticeLog, onClick: () -> Unit) {
                 text = log.notes,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * A section row (M37a) that can be swiped end-to-start to retire it (with undo) — mirrors
+ * [com.glissanki.ui.screens.repertoire.RepertoireScreen]'s `ActiveSongRow` swipe gesture.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SectionRow(
+    section: Section,
+    onClick: () -> Unit,
+    onSwipeRetire: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                onSwipeRetire()
+            }
+            true
+        },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = Spacing.screenHorizontal),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.song_section_retire_label),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Archive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
+                .clickable(onClick = onClick, role = Role.Button)
+                .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            MasteryLevelDot(level = section.masteryLevel)
+            Text(
+                text = section.name,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
             )
         }
     }

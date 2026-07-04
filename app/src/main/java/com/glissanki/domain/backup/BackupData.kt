@@ -33,10 +33,15 @@ data class GlissankiBackup(
      * Defaulted so pre-M35d backups (which lack this field) still deserialize.
      */
     val setlists: List<BackupSetlist> = emptyList(),
+    /**
+     * Named sub-parts of a song (M37a) — see [com.glissanki.domain.model.Section]. Defaulted so
+     * pre-M37a (v8) backups, which lack this field, still deserialize.
+     */
+    val sections: List<BackupSection> = emptyList(),
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 8
+        const val CURRENT_VERSION = 9
     }
 }
 
@@ -128,6 +133,11 @@ data class BackupPracticeLog(
     val scheduledTaskId: String?,
     val createdAt: String,
     val updatedAt: String,
+    /**
+     * The [BackupSection] this log targeted (M37), or null for a whole-song log. Defaulted so
+     * pre-M37a (v8) backups, which lack this field, still deserialize.
+     */
+    val sectionId: String? = null,
 )
 
 @Serializable
@@ -191,4 +201,17 @@ data class BackupSetlistSong(
     val setlistId: String,
     val songId: String,
     val displayOrder: Int,
+)
+
+/** A named sub-part of a song (M37a) — see [com.glissanki.domain.model.Section]. */
+@Serializable
+data class BackupSection(
+    val id: String,
+    val songId: String,
+    val name: String,
+    val masteryLevel: String,
+    val displayOrder: Int,
+    val retiredAt: String?,
+    val createdAt: String,
+    val updatedAt: String,
 )

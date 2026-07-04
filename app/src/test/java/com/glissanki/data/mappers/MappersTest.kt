@@ -4,6 +4,7 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SectionEntity
 import com.glissanki.data.db.entities.SetlistEntity
 import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
@@ -351,6 +352,42 @@ class MappersTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Section (M37a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `SectionEntity active round-trips through toDomain and toEntity`() {
+        val entity = sectionEntity()
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `SectionEntity retired with retiredAt round-trips`() {
+        // toEntity() reconstructs a retired section's retiredAt from updatedAt (see its KDoc) —
+        // retiredAt must equal updatedAt here for the round-trip to be exact.
+        val entity = sectionEntity(retiredAt = 1_000_000L)
+        assertEquals(entity, entity.toDomain().toEntity())
+    }
+
+    @Test
+    fun `Section toDomain maps masteryLevel enum correctly`() {
+        assertEquals(
+            MasteryLevel.LEARNING_SECTIONS,
+            sectionEntity(masteryLevel = 2).toDomain().masteryLevel,
+        )
+    }
+
+    @Test
+    fun `Section toDomain maps null retiredAt to isRetired false`() {
+        assertEquals(false, sectionEntity(retiredAt = null).toDomain().isRetired)
+    }
+
+    @Test
+    fun `Section toDomain maps non-null retiredAt to isRetired true`() {
+        assertEquals(true, sectionEntity(retiredAt = 3_000_000L).toDomain().isRetired)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -412,5 +449,18 @@ class MappersTest {
         performanceDate: String? = null,
     ) = SetlistEntity(
         id = id, name = name, createdAt = 1_000_000L, updatedAt = 1_000_000L, performanceDate = performanceDate,
+    )
+
+    private fun sectionEntity(
+        id: String = "sec1",
+        songId: String = "s1",
+        name: String = "Development",
+        masteryLevel: Int = 1,
+        displayOrder: Int = 0,
+        retiredAt: Long? = null,
+    ) = SectionEntity(
+        id = id, songId = songId, name = name, masteryLevel = masteryLevel,
+        displayOrder = displayOrder, retiredAt = retiredAt,
+        createdAt = 1_000_000L, updatedAt = 1_000_000L,
     )
 }

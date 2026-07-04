@@ -20,6 +20,7 @@ import androidx.room.PrimaryKey
         Index("song_id"),
         Index("practice_date"),
         Index("completed_at"),
+        Index("section_id"),
     ],
 )
 data class PracticeLogEntity(
@@ -29,6 +30,16 @@ data class PracticeLogEntity(
 
     @ColumnInfo(name = "song_id")
     val songId: String?,
+
+    /**
+     * The [SectionEntity] this log targeted (M37), or null for a whole-song log — the vast
+     * majority of logs, including every log written before M37a shipped. Deliberately a plain
+     * nullable column with **no** `@ForeignKey`: sections are soft-retired, never hard-deleted, so
+     * a dangling reference can't occur, and a real FK would force a `practice_logs` table-recreate
+     * migration (like [com.glissanki.data.db.GlissankiDatabase.MIGRATION_4_5]) for no benefit.
+     */
+    @ColumnInfo(name = "section_id")
+    val sectionId: String? = null,
 
     @ColumnInfo(name = "started_at")
     val startedAt: Long,

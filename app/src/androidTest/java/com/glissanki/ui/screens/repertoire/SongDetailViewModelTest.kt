@@ -1,13 +1,16 @@
 package com.glissanki.ui.screens.repertoire
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
+import com.glissanki.domain.model.MasteryLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -34,6 +37,7 @@ class SongDetailViewModelTest {
     private lateinit var songRepo: SongRepository
     private lateinit var practiceLogRepo: PracticeLogRepository
     private lateinit var setlistRepo: SetlistRepository
+    private lateinit var sectionRepo: SectionRepository
     private var idCounter = 0
     private var vmCounter = 0
     private val fixedNow = Instant.ofEpochMilli(1_000_000L)
@@ -70,6 +74,11 @@ class SongDetailViewModelTest {
             newId = { "setlist-${++idCounter}" },
             database = db,
         )
+        sectionRepo = SectionRepository(
+            sectionDao = db.sectionDao(),
+            now = { fixedNow },
+            newId = { "section-${++idCounter}" },
+        )
     }
 
     @After
@@ -84,7 +93,9 @@ class SongDetailViewModelTest {
             songRepository = songRepo,
             practiceLogRepository = practiceLogRepo,
             setlistRepository = setlistRepo,
+            sectionRepository = sectionRepo,
             songId = songId,
+            savedStateHandle = SavedStateHandle(),
         ).also { viewModelStore.put("vm-${vmCounter++}", it) }
 
     private suspend fun createSong(title: String = "Test Song") = songRepo.createSong(
@@ -152,5 +163,58 @@ class SongDetailViewModelTest {
 
         val forSong = vm.setlistsForSong.first { it.isEmpty() }
         assertTrue(forSong.isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Sections (M37a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun confirmSectionDialog_addsNewSectionWithDraftNameAndMastery() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val vm = newVm(songId)
+        vm.startAddSection()
+        vm.setSectionNameDraft("Development")
+        vm.setSectionMasteryDraft(MasteryLevel.LEARNING_SECTIONS)
+
+        vm.confirmSectionDialog()
+
+        // addSection() inserts at the default mastery, then setSectionMastery() updates it in a
+        // second write — wait for the settled mastery value, not just the first non-empty emission.
+        val sections = vm.sections.first { it.isNotEmpty() && it[0].masteryLevel == MasteryLevel.LEARNING_SECTIONS }
+        assertEquals(1, sections.size)
+        assertEquals("Development", sections[0].name)
+    }
+
+    @Test
+    fun confirmSectionDialog_editsExistingSection() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val sectionId = sectionRepo.addSection(songId, "Old Name")
+        val vm = newVm(songId)
+        val existing = vm.sections.first { it.isNotEmpty() }.first()
+
+        vm.startEditSection(existing)
+        vm.setSectionNameDraft("New Name")
+        vm.confirmSectionDialog()
+
+        val sections = vm.sections.first { it.first().name == "New Name" }
+        assertEquals(1, sections.size)
+        assertEquals(sectionId, sections[0].id)
+    }
+
+    @Test
+    fun retireSection_thenUndoRetireSection_restoresIt() = runTest(mainDispatcher) {
+        val songId = createSong()
+        sectionRepo.addSection(songId, "Development")
+        val vm = newVm(songId)
+        val section = vm.sections.first { it.isNotEmpty() }.first()
+
+        vm.retireSection(section.id)
+        vm.sections.first { it.isEmpty() }
+
+        vm.undoRetireSection()
+
+        val restored = vm.sections.first { it.isNotEmpty() }
+        assertEquals(section.id, restored[0].id)
     }
 }

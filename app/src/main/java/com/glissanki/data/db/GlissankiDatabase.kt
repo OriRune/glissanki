@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
+import com.glissanki.data.db.dao.SectionDao
 import com.glissanki.data.db.dao.SetlistDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
@@ -18,6 +19,7 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SectionEntity
 import com.glissanki.data.db.entities.SetlistEntity
 import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
@@ -43,8 +45,9 @@ import java.time.LocalDate
         SongTagEntity::class,
         SetlistEntity::class,
         SetlistSongEntity::class,
+        SectionEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -57,6 +60,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
     abstract fun songSchedulingStateDao(): SongSchedulingStateDao
     abstract fun songTagDao(): SongTagDao
     abstract fun setlistDao(): SetlistDao
+    abstract fun sectionDao(): SectionDao
 
     companion object {
         private const val DATABASE_NAME = "glissanki.db"
@@ -350,6 +354,38 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the `sections` table (M37a — [com.glissanki.domain.model.Section]) and the nullable
+         * `practice_logs.section_id` column. A section carries its own identity (renameable, own
+         * mastery level) but is cascade-owned by a single song, mirroring `song_tags`' ownership
+         * shape rather than `setlists`' many-to-many one. `section_id` is a plain column with no FK
+         * (see [PracticeLogEntity.sectionId]'s KDoc) so no table-recreate is needed here. No
+         * backfill: existing songs simply start with no sections, and no scheduling behavior
+         * changes until M37b reads this data.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sections` (
+                        `id` TEXT NOT NULL, `song_id` TEXT NOT NULL, `name` TEXT NOT NULL,
+                        `mastery_level` INTEGER NOT NULL, `display_order` INTEGER NOT NULL,
+                        `retired_at` INTEGER, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sections_song_id` ON `sections` (`song_id`)"
+                )
+                db.execSQL("ALTER TABLE practice_logs ADD COLUMN section_id TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_practice_logs_section_id` ON `practice_logs` (`section_id`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -362,7 +398,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12,
+                    MIGRATION_11_12, MIGRATION_12_13,
                 )
                     .build().also { instance = it }
             }

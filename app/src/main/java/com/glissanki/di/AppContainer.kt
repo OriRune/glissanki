@@ -6,6 +6,7 @@ import com.glissanki.data.repository.BackupRepository
 import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.repository.SongSchedulingStateRepository
@@ -124,6 +125,14 @@ class AppContainer(val context: Context) {
         )
     }
 
+    /**
+     * Named sub-parts of a song (M37a). No scheduling-recalculation hook yet — sections don't
+     * affect the scheduler until M37b.
+     */
+    val sectionRepository: SectionRepository by lazy {
+        SectionRepository(sectionDao = database.sectionDao())
+    }
+
     /** Read-side access to per-song adaptive-scheduling state (M33). */
     val songSchedulingStateRepository: SongSchedulingStateRepository by lazy {
         SongSchedulingStateRepository(songSchedulingStateDao = database.songSchedulingStateDao())
@@ -207,6 +216,7 @@ class AppContainer(val context: Context) {
             songSchedulingStateDao = database.songSchedulingStateDao(),
             songTagDao = database.songTagDao(),
             setlistDao = database.setlistDao(),
+            sectionDao = database.sectionDao(),
             onRecalculate = { scheduleRecalculator.request("backup") },
         )
     }

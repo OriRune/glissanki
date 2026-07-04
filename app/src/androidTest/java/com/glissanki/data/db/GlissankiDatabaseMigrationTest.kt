@@ -37,6 +37,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_11_12] is the M36a migration that adds the nullable `setlists.performance_date`
  * column (see [com.glissanki.data.db.entities.SetlistEntity.performanceDate]).
+ *
+ * [MIGRATION_12_13] is the M37a migration that adds the `sections` table and the nullable
+ * `practice_logs.section_id` column (see [com.glissanki.data.db.entities.SectionEntity]).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -695,6 +698,59 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_12_13 — sections table + practice_logs.section_id column (M37a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrate12To13_createsSectionsTableAndSectionIdColumn() {
+        helper.createDatabase(testDb, 12).apply {
+            execSQL(seedV10Song("s1", 1_000L))
+            execSQL(
+                """
+                INSERT INTO practice_logs (
+                    id, song_id, started_at, completed_at, practice_date, duration_minutes,
+                    rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+                    scheduled_task_id, created_at, updated_at
+                ) VALUES (
+                    'log1', 's1', 1000, 2000, '2026-01-15', 25,
+                    'NORMAL', '', 1, 1, 0,
+                    NULL, 2000, 2000
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 13, true, GlissankiDatabase.MIGRATION_12_13)
+
+        // Existing practice_log row preserved, new section_id column defaults to NULL.
+        db.query("SELECT id, section_id FROM practice_logs WHERE id = 'log1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("section_id")))
+        }
+
+        // sections table exists, empty, and accepts a new row referencing the song.
+        db.query("SELECT COUNT(*) FROM sections").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+        db.execSQL(
+            "INSERT INTO sections (id, song_id, name, mastery_level, display_order, created_at, updated_at) " +
+                "VALUES ('sec1', 's1', 'Development', 2, 0, 1000, 1000)"
+        )
+        db.query("SELECT name, mastery_level FROM sections WHERE id = 'sec1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Development", cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            assertEquals(2, cursor.getInt(cursor.getColumnIndexOrThrow("mastery_level")))
+        }
+
+        db.query("PRAGMA index_list(`sections`)").use { cursor ->
+            val names = generateSequence { if (cursor.moveToNext()) cursor.getString(cursor.getColumnIndexOrThrow("name")) else null }.toList()
+            assertTrue("Expected a song_id index, got $names", names.any { it.contains("song_id") })
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -707,7 +763,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            12,
+            13,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -720,6 +776,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_9_10,
             GlissankiDatabase.MIGRATION_10_11,
             GlissankiDatabase.MIGRATION_11_12,
+            GlissankiDatabase.MIGRATION_12_13,
         )
     }
 }

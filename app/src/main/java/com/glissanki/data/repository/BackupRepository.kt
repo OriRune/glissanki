@@ -5,6 +5,7 @@ import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
+import com.glissanki.data.db.dao.SectionDao
 import com.glissanki.data.db.dao.SetlistDao
 import com.glissanki.data.db.dao.SongDao
 import com.glissanki.data.db.dao.SongSchedulingStateDao
@@ -13,6 +14,7 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SectionEntity
 import com.glissanki.data.db.entities.SetlistEntity
 import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
@@ -26,6 +28,7 @@ import com.glissanki.domain.backup.BackupPracticeLog
 import com.glissanki.domain.backup.BackupReferenceLink
 import com.glissanki.domain.backup.BackupScheduledTask
 import com.glissanki.domain.backup.BackupScheduledTaskSong
+import com.glissanki.domain.backup.BackupSection
 import com.glissanki.domain.backup.BackupSetlist
 import com.glissanki.domain.backup.BackupSetlistSong
 import com.glissanki.domain.backup.BackupSettings
@@ -71,6 +74,8 @@ class BackupRepository(
     private val songTagDao: SongTagDao? = null,
     /** M35d — null in tests predating setlists; setlists are skipped (exported/imported as empty). */
     private val setlistDao: SetlistDao? = null,
+    /** M37a — null in tests predating sections; sections are skipped (exported/imported as empty). */
+    private val sectionDao: SectionDao? = null,
     private val onRecalculate: suspend () -> Unit = {},
 ) {
 
@@ -139,9 +144,13 @@ class BackupRepository(
                     performanceDate = setlist.performanceDate,
                 )
             }
-            ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists)
+            // M37a: sections are a flat top-level list keyed by songId, mirroring setlists' shape
+            // rather than being nested onto BackupSong (a section has its own identity but no
+            // reverse many-to-many like setlists do).
+            val sections = sectionDao?.getAll().orEmpty().map { it.toBackup() }
+            ExportSnapshot(songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists, sections)
         }
-        val (songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists) = snapshot
+        val (songs, logs, history, tasks, schedulingStates, tagsBySongId, setlists, sections) = snapshot
 
         return GlissankiBackup(
             version = GlissankiBackup.CURRENT_VERSION,
@@ -153,6 +162,7 @@ class BackupRepository(
             scheduledTasks = tasks,
             schedulingStates = schedulingStates.map { it.toBackup() },
             setlists = setlists,
+            sections = sections,
         )
     }
 
@@ -210,6 +220,11 @@ class BackupRepository(
                     .getOrElse { throw IllegalArgumentException("Invalid performanceDate in setlist ${s.id}: \"$date\"") }
             }
         }
+        backup.sections.forEach { sec ->
+            requireInstant(sec.createdAt, "section ${sec.id} createdAt")
+            requireInstant(sec.updatedAt, "section ${sec.id} updatedAt")
+            sec.retiredAt?.let { requireInstant(it, "section ${sec.id} retiredAt") }
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -259,6 +274,7 @@ class BackupRepository(
             songTagDao?.deleteAll()
             setlistDao?.deleteAllSetlistSongs()
             setlistDao?.deleteAll()
+            sectionDao?.deleteAll()
             songDao.deleteAll()
         }
         onRecalculate()
@@ -274,6 +290,7 @@ class BackupRepository(
             songTagDao?.deleteAll()
             setlistDao?.deleteAllSetlistSongs()
             setlistDao?.deleteAll()
+            sectionDao?.deleteAll()
             songDao.deleteAll()
             songSchedulingStateDao?.deleteAll()
 
@@ -286,6 +303,9 @@ class BackupRepository(
                     normalizeTags(bs.tags).forEach { tag -> dao.insert(SongTagEntity(songId = bs.id, tag = tag)) }
                 }
             }
+            // M37a: sections reference songs, so they're inserted after backup.songs above and
+            // before backup.practiceLogs below (a log may carry a sectionId).
+            sectionDao?.let { dao -> backup.sections.forEach { bsec -> dao.insert(bsec.toEntity()) } }
             backup.practiceLogs.forEach { bl -> practiceLogDao.insert(bl.toEntity()) }
             backup.masteryHistory.forEach { bh -> masteryHistoryDao.insert(bh.toEntity()) }
             backup.scheduledTasks.forEach { bt ->
@@ -366,6 +386,7 @@ private data class ExportSnapshot(
     val schedulingStates: List<SongSchedulingStateEntity>,
     val tagsBySongId: Map<String, List<SongTagEntity>>,
     val setlists: List<BackupSetlist>,
+    val sections: List<BackupSection>,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -437,6 +458,19 @@ private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
     scheduledTaskId = scheduledTaskId,
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
+    sectionId = sectionId,
+)
+
+private fun SectionEntity.toBackup() = BackupSection(
+    id = id,
+    songId = songId,
+    name = name,
+    masteryLevel = runCatching { MasteryLevel.fromLevel(masteryLevel).name }
+        .getOrDefault(MasteryLevel.NEW_UNFAMILIAR.name),
+    displayOrder = displayOrder,
+    retiredAt = retiredAt?.let { Instant.ofEpochMilli(it).toString() },
+    createdAt = Instant.ofEpochMilli(createdAt).toString(),
+    updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
 )
 
 private fun SongSchedulingStateEntity.toBackup() = BackupSongSchedulingState(
@@ -499,6 +533,19 @@ private fun BackupPracticeLog.toEntity() = PracticeLogEntity(
         .getOrDefault(MasteryLevel.NEW_UNFAMILIAR.level),
     wasScheduled = wasScheduled,
     scheduledTaskId = scheduledTaskId,
+    createdAt = Instant.parse(createdAt).toEpochMilli(),
+    updatedAt = Instant.parse(updatedAt).toEpochMilli(),
+    sectionId = sectionId,
+)
+
+private fun BackupSection.toEntity() = SectionEntity(
+    id = id,
+    songId = songId,
+    name = name,
+    masteryLevel = runCatching { MasteryLevel.valueOf(masteryLevel).level }
+        .getOrDefault(MasteryLevel.NEW_UNFAMILIAR.level),
+    displayOrder = displayOrder,
+    retiredAt = retiredAt?.let { Instant.parse(it).toEpochMilli() },
     createdAt = Instant.parse(createdAt).toEpochMilli(),
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
 )

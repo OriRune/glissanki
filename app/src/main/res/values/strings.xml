@@ -416,6 +416,17 @@
     <string name="song_detail_source_log_edit">Log edit</string>
     <string name="song_detail_source_manual_change">Manual change</string>
 
+    <!-- Song sections (M37a) -->
+    <string name="song_sections_header">Sections</string>
+    <string name="song_section_add">Add section</string>
+    <string name="song_section_name_hint">Section name</string>
+    <string name="song_section_retire_label">Retire</string>
+    <string name="song_section_retired_snackbar">Section retired</string>
+    <string name="song_section_mastery_label">Mastery level</string>
+    <string name="song_section_dialog_title_add">Add section</string>
+    <string name="song_section_dialog_title_edit">Edit section</string>
+    <string name="err_save_section">Couldn\'t save section</string>
+
     <!-- Song Edit screen -->
     <string name="song_edit_title_edit">Edit song</string>
     <string name="song_edit_title_add">Add song</string>

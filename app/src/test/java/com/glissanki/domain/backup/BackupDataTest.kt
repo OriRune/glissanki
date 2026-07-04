@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 8`() {
-        assertEquals(8, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 9`() {
+        assertEquals(9, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -962,6 +962,108 @@ class BackupDataTest {
         val result = json.decodeFromString<GlissankiBackup>(v7Json)
 
         assertEquals(null, result.setlists[0].performanceDate)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v9 — sections (M37a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v9 backup with sections round-trips`() {
+        val section = BackupSection(
+            id = "sec1",
+            songId = "s1",
+            name = "Development",
+            masteryLevel = "LEARNING_SECTIONS",
+            displayOrder = 0,
+            retiredAt = null,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+        )
+        val log = BackupPracticeLog(
+            id = "log1",
+            songId = "s1",
+            startedAt = "2026-07-01T00:00:00Z",
+            completedAt = "2026-07-01T00:10:00Z",
+            practiceDate = "2026-07-01",
+            durationMinutes = 10,
+            rating = "NORMAL",
+            notes = "",
+            masteryLevelBefore = "NEW_UNFAMILIAR",
+            masteryLevelAfter = "NEW_UNFAMILIAR",
+            wasScheduled = false,
+            scheduledTaskId = null,
+            createdAt = "2026-07-01T00:10:00Z",
+            updatedAt = "2026-07-01T00:10:00Z",
+            sectionId = "sec1",
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-04T00:00:00Z",
+            settings = defaultSettings(),
+            songs = emptyList(),
+            practiceLogs = listOf(log),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+            sections = listOf(section),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("Development", deserialized.sections[0].name)
+        assertEquals("sec1", deserialized.practiceLogs[0].sectionId)
+    }
+
+    @Test
+    fun `v8-shaped backup missing sections and sectionId deserializes to defaults`() {
+        val v8Json = """
+            {
+                "version": 8,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [
+                    {
+                        "id": "log1",
+                        "songId": "s1",
+                        "startedAt": "2026-07-01T00:00:00Z",
+                        "completedAt": "2026-07-01T00:10:00Z",
+                        "practiceDate": "2026-07-01",
+                        "durationMinutes": 10,
+                        "rating": "NORMAL",
+                        "notes": "",
+                        "masteryLevelBefore": "NEW_UNFAMILIAR",
+                        "masteryLevelAfter": "NEW_UNFAMILIAR",
+                        "wasScheduled": false,
+                        "scheduledTaskId": null,
+                        "createdAt": "2026-07-01T00:10:00Z",
+                        "updatedAt": "2026-07-01T00:10:00Z"
+                    }
+                ],
+                "masteryHistory": [],
+                "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v8Json)
+
+        assertEquals(emptyList<BackupSection>(), result.sections)
+        assertEquals(null, result.practiceLogs[0].sectionId)
     }
 
     private fun defaultSettings() = BackupSettings(

@@ -9,6 +9,7 @@ import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.entities.SectionEntity
 import com.glissanki.data.db.entities.SetlistEntity
 import com.glissanki.data.db.entities.SetlistSongEntity
 import com.glissanki.data.db.entities.SongEntity
@@ -75,6 +76,7 @@ class BackupRepositoryTest {
             songSchedulingStateDao = db.songSchedulingStateDao(),
             songTagDao = db.songTagDao(),
             setlistDao = db.setlistDao(),
+            sectionDao = db.sectionDao(),
             onRecalculate = { recalcInvoked = true },
         )
     }
@@ -120,7 +122,7 @@ class BackupRepositoryTest {
         return id
     }
 
-    private suspend fun insertLog(id: String = "log-1", songId: String? = "song-1"): String {
+    private suspend fun insertLog(id: String = "log-1", songId: String? = "song-1", sectionId: String? = null): String {
         db.practiceLogDao().insert(
             PracticeLogEntity(
                 id = id,
@@ -137,6 +139,7 @@ class BackupRepositoryTest {
                 scheduledTaskId = null,
                 createdAt = now,
                 updatedAt = now,
+                sectionId = sectionId,
             ),
         )
         return id
@@ -569,6 +572,60 @@ class BackupRepositoryTest {
         repo.importBackup(backup)
 
         assertNull(db.setlistDao().getAll().first { it.id == "sl1" }.performanceDate)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M37a: sections + practice_logs.section_id backup v9 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSectionAndTaggedLog() = runTest {
+        val songId = insertSong()
+        db.sectionDao().insert(
+            SectionEntity(
+                id = "sec1", songId = songId, name = "Development",
+                masteryLevel = 2, displayOrder = 0, createdAt = now, updatedAt = now,
+            )
+        )
+        insertLog(id = "log-1", songId = songId, sectionId = "sec1")
+
+        val backup = repo.exportBackup()
+        val exportedSection = backup.sections.first { it.id == "sec1" }
+        assertEquals("Development", exportedSection.name)
+        assertEquals("sec1", backup.practiceLogs.first { it.id == "log-1" }.sectionId)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.practiceLogDao().deleteAll()
+        db.sectionDao().deleteAll()
+        assertTrue(db.sectionDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredSection = db.sectionDao().getAll().first { it.id == "sec1" }
+        assertEquals("Development", restoredSection.name)
+        assertEquals(2, restoredSection.masteryLevel)
+        val restoredLog = db.practiceLogDao().getAll().first { it.id == "log-1" }
+        assertEquals("sec1", restoredLog.sectionId)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsRetiredSection() = runTest {
+        val songId = insertSong()
+        db.sectionDao().insert(
+            SectionEntity(
+                id = "sec1", songId = songId, name = "Coda",
+                masteryLevel = 5, displayOrder = 0, retiredAt = now, createdAt = now, updatedAt = now,
+            )
+        )
+
+        val backup = repo.exportBackup()
+        assertEquals(now, backup.sections.first { it.id == "sec1" }.retiredAt?.let { java.time.Instant.parse(it).toEpochMilli() })
+
+        db.sectionDao().deleteAll()
+        repo.importBackup(backup)
+
+        val restored = db.sectionDao().getAll().first { it.id == "sec1" }
+        assertEquals(now, restored.retiredAt)
     }
 
     @Test

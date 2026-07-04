@@ -21,6 +21,7 @@ import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
 import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
+import com.glissanki.ui.screens.timer.MetronomeController
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -198,6 +199,16 @@ class AppContainer(val context: Context) {
             completionAlarm = timerCompletionAlarmScheduler,
         )
     }
+
+    /**
+     * Timer-screen-only metronome (M38 step 6) — logic + click playback, not yet wired into
+     * [com.glissanki.ui.screens.timer.TimerScreen]/[com.glissanki.ui.screens.timer.TimerViewModel]
+     * (a later step). Needs no constructor dependencies of its own: no [Context] (its
+     * [android.media.ToneGenerator] playback needs none) and no persistence (it rides on
+     * [timerController]'s process-lifetime, with no independent survival of its own — see its
+     * kdoc for the locked scope decision).
+     */
+    val metronomeController: MetronomeController by lazy { MetronomeController() }
 
     /** Observes settings; keeps WorkManager daily reminder job in sync. */
     val reminderScheduler: ReminderScheduler by lazy {

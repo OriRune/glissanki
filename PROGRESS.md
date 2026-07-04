@@ -38,7 +38,18 @@ Branch: `feat/m38-tempo-metronome` (off `feat/m37c-section-completion-mastery` @
 | 6 | `MetronomeController` (BPM, tap-tempo, time signature, tick playback) | done | (pending commit) |
 | 7 | Timer screen: metronome UI wired to controller | done | (pending commit) |
 | 8 | Screen-off coexistence verification + tempo-milestone suggestion nudge | done | (pending commit) |
-| — | Commit/push/memory | in-progress | |
+| — | Commit/push/memory | done | (this commit) |
+
+**M38 COMPLETE.** 334/334 instrumented tests green (up from 305 pre-M38). Manual walkthrough
+end-to-end: seeded a song at L3 with a 100 BPM target tempo, logged 3 consecutive unscheduled
+sessions at 105/108/110 BPM via the UI — the tempo-milestone snackbar ("You've hit target tempo 3
+sessions running for Tempo Test Song — move to L4?") fired exactly on the 3rd, mastery stayed at L3
+until "Change" was tapped, then bumped to L4 (confirmed both in the DB and on Song Detail's mastery
+history + label). Song Detail's new "Tempo history" section rendered a chart from the 3 logged
+points (thin-line style, matching the pre-existing mastery-sparkline component this was extracted
+from in Step 4 — not a new visual regression). Metronome screen-off coexistence verified in Step 8
+(beat indicator + countdown both kept advancing through a locked-screen window, process never
+killed).
 
 ## Milestone 39 — Engagement & Glanceability
 

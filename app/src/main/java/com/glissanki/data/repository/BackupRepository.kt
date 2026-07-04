@@ -113,6 +113,7 @@ class BackupRepository(
                             songId = sr.songId,
                             allocatedMinutes = sr.allocatedMinutes,
                             displayOrder = sr.displayOrder,
+                            sectionId = sr.sectionId,
                         )
                     },
                 )
@@ -577,6 +578,7 @@ private fun BackupScheduledTaskSong.toEntity() = ScheduledTaskSongEntity(
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+    sectionId = sectionId,
 )
 
 private fun BackupSongSchedulingState.toEntity() = SongSchedulingStateEntity(

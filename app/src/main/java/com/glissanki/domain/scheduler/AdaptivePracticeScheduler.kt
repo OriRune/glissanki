@@ -3,6 +3,7 @@ package com.glissanki.domain.scheduler
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
@@ -82,6 +83,7 @@ class AdaptivePracticeScheduler(
         val songById = input.activeSongs.associateBy { it.id }
         return buildSessionsForDate(
             scores, songById, input.settings, input.today, input.existingTasks, input.practiceLogs,
+            input.sectionsBySong,
         )
     }
 
@@ -142,6 +144,7 @@ class AdaptivePracticeScheduler(
 
             val sessions = buildSessionsForDate(
                 scores, songById, input.settings, cursor, input.existingTasks, input.practiceLogs,
+                input.sectionsBySong,
             )
 
             for (session in sessions.filterNot { it.isOptionalReview }) {
@@ -275,6 +278,7 @@ class AdaptivePracticeScheduler(
         date: LocalDate,
         existingTasks: List<ScheduledTask>,
         practiceLogs: List<PracticeLog>,
+        sectionsBySong: Map<String, List<Section>>,
     ): List<ScheduledSessionDraft> {
         if (date.dayOfWeek !in settings.practiceDays) return emptyList()
         if (isVacationDay(date, settings)) return emptyList()
@@ -312,12 +316,16 @@ class AdaptivePracticeScheduler(
             val draft = maybeGroup(
                 primary = s, primarySong = song, queue = dueQueue, songById = songById,
                 date = date, settings = settings, isOptionalReview = false,
+                sectionsBySong = sectionsBySong,
             )
             result += draft
             slotsRemaining--
             minutesRemaining -= draft.durationMinutes
             if (song.scheduleDoubleSessions && slotsRemaining > 0 && minutesRemaining > 0) {
-                val extra = makeSoloDraft(date, s, song, settings, isOptionalReview = false)
+                val extra = makeSoloDraft(
+                    date, s, song, settings, isOptionalReview = false,
+                    sections = sectionsBySong[song.id].orEmpty(),
+                )
                 result += extra
                 slotsRemaining--
                 minutesRemaining -= extra.durationMinutes
@@ -332,6 +340,7 @@ class AdaptivePracticeScheduler(
                 val draft = maybeGroup(
                     primary = s, primarySong = song, queue = optQueue, songById = songById,
                     date = date, settings = settings, isOptionalReview = true,
+                    sectionsBySong = sectionsBySong,
                 )
                 result += draft
                 slotsRemaining--
@@ -362,6 +371,7 @@ class AdaptivePracticeScheduler(
         date: LocalDate,
         settings: Settings,
         isOptionalReview: Boolean,
+        sectionsBySong: Map<String, List<Section>>,
     ): ScheduledSessionDraft {
         if (isGroupable(primary, primarySong)) {
             val partnerIdx = queue.indexOfFirst { candidate ->
@@ -373,7 +383,10 @@ class AdaptivePracticeScheduler(
                 return makeGroupedDraft(date, primary, partner, settings, isOptionalReview)
             }
         }
-        return makeSoloDraft(date, primary, primarySong, settings, isOptionalReview)
+        return makeSoloDraft(
+            date, primary, primarySong, settings, isOptionalReview,
+            sections = sectionsBySong[primarySong.id].orEmpty(),
+        )
     }
 
     private fun isGroupable(score: SongPriorityScore, song: Song): Boolean =
@@ -383,17 +396,27 @@ class AdaptivePracticeScheduler(
             score.rating != SessionRating.HARD &&
             score.score < GROUPING_MAX_SCORE
 
+    /**
+     * [sections] (M37b) — [song]'s active sections, if any. See
+     * [BasicPracticeScheduler.makeSoloDraft]'s KDoc for the full rationale; this is the
+     * identical section-splitting behavior for the adaptive engine.
+     */
     private fun makeSoloDraft(
         date: LocalDate,
         score: SongPriorityScore,
         song: Song,
         settings: Settings,
         isOptionalReview: Boolean,
+        sections: List<Section> = emptyList(),
     ): ScheduledSessionDraft {
         val len = song.estimatedDurationMinutes ?: settings.sessionLengthMinutes
+        val sectionAllocations = SectionTargeting.selectSectionAllocations(song, sections, len)
+        val allocations = sectionAllocations.ifEmpty {
+            listOf(SessionSongAllocation(songId = score.songId, allocatedMinutes = len, displayOrder = 0))
+        }
         return ScheduledSessionDraft(
             date = date,
-            songs = listOf(SessionSongAllocation(songId = score.songId, allocatedMinutes = len, displayOrder = 0)),
+            songs = allocations,
             durationMinutes = len,
             isOptionalReview = isOptionalReview,
             isGrouped = false,

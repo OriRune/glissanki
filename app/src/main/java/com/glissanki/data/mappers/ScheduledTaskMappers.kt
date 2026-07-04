@@ -19,6 +19,7 @@ fun ScheduledTaskSongEntity.toDomain(): ScheduledTaskSong = ScheduledTaskSong(
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+    sectionId = sectionId,
 )
 
 /** Maps a [ScheduledTaskSong] domain model back to a [ScheduledTaskSongEntity] for Room persistence. */
@@ -27,6 +28,7 @@ fun ScheduledTaskSong.toEntity(): ScheduledTaskSongEntity = ScheduledTaskSongEnt
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+    sectionId = sectionId,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────

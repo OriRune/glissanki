@@ -26,10 +26,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
 import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import com.glissanki.domain.scheduler.SessionSongAllocation
 import com.glissanki.ui.components.LoadingState
 import com.glissanki.ui.components.RecitalChip
 import com.glissanki.ui.theme.Spacing
@@ -44,6 +46,26 @@ import java.time.temporal.ChronoUnit
 
 private val dayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d")
 private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
+
+/**
+ * Resolves [allocations] to one display string per song (M37b: a section-split slot has multiple
+ * allocations sharing a songId, one per named section — these collapse into a single
+ * "Title (Section A, Section B)" entry rather than repeating the song title). A song with no
+ * resolvable title is silently dropped, matching the pre-M37b behavior of just skipping it.
+ */
+private fun allocationTitles(
+    allocations: List<SessionSongAllocation>,
+    songsById: Map<String, Song>,
+    sectionsBySong: Map<String, List<Section>>,
+): List<String> = allocations
+    .groupBy { it.songId }
+    .mapNotNull { (songId, allocsForSong) ->
+        val title = songsById[songId]?.title ?: return@mapNotNull null
+        val sectionNames = allocsForSong.mapNotNull { alloc ->
+            alloc.sectionId?.let { id -> sectionsBySong[songId]?.firstOrNull { it.id == id }?.name }
+        }
+        if (sectionNames.isEmpty()) title else "$title (${sectionNames.joinToString(", ")})"
+    }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen
@@ -71,6 +93,7 @@ fun SchedulingScreen(
     val forecast by viewModel.forecast.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val performanceDatesBySong by viewModel.performanceDatesBySong.collectAsStateWithLifecycle()
+    val sectionsBySong by viewModel.sectionsBySong.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.scheduling_title)) }) },
@@ -100,6 +123,7 @@ fun SchedulingScreen(
                                 songsById = songsById,
                                 today = viewModel.today,
                                 performanceDatesBySong = performanceDatesBySong,
+                                sectionsBySong = sectionsBySong,
                             )
                             HorizontalDivider()
                         }
@@ -138,6 +162,7 @@ private fun ForecastDayRow(
     songsById: Map<String, Song>,
     today: LocalDate,
     performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
 ) {
     Column(
         modifier = Modifier
@@ -184,6 +209,7 @@ private fun ForecastDayRow(
                     songsById = songsById,
                     today = today,
                     performanceDatesBySong = performanceDatesBySong,
+                    sectionsBySong = sectionsBySong,
                 )
             }
         }
@@ -200,9 +226,9 @@ private fun ForecastSessionRow(
     songsById: Map<String, Song>,
     today: LocalDate,
     performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
 ) {
-    val titles = draft.songs
-        .mapNotNull { s -> songsById[s.songId]?.title }
+    val titles = allocationTitles(draft.songs, songsById, sectionsBySong)
         .joinToString(stringResource(R.string.scheduling_song_separator))
         .ifBlank { stringResource(R.string.scheduling_unknown_song) }
 

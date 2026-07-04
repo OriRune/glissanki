@@ -66,6 +66,7 @@ import com.glissanki.R
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.PerformanceRamp
@@ -117,6 +118,26 @@ private fun daysUntilRecital(
     .filter { it in 0..PerformanceRamp.RAMP_WINDOW_DAYS }
     .minOrNull()
 
+/**
+ * Resolves (songId, sectionId) pairs (M37b) to one display string per song — a section-split
+ * slot/task has multiple entries sharing a songId, one per named section; these collapse into a
+ * single "Title (Section A, Section B)" entry rather than repeating the song title. A song with
+ * no resolvable title is silently dropped, matching the pre-M37b behavior of just skipping it.
+ */
+private fun resolveTitles(
+    songAndSectionIds: List<Pair<String, String?>>,
+    songsById: Map<String, Song>,
+    sectionsBySong: Map<String, List<Section>>,
+): List<String> = songAndSectionIds
+    .groupBy({ it.first }, { it.second })
+    .mapNotNull { (songId, sectionIds) ->
+        val title = songsById[songId]?.title ?: return@mapNotNull null
+        val sectionNames = sectionIds.filterNotNull().mapNotNull { id ->
+            sectionsBySong[songId]?.firstOrNull { it.id == id }?.name
+        }
+        if (sectionNames.isEmpty()) title else "$title (${sectionNames.joinToString(", ")})"
+    }
+
 /** Page index that maps to [TodayViewModel.today]. All other pages are ± offsets from this. */
 private const val BASE_PAGE = Int.MAX_VALUE / 2
 
@@ -148,6 +169,7 @@ fun TodayScreen(
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val performanceDatesBySong by viewModel.performanceDatesBySong.collectAsStateWithLifecycle()
+    val sectionsBySong by viewModel.sectionsBySong.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -262,6 +284,7 @@ fun TodayScreen(
                     songsById = songsById,
                     activeSongs = activeSongs,
                     performanceDatesBySong = performanceDatesBySong,
+                    sectionsBySong = sectionsBySong,
                     viewModel = viewModel,
                     onRequestTimer = onRequestTimer,
                 )
@@ -337,6 +360,7 @@ private fun DayPage(
     songsById: Map<String, Song>,
     activeSongs: List<Song>,
     performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
     viewModel: TodayViewModel,
     onRequestTimer: (taskId: String) -> Unit = {},
 ) {
@@ -350,6 +374,7 @@ private fun DayPage(
             songsById = songsById,
             today = today,
             performanceDatesBySong = performanceDatesBySong,
+            sectionsBySong = sectionsBySong,
         )
     } else {
         // Today or past: live task + log flows. remember(date) reuses the same Flow instance
@@ -430,6 +455,7 @@ private fun DayPage(
             logs = logs,
             songsById = songsById,
             performanceDatesBySong = performanceDatesBySong,
+            sectionsBySong = sectionsBySong,
             onCompleteTask = { viewModel.requestCompletion(it) },
             onDeferTask = { viewModel.deferSession(it) },
             onSkipOptional = { viewModel.skipOptionalReview(it) },
@@ -453,6 +479,7 @@ private fun FutureDayContent(
     songsById: Map<String, Song>,
     today: LocalDate,
     performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
 ) {
     if (forecast.isEmpty()) {
         EmptyState(
@@ -475,6 +502,7 @@ private fun FutureDayContent(
                 ForecastSessionRow(
                     draft = draft,
                     songsById = songsById,
+                    sectionsBySong = sectionsBySong,
                     daysUntilRecital = daysUntilRecital(draft.songs.map { it.songId }, today, performanceDatesBySong),
                     modifier = Modifier.animateItem(),
                 )
@@ -496,6 +524,7 @@ private fun PastOrTodayContent(
     logs: List<PracticeLog>,
     songsById: Map<String, Song>,
     performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
     onCompleteTask: (ScheduledTask) -> Unit,
     onDeferTask: (String) -> Unit,
     onSkipOptional: (String) -> Unit,
@@ -562,6 +591,7 @@ private fun PastOrTodayContent(
                 ScheduledTaskRow(
                     task = task,
                     songsById = songsById,
+                    sectionsBySong = sectionsBySong,
                     isToday = isToday,
                     isNextUp = index == 0 && isToday,
                     daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
@@ -685,6 +715,7 @@ private fun PastOrTodayContent(
 private fun ScheduledTaskRow(
     task: ScheduledTask,
     songsById: Map<String, Song>,
+    sectionsBySong: Map<String, List<Section>> = emptyMap(),
     isToday: Boolean,
     isNextUp: Boolean = false,
     daysUntilRecital: Long? = null,
@@ -697,8 +728,7 @@ private fun ScheduledTaskRow(
 ) {
     val unknownSongLabel = stringResource(R.string.today_song_unknown)
     val taskSongs = task.songs.mapNotNull { s -> songsById[s.songId] }
-    val songTitles = taskSongs
-        .map { it.title }
+    val songTitles = resolveTitles(task.songs.map { it.songId to it.sectionId }, songsById, sectionsBySong)
         .ifEmpty { listOf(unknownSongLabel) }
         .joinToString(", ")
     val aggregateLevel = taskSongs.aggregateMasteryLevel()
@@ -1079,13 +1109,13 @@ private fun InactiveTaskRow(
 private fun ForecastSessionRow(
     draft: ScheduledSessionDraft,
     songsById: Map<String, Song>,
+    sectionsBySong: Map<String, List<Section>> = emptyMap(),
     daysUntilRecital: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     val unknownSongLabel = stringResource(R.string.today_song_unknown)
     val draftSongs = draft.songs.mapNotNull { s -> songsById[s.songId] }
-    val titles = draftSongs
-        .map { it.title }
+    val titles = resolveTitles(draft.songs.map { it.songId to it.sectionId }, songsById, sectionsBySong)
         .ifEmpty { listOf(unknownSongLabel) }
         .joinToString(", ")
     val aggregateLevel = draftSongs.aggregateMasteryLevel()

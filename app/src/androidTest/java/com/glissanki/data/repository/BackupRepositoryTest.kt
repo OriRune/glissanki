@@ -628,6 +628,61 @@ class BackupRepositoryTest {
         assertEquals(now, restored.retiredAt)
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // M37b: scheduled_task_songs.section_id backup v10 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsScheduledTaskSongSectionId() = runTest {
+        val songId = insertSong()
+        db.sectionDao().insert(
+            SectionEntity(
+                id = "sec1", songId = songId, name = "Development",
+                masteryLevel = 2, displayOrder = 0, createdAt = now, updatedAt = now,
+            )
+        )
+        db.scheduledTaskDao().insertTask(
+            ScheduledTaskEntity(
+                id = "task-1", scheduledDate = "2026-06-23", status = "SCHEDULED",
+                isOptionalReview = false, isGrouped = false, createdAt = now, updatedAt = now,
+            ),
+        )
+        db.scheduledTaskDao().insertTaskSong(
+            ScheduledTaskSongEntity(
+                taskId = "task-1", songId = songId, allocatedMinutes = 12, displayOrder = 0,
+                sectionId = "sec1",
+            ),
+        )
+
+        val backup = repo.exportBackup()
+        val exportedSong = backup.scheduledTasks.first { it.id == "task-1" }.songs.first()
+        assertEquals("sec1", exportedSong.sectionId)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.scheduledTaskDao().deleteAllTaskSongs()
+        db.scheduledTaskDao().deleteAll()
+
+        repo.importBackup(backup)
+
+        val restoredTaskSong = db.scheduledTaskDao().getSongsForTask("task-1").first()
+        assertEquals("sec1", restoredTaskSong.sectionId)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsNullScheduledTaskSongSectionId() = runTest {
+        val songId = insertSong()
+        insertTask(songId = songId) // insertTask's helper leaves sectionId null (whole-song slot)
+
+        val backup = repo.exportBackup()
+        assertNull(backup.scheduledTasks.first { it.id == "task-1" }.songs.first().sectionId)
+
+        db.scheduledTaskDao().deleteAllTaskSongs()
+        db.scheduledTaskDao().deleteAll()
+        repo.importBackup(backup)
+
+        assertNull(db.scheduledTaskDao().getSongsForTask("task-1").first().sectionId)
+    }
+
     @Test
     fun importBackup_triggersExactlyOneRecalculation() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

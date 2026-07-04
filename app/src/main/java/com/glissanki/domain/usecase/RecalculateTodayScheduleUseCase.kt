@@ -1,5 +1,6 @@
 package com.glissanki.domain.usecase
 
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
@@ -43,6 +44,8 @@ class RecalculateTodayScheduleUseCase(
     private val songSchedulingStateRepository: SongSchedulingStateRepository? = null,
     /** M36a — null in tests/callers that predate performance dates; empty map falls back safely. */
     private val setlistRepository: SetlistRepository? = null,
+    /** M37b — null in tests/callers that predate sections; empty map falls back safely. */
+    private val sectionRepository: SectionRepository? = null,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val today: () -> LocalDate = LocalDate::now,
@@ -76,6 +79,7 @@ class RecalculateTodayScheduleUseCase(
             today = todayDate,
             schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
             performanceDates = setlistRepository?.getUpcomingPerformanceDatesBySong(todayDate) ?: emptyMap(),
+            sectionsBySong = sectionRepository?.getActiveSectionsBySong() ?: emptyMap(),
         )
 
         // ── 2. Generate today's draft sessions ────────────────────────────────
@@ -102,6 +106,7 @@ class RecalculateTodayScheduleUseCase(
                         songId = alloc.songId,
                         allocatedMinutes = alloc.allocatedMinutes,
                         displayOrder = alloc.displayOrder,
+                        sectionId = alloc.sectionId,
                     )
                 },
             )

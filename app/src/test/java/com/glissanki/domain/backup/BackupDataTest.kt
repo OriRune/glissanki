@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 9`() {
-        assertEquals(9, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 10`() {
+        assertEquals(10, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -1064,6 +1064,96 @@ class BackupDataTest {
 
         assertEquals(emptyList<BackupSection>(), result.sections)
         assertEquals(null, result.practiceLogs[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v10 — scheduledTasks[].songs[].sectionId (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v10 backup with a section-targeted scheduled task song round-trips`() {
+        val taskSong = BackupScheduledTaskSong(
+            taskId = "task1",
+            songId = "s1",
+            allocatedMinutes = 12,
+            displayOrder = 0,
+            sectionId = "sec1",
+        )
+        val task = BackupScheduledTask(
+            id = "task1",
+            scheduledDate = "2026-07-04",
+            status = "SCHEDULED",
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = "2026-07-04T00:00:00Z",
+            updatedAt = "2026-07-04T00:00:00Z",
+            songs = listOf(taskSong),
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-04T00:00:00Z",
+            settings = defaultSettings(),
+            songs = emptyList(),
+            practiceLogs = emptyList(),
+            masteryHistory = emptyList(),
+            scheduledTasks = listOf(task),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals("sec1", deserialized.scheduledTasks[0].songs[0].sectionId)
+    }
+
+    @Test
+    fun `v9-shaped backup missing scheduledTaskSong sectionId deserializes to null`() {
+        val v9Json = """
+            {
+                "version": 9,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [],
+                "practiceLogs": [],
+                "masteryHistory": [],
+                "scheduledTasks": [
+                    {
+                        "id": "task1",
+                        "scheduledDate": "2026-07-04",
+                        "status": "SCHEDULED",
+                        "isOptionalReview": false,
+                        "isGrouped": false,
+                        "createdAt": "2026-07-04T00:00:00Z",
+                        "updatedAt": "2026-07-04T00:00:00Z",
+                        "songs": [
+                            {
+                                "taskId": "task1",
+                                "songId": "s1",
+                                "allocatedMinutes": 25,
+                                "displayOrder": 0
+                            }
+                        ]
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v9Json)
+
+        assertEquals(null, result.scheduledTasks[0].songs[0].sectionId)
     }
 
     private fun defaultSettings() = BackupSettings(

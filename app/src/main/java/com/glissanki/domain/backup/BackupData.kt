@@ -41,7 +41,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 9
+        const val CURRENT_VERSION = 10
     }
 }
 
@@ -169,6 +169,11 @@ data class BackupScheduledTaskSong(
     val songId: String,
     val allocatedMinutes: Int,
     val displayOrder: Int,
+    /**
+     * The [BackupSection] this slot named (M37b), or null for a whole-song slot. Defaulted so
+     * pre-M37b (v9) backups, which lack this field, still deserialize.
+     */
+    val sectionId: String? = null,
 )
 
 /** Per-song adaptive-scheduling state (M33) — see [com.glissanki.domain.model.SongSchedulingState]. */

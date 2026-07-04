@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.glissanki.R
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
@@ -14,6 +15,7 @@ import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
@@ -78,6 +80,7 @@ class TodayViewModel(
     private val completePracticeSession: CompletePracticeSessionUseCase,
     private val timerController: TimerController,
     private val setlistRepository: SetlistRepository,
+    private val sectionRepository: SectionRepository,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -184,6 +187,17 @@ class TodayViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyMap(),
     )
+
+    /**
+     * Active sections per song (M37b), for task rows to resolve a section-targeted allocation's
+     * name — surfaced separately, same rationale as [performanceDatesBySong].
+     */
+    val sectionsBySong: StateFlow<Map<String, List<Section>>> = sectionRepository.observeActiveSectionsBySong()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
 
     // ─────────────────────────────────────────────────────────────────────────
     // Completion dialog state (report §1.2, §4.1) — see [CompletionForm]
@@ -555,6 +569,7 @@ class TodayViewModel(
             settings = settingsRepository.settings.first(),
             today = today,
             performanceDates = setlistRepository.getUpcomingPerformanceDatesBySong(today),
+            sectionsBySong = sectionRepository.getActiveSectionsBySong(),
         )
     }.getOrNull()
 
@@ -598,6 +613,7 @@ class TodayViewModel(
                 completePracticeSession = app.container.completePracticeSession,
                 timerController = app.container.timerController,
                 setlistRepository = app.container.setlistRepository,
+                sectionRepository = app.container.sectionRepository,
             )
         }
     }

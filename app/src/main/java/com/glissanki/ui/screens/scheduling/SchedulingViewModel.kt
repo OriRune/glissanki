@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.PracticeLog
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
@@ -45,6 +47,7 @@ class SchedulingViewModel(
     private val settingsRepository: SettingsRepository,
     private val practiceScheduler: PracticeScheduler,
     private val setlistRepository: SetlistRepository,
+    private val sectionRepository: SectionRepository,
 ) : ViewModel() {
 
     val today: LocalDate = LocalDate.now()
@@ -73,9 +76,10 @@ class SchedulingViewModel(
         practiceLogRepository.observeAllLogs,
         settingsRepository.settings,
         setlistRepository.observeUpcomingPerformanceDateRows(),
-    ) { songs, logs, settings, performanceDateRows ->
-        SchedulingInputSnapshot(songs, logs, settings, performanceDateRows)
-    }.flatMapLatest { (songs, logs, settings, performanceDateRows) ->
+        sectionRepository.observeActiveSectionsBySong(),
+    ) { songs, logs, settings, performanceDateRows, sectionsBySong ->
+        SchedulingInputSnapshot(songs, logs, settings, performanceDateRows, sectionsBySong)
+    }.flatMapLatest { (songs, logs, settings, performanceDateRows, sectionsBySong) ->
         flow {
             val tasks = scheduleRepository.getAllTasks()
             val input = SchedulerInput(
@@ -85,6 +89,7 @@ class SchedulingViewModel(
                 settings = settings,
                 today = today,
                 performanceDates = PerformanceRamp.nearestUpcomingBySong(performanceDateRows, today),
+                sectionsBySong = sectionsBySong,
             )
             emit(practiceScheduler.generateForecast(input, today, 28))
         }.flowOn(Dispatchers.Default)
@@ -108,12 +113,24 @@ class SchedulingViewModel(
                 initialValue = emptyMap(),
             )
 
+    /**
+     * Active sections per song (M37b), for [SchedulingScreen] to resolve a section-targeted
+     * allocation's name — surfaced separately, same rationale as [performanceDatesBySong].
+     */
+    val sectionsBySong: StateFlow<Map<String, List<Section>>> = sectionRepository.observeActiveSectionsBySong()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
+
     /** Bundles the [combine]d flows above so [flatMapLatest] can destructure a single value. */
     private data class SchedulingInputSnapshot(
         val songs: List<Song>,
         val logs: List<PracticeLog>,
         val settings: Settings,
         val performanceDateRows: List<Pair<String, LocalDate>>,
+        val sectionsBySong: Map<String, List<Section>>,
     )
 
     companion object {
@@ -125,6 +142,7 @@ class SchedulingViewModel(
                 settingsRepository = app.container.settingsRepository,
                 practiceScheduler = app.container.practiceScheduler,
                 setlistRepository = app.container.setlistRepository,
+                sectionRepository = app.container.sectionRepository,
             )
         }
     }

@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
@@ -447,5 +448,41 @@ class RecalculateTodayScheduleUseCaseTest {
         assertEquals(1, tasks.size)
         assertFalse("the ramp should make this a genuinely due session, not an optional review", tasks[0].isOptionalReview)
         assertEquals(datedSongId, tasks[0].songs[0].songId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Section targeting (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun sectionTargeting_sectionIdSurvivesFromDraftIntoThePersistedScheduledTaskSong() = runTest {
+        val songId = songRepo.createSong(
+            "Sonata", "C", "Piano", 3, masteryLevel = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val sectionRepo = SectionRepository(
+            sectionDao = db.sectionDao(),
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+        )
+        val sectionId = sectionRepo.addSection(songId, "Development")
+
+        val sectionedUseCase = RecalculateTodayScheduleUseCase(
+            scheduler = BasicPracticeScheduler(),
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            settingsRepository = settingsRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+            today = { fixedToday },
+        )
+        sectionedUseCase()
+
+        val tasks = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(1, tasks.size)
+        assertEquals(1, tasks[0].songs.size)
+        assertEquals(sectionId, tasks[0].songs[0].sectionId)
+        assertEquals(songId, tasks[0].songs[0].songId)
     }
 }

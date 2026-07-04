@@ -40,6 +40,10 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_12_13] is the M37a migration that adds the `sections` table and the nullable
  * `practice_logs.section_id` column (see [com.glissanki.data.db.entities.SectionEntity]).
+ *
+ * [MIGRATION_13_14] is the M37b migration that adds the nullable
+ * `scheduled_task_songs.section_id` column (see
+ * [com.glissanki.data.db.entities.ScheduledTaskSongEntity.sectionId]).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -751,6 +755,44 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_13_14 — scheduled_task_songs.section_id column (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrate13To14_addsNullableSectionIdColumn() {
+        helper.createDatabase(testDb, 13).apply {
+            execSQL(seedV10Song("s1", 1_000L))
+            execSQL(seedV5Task("t1"))
+            execSQL(seedV5TaskSong("t1", "s1"))
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 14, true, GlissankiDatabase.MIGRATION_13_14)
+
+        // Existing scheduled_task_songs row preserved, new column defaults to NULL.
+        db.query("SELECT task_id, section_id FROM scheduled_task_songs WHERE task_id = 't1' AND song_id = 's1'")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("section_id")))
+            }
+
+        // A new row can set it.
+        db.execSQL(
+            "INSERT INTO sections (id, song_id, name, mastery_level, display_order, created_at, updated_at) " +
+                "VALUES ('sec1', 's1', 'Development', 2, 0, 1000, 1000)"
+        )
+        db.execSQL(
+            "INSERT INTO scheduled_task_songs (task_id, song_id, allocated_minutes, display_order, section_id) " +
+                "VALUES ('t1', 's1', 10, 1, 'sec1')"
+        )
+        db.query("SELECT section_id FROM scheduled_task_songs WHERE task_id = 't1' AND display_order = 1")
+            .use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("sec1", cursor.getString(cursor.getColumnIndexOrThrow("section_id")))
+            }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -763,7 +805,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            13,
+            14,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -777,6 +819,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_10_11,
             GlissankiDatabase.MIGRATION_11_12,
             GlissankiDatabase.MIGRATION_12_13,
+            GlissankiDatabase.MIGRATION_13_14,
         )
     }
 }

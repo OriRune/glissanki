@@ -126,11 +126,15 @@ class AppContainer(val context: Context) {
     }
 
     /**
-     * Named sub-parts of a song (M37a). No scheduling-recalculation hook yet — sections don't
-     * affect the scheduler until M37b.
+     * Named sub-parts of a song (M37a). A section's mastery level or retirement state (M37b)
+     * feeds the scheduler's weak-section targeting, so changing either triggers a recalculation,
+     * same as [setlistRepository]/[songRepository] above.
      */
     val sectionRepository: SectionRepository by lazy {
-        SectionRepository(sectionDao = database.sectionDao())
+        SectionRepository(
+            sectionDao = database.sectionDao(),
+            onSchedulingDataChanged = { scheduleRecalculator.request("section") },
+        )
     }
 
     /** Read-side access to per-song adaptive-scheduling state (M33). */
@@ -255,6 +259,7 @@ class AppContainer(val context: Context) {
             settingsRepository = settingsRepository,
             songSchedulingStateRepository = songSchedulingStateRepository,
             setlistRepository = setlistRepository,
+            sectionRepository = sectionRepository,
         )
     }
 

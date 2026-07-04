@@ -47,7 +47,7 @@ import java.time.LocalDate
         SetlistSongEntity::class,
         SectionEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -386,6 +386,45 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the nullable `scheduled_task_songs.section_id` column (M37b —
+         * [com.glissanki.domain.model.ScheduledTaskSong.sectionId]) so a scheduled slot can record
+         * which of a song's sections it named. A section-split slot emits *multiple* rows sharing
+         * the same (task_id, song_id) pair — one per named section — so the table's primary key
+         * must move from `(task_id, song_id)` to `(task_id, display_order)` (see
+         * [com.glissanki.data.db.entities.ScheduledTaskSongEntity]'s KDoc); SQLite can't ALTER a
+         * table's PRIMARY KEY, so the table is recreated (same technique as [MIGRATION_4_5]). No
+         * backfill needed: every existing row already has a unique display_order within its task,
+         * and simply reads back with section_id = NULL (a whole-song slot), unchanged.
+         */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `scheduled_task_songs_new` (
+                        `task_id` TEXT NOT NULL, `song_id` TEXT NOT NULL,
+                        `allocated_minutes` INTEGER NOT NULL, `display_order` INTEGER NOT NULL,
+                        `section_id` TEXT,
+                        PRIMARY KEY(`task_id`, `display_order`),
+                        FOREIGN KEY(`task_id`) REFERENCES `scheduled_tasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`song_id`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO scheduled_task_songs_new (task_id, song_id, allocated_minutes, display_order)
+                    SELECT task_id, song_id, allocated_minutes, display_order FROM scheduled_task_songs
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE scheduled_task_songs")
+                db.execSQL("ALTER TABLE scheduled_task_songs_new RENAME TO scheduled_task_songs")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_scheduled_task_songs_song_id` ON `scheduled_task_songs` (`song_id`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -398,7 +437,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12, MIGRATION_12_13,
+                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
                 )
                     .build().also { instance = it }
             }

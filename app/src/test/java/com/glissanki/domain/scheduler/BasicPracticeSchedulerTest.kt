@@ -7,6 +7,7 @@ import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.SongStatus
@@ -154,6 +155,7 @@ class BasicPracticeSchedulerTest {
         settings: Settings = defaultSettings,
         today: LocalDate = TODAY,
         performanceDates: Map<String, LocalDate> = emptyMap(),
+        sectionsBySong: Map<String, List<Section>> = emptyMap(),
     ) = SchedulerInput(
         activeSongs = songs,
         practiceLogs = logs,
@@ -161,6 +163,23 @@ class BasicPracticeSchedulerTest {
         settings = settings,
         today = today,
         performanceDates = performanceDates,
+        sectionsBySong = sectionsBySong,
+    )
+
+    private fun section(
+        id: String,
+        songId: String = "s1",
+        masteryLevel: MasteryLevel,
+        displayOrder: Int = 0,
+    ) = Section(
+        id = id,
+        songId = songId,
+        name = "Section $id",
+        masteryLevel = masteryLevel,
+        displayOrder = displayOrder,
+        isRetired = false,
+        createdAt = Instant.EPOCH,
+        updatedAt = Instant.EPOCH,
     )
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1318,5 +1337,57 @@ class BasicPracticeSchedulerTest {
         assertEquals(1.0, byId.getValue("control").performanceRampMultiplier, 0.0001)
         assertTrue("the dated song should be due", byId.getValue("dated").isDue)
         assertFalse("the undated control should not yet be due", byId.getValue("control").isDue)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Weak-section targeting (M37b) — acceptance criteria
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a song with sections at L2,L2,L5 schedules its weak sections preferentially`() = runTest {
+        val s = song(id = "s1", masteryLevel = MasteryLevel.LEARNING_SECTIONS, estimatedDurationMinutes = 20)
+        val weak1 = section("sec-1", masteryLevel = MasteryLevel.LEARNING_SECTIONS, displayOrder = 0)
+        val weak2 = section("sec-2", masteryLevel = MasteryLevel.LEARNING_SECTIONS, displayOrder = 1)
+        val strong = section("sec-3", masteryLevel = MasteryLevel.FROM_MEMORY, displayOrder = 2)
+
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(s), sectionsBySong = mapOf("s1" to listOf(weak1, weak2, strong)))
+        )
+
+        assertEquals(1, drafts.size)
+        val allocations = drafts[0].songs
+        assertEquals(2, allocations.size)
+        assertEquals(setOf("sec-1", "sec-2"), allocations.map { it.sectionId }.toSet())
+        assertEquals(20, drafts[0].durationMinutes)
+        assertEquals(20, allocations.sumOf { it.allocatedMinutes })
+    }
+
+    @Test
+    fun `a song past acquisition with sections still schedules the whole piece`() = runTest {
+        val s = song(id = "s1", masteryLevel = MasteryLevel.FROM_MEMORY, estimatedDurationMinutes = 20)
+        val anySection = section("sec-1", masteryLevel = MasteryLevel.NEW_UNFAMILIAR, displayOrder = 0)
+
+        val drafts = scheduler.generateTodaySchedule(
+            input(songs = listOf(s), sectionsBySong = mapOf("s1" to listOf(anySection)))
+        )
+
+        assertEquals(1, drafts.size)
+        assertEquals(1, drafts[0].songs.size)
+        assertEquals(null, drafts[0].songs[0].sectionId)
+        assertEquals("s1", drafts[0].songs[0].songId)
+    }
+
+    @Test
+    fun `a song with no sections is byte-for-byte unaffected by sectionsBySong being empty`() = runTest {
+        // Regression for M37's second acceptance criterion: identical fixture, scored/scheduled
+        // both with and without an (irrelevant, empty) sectionsBySong map, must match exactly.
+        val s1 = song(id = "s1", masteryLevel = MasteryLevel.LEARNING_SECTIONS)
+        val s2 = song(id = "s2", masteryLevel = MasteryLevel.PERFORMANCE_READY)
+        val withoutMap = scheduler.generateTodaySchedule(input(songs = listOf(s1, s2)))
+        val withEmptyMap = scheduler.generateTodaySchedule(
+            input(songs = listOf(s1, s2), sectionsBySong = emptyMap())
+        )
+
+        assertEquals(withoutMap, withEmptyMap)
     }
 }

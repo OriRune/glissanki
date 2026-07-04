@@ -202,6 +202,16 @@ class MappersTest {
         assertEquals(entity, entity.toDomain().toEntity())
     }
 
+    @Test
+    fun `ScheduledTaskSongEntity with a sectionId round-trips`() {
+        val entity = ScheduledTaskSongEntity(
+            taskId = "t1", songId = "s1", allocatedMinutes = 15, displayOrder = 0, sectionId = "sec1",
+        )
+        val domain = entity.toDomain()
+        assertEquals("sec1", domain.sectionId)
+        assertEquals(entity, domain.toEntity())
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // ScheduledTask (aggregate)
     // ─────────────────────────────────────────────────────────────────────────

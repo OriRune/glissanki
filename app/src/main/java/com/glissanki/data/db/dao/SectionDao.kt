@@ -28,6 +28,14 @@ interface SectionDao {
     @Query("SELECT * FROM sections WHERE song_id = :songId AND retired_at IS NULL ORDER BY display_order")
     fun observeBySong(songId: String): Flow<List<SectionEntity>>
 
+    /**
+     * Every active (non-retired) section across all songs (M37b) — backs
+     * [com.glissanki.data.repository.SectionRepository.observeActiveSectionsBySong], the
+     * scheduler-facing reactive counterpart to [getAll]'s one-shot bulk read.
+     */
+    @Query("SELECT * FROM sections WHERE retired_at IS NULL")
+    fun observeAllActive(): Flow<List<SectionEntity>>
+
     @Query("SELECT * FROM sections WHERE song_id = :songId ORDER BY display_order")
     suspend fun getAllBySong(songId: String): List<SectionEntity>
 

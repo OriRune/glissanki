@@ -2,6 +2,7 @@ package com.glissanki.domain.scheduler
 
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
@@ -27,6 +28,11 @@ import java.time.LocalDate
  * [performanceDates] (M36a) is keyed by songId — each song's nearest upcoming dated-setlist
  * performance date, per [com.glissanki.domain.scheduler.PerformanceRamp.nearestUpcomingBySong].
  * Consulted by both engines; defaults to empty so existing callers/tests are unaffected.
+ *
+ * [sectionsBySong] (M37b) is keyed by songId — each song's active (non-retired) sections, per
+ * [com.glissanki.data.repository.SectionRepository.getActiveSectionsBySong]. Consulted by both
+ * engines via [SectionTargeting]; defaults to empty so existing callers/tests are unaffected and
+ * a song with no sections behaves byte-for-byte as before M37b.
  */
 data class SchedulerInput(
     val activeSongs: List<Song>,
@@ -36,13 +42,21 @@ data class SchedulerInput(
     val today: LocalDate,
     val schedulingStates: Map<String, SongSchedulingState> = emptyMap(),
     val performanceDates: Map<String, LocalDate> = emptyMap(),
+    val sectionsBySong: Map<String, List<Section>> = emptyMap(),
 )
 
-/** One song's time allocation inside a (possibly grouped) session draft. */
+/**
+ * One song's time allocation inside a (possibly grouped) session draft.
+ *
+ * [sectionId] (M37b) is non-null when this allocation names one of the song's sections rather
+ * than the whole piece — see [SectionTargeting.selectSectionAllocations]. A section-split slot
+ * yields multiple [SessionSongAllocation]s sharing the same [songId], one per named section.
+ */
 data class SessionSongAllocation(
     val songId: String,
     val allocatedMinutes: Int,
     val displayOrder: Int,
+    val sectionId: String? = null,
 )
 
 /**

@@ -32,6 +32,7 @@ class SectionRepositoryTest {
 
     private val fixedNow = Instant.ofEpochMilli(1_000_000L)
     private var idCounter = 0
+    private var schedulingChangedCount = 0
 
     @Before
     fun setUp() {
@@ -41,10 +42,12 @@ class SectionRepositoryTest {
         ).allowMainThreadQueries().build()
 
         idCounter = 0
+        schedulingChangedCount = 0
         repo = SectionRepository(
             sectionDao = db.sectionDao(),
             now = { fixedNow },
             newId = { "id-${++idCounter}" },
+            onSchedulingDataChanged = { schedulingChangedCount++ },
         )
         songRepo = SongRepository(
             songDao = db.songDao(),
@@ -211,5 +214,100 @@ class SectionRepositoryTest {
         songRepo.deleteSong(songId)
 
         assertTrue(repo.observeBySong(songId).first().isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // getActiveSectionsBySong / observeActiveSectionsBySong (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun getActiveSectionsBySong_groupsBySongAndExcludesRetired() = runTest {
+        val songId1 = createSong("First Song")
+        val songId2 = createSong("Second Song")
+        repo.addSection(songId1, "Kept")
+        val retired = repo.addSection(songId1, "Retired")
+        repo.addSection(songId2, "Other Song's Section")
+        repo.retireSection(retired)
+
+        val bySong = repo.getActiveSectionsBySong()
+
+        assertEquals(setOf(songId1, songId2), bySong.keys)
+        assertEquals(listOf("Kept"), bySong.getValue(songId1).map { it.name })
+        assertEquals(listOf("Other Song's Section"), bySong.getValue(songId2).map { it.name })
+    }
+
+    @Test
+    fun getActiveSectionsBySong_emptyWhenNoSections() = runTest {
+        createSong()
+        assertTrue(repo.getActiveSectionsBySong().isEmpty())
+    }
+
+    @Test
+    fun observeActiveSectionsBySong_reemitsWhenMasteryOrRetirementChanges() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+
+        assertEquals(
+            MasteryLevel.NEW_UNFAMILIAR,
+            repo.observeActiveSectionsBySong().first().getValue(songId).single().masteryLevel,
+        )
+
+        repo.setSectionMastery(id, MasteryLevel.FROM_MEMORY)
+        assertEquals(
+            MasteryLevel.FROM_MEMORY,
+            repo.observeActiveSectionsBySong().first().getValue(songId).single().masteryLevel,
+        )
+
+        repo.retireSection(id)
+        assertTrue(repo.observeActiveSectionsBySong().first().isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Scheduling-change hook (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun addSection_doesNotNotifySchedulingHook() = runTest {
+        val songId = createSong()
+        schedulingChangedCount = 0
+
+        repo.addSection(songId, "Development")
+
+        assertEquals(0, schedulingChangedCount)
+    }
+
+    @Test
+    fun renameSection_doesNotNotifySchedulingHook() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Old Name")
+        schedulingChangedCount = 0
+
+        repo.renameSection(id, "New Name")
+
+        assertEquals(0, schedulingChangedCount)
+    }
+
+    @Test
+    fun setSectionMastery_notifiesSchedulingHook() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+        schedulingChangedCount = 0
+
+        repo.setSectionMastery(id, MasteryLevel.FROM_MEMORY)
+
+        assertEquals(1, schedulingChangedCount)
+    }
+
+    @Test
+    fun retireSection_thenRestoreSection_eachNotifySchedulingHook() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+        schedulingChangedCount = 0
+
+        repo.retireSection(id)
+        assertEquals(1, schedulingChangedCount)
+
+        repo.restoreSection(id)
+        assertEquals(2, schedulingChangedCount)
     }
 }

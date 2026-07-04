@@ -140,6 +140,7 @@ class SongRepository(
         arranger: String = "",
         scheduleDoubleSessions: Boolean = false,
         estimatedDurationMinutes: Int? = null,
+        targetTempoBpm: Int? = null,
         notes: String = "",
         referenceLinks: List<ReferenceLink> = emptyList(),
         tags: List<String> = emptyList(),
@@ -164,6 +165,7 @@ class SongRepository(
                     retiredAt = null,
                     dateAdded = today(),
                     estimatedDurationMinutes = estimatedDurationMinutes,
+                    targetTempoBpm = targetTempoBpm,
                     notes = notes,
                     referenceLinks = referenceLinks,
                 ).toEntity()

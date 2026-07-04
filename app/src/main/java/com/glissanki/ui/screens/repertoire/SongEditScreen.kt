@@ -97,6 +97,7 @@ fun SongEditScreen(
     val masteryLevel = MasteryLevel.fromLevel(masteryLevelOrdinal)
     val scheduleDoubleSessions by viewModel.scheduleDoubleSessions.collectAsStateWithLifecycle()
     val estimatedDurationMinutes by viewModel.estimatedDurationMinutes.collectAsStateWithLifecycle()
+    val targetTempoBpm by viewModel.targetTempoBpm.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val referenceLinks by viewModel.referenceLinks.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
@@ -217,6 +218,23 @@ fun SongEditScreen(
                 step = 5,
                 onDecrement = { viewModel.setEstimatedDurationMinutes((estimatedDurationMinutes - 5).coerceAtLeast(5)) },
                 onIncrement = { viewModel.setEstimatedDurationMinutes((estimatedDurationMinutes + 5).coerceAtMost(120)) },
+            )
+
+            // ── Target tempo (optional, M38) — blank input means "unset" (null); non-digit
+            // characters are filtered out rather than rejecting the whole edit, so a stray paste
+            // never crashes the field.
+            Spacer(modifier = Modifier.height(Spacing.m))
+            OutlinedTextField(
+                value = targetTempoBpm?.toString() ?: "",
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }
+                    viewModel.setTargetTempoBpm(if (digits.isBlank()) null else digits.toIntOrNull())
+                },
+                label = { Text(stringResource(R.string.song_edit_label_target_tempo)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = glissankiTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
             )
 
             // ── Mastery level dropdown ────────────────────────────────────────

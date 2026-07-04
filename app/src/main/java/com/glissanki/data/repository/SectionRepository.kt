@@ -92,6 +92,19 @@ class SectionRepository(
         onSchedulingDataChanged()
     }
 
+    /**
+     * Sets section [id]'s target tempo in BPM (M38), or clears it if [bpm] is null. No-op if the
+     * section no longer exists. Unlike [setSectionMastery], this does **not** call
+     * [onSchedulingDataChanged] — tempo is a practice-reference value with no bearing on which
+     * section the scheduler names inside a song's slot (that's driven by mastery level and
+     * retirement state only, per the class doc above), so notifying here would trigger an
+     * unnecessary recalculation.
+     */
+    suspend fun setSectionTargetTempo(id: String, bpm: Int?) {
+        val existing = sectionDao.getById(id) ?: return
+        sectionDao.update(existing.copy(targetTempoBpm = bpm, updatedAt = now().toEpochMilli()))
+    }
+
     /** Soft-retires section [id]. No-op if the section no longer exists or is already retired. */
     suspend fun retireSection(id: String) {
         val existing = sectionDao.getById(id) ?: return

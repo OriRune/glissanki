@@ -246,6 +246,14 @@ class SongDetailViewModel(
     val sectionMasteryLevelDraft: StateFlow<Int> =
         savedStateHandle.getStateFlow(KEY_SECTION_MASTERY_DRAFT, MasteryLevel.NEW_UNFAMILIAR.level)
 
+    /**
+     * Target tempo draft in BPM (M38), or null if unset — a direct `SavedStateHandle`-backed
+     * `Int?` `StateFlow`, mirroring [sectionNameDraft]/[sectionMasteryLevelDraft] above so
+     * [confirmSectionDialog] reads a synchronously-current value with no coroutine-hop hazard.
+     */
+    val sectionTargetTempoDraft: StateFlow<Int?> =
+        savedStateHandle.getStateFlow<Int?>(KEY_SECTION_TARGET_TEMPO, null)
+
     fun setSectionNameDraft(value: String) {
         savedStateHandle[KEY_SECTION_NAME_DRAFT] = value
     }
@@ -254,11 +262,16 @@ class SongDetailViewModel(
         savedStateHandle[KEY_SECTION_MASTERY_DRAFT] = level.level
     }
 
+    fun setSectionTargetTempoDraft(value: Int?) {
+        savedStateHandle[KEY_SECTION_TARGET_TEMPO] = value
+    }
+
     /** Seeds the draft for creating a brand-new section — call when opening "Add section". */
     fun startAddSection() {
         editingSectionId = null
         setSectionNameDraft("")
         setSectionMasteryDraft(MasteryLevel.NEW_UNFAMILIAR)
+        setSectionTargetTempoDraft(null)
     }
 
     /** Seeds the draft from [section] — call when opening a section row to edit it. */
@@ -266,6 +279,7 @@ class SongDetailViewModel(
         editingSectionId = section.id
         setSectionNameDraft(section.name)
         setSectionMasteryDraft(section.masteryLevel)
+        setSectionTargetTempoDraft(section.targetTempoBpm)
     }
 
     /** Saves the add/edit dialog's current draft as a new section or an update to the one being edited. */
@@ -273,15 +287,18 @@ class SongDetailViewModel(
         val name = sectionNameDraft.value.trim()
         if (name.isBlank()) return
         val level = MasteryLevel.fromLevel(sectionMasteryLevelDraft.value)
+        val targetTempoBpm = sectionTargetTempoDraft.value
         val existingId = editingSectionId
         viewModelScope.launch {
             try {
                 if (existingId == null) {
                     val id = sectionRepository.addSection(songId, name)
                     sectionRepository.setSectionMastery(id, level)
+                    sectionRepository.setSectionTargetTempo(id, targetTempoBpm)
                 } else {
                     sectionRepository.renameSection(existingId, name)
                     sectionRepository.setSectionMastery(existingId, level)
+                    sectionRepository.setSectionTargetTempo(existingId, targetTempoBpm)
                 }
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_save_section)
@@ -325,6 +342,7 @@ class SongDetailViewModel(
 
         private const val KEY_SECTION_NAME_DRAFT = "draft_section_name"
         private const val KEY_SECTION_MASTERY_DRAFT = "draft_section_mastery_level"
+        private const val KEY_SECTION_TARGET_TEMPO = "draft_section_target_tempo"
 
         val Factory: ViewModelProvider.Factory = glissankiViewModelFactoryWithSavedState { app, handle ->
             SongDetailViewModel(

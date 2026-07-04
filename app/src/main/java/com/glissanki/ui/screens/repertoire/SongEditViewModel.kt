@@ -92,6 +92,13 @@ class SongEditViewModel(
         savedStateHandle.getStateFlow(KEY_ESTIMATED_DURATION, Settings.DEFAULT.sessionLengthMinutes)
 
     /**
+     * Target tempo in BPM (M38), or null if unset — unlike [estimatedDurationMinutes], "no tempo
+     * set" is a valid, common state rather than something that needs a fallback default. Seeded
+     * from the song's own value in edit mode — see the [KEY_SEEDED] init block below.
+     */
+    val targetTempoBpm: StateFlow<Int?> = savedStateHandle.getStateFlow<Int?>(KEY_TARGET_TEMPO, null)
+
+    /**
      * The mastery-level draft, stored as its [MasteryLevel.level] ordinal (a `SavedStateHandle`-
      * native `Int`) rather than the enum itself. Converting via [MasteryLevel.fromLevel] at the
      * point of use keeps this a direct, synchronously-updated handle-backed flow — unlike a
@@ -132,6 +139,7 @@ class SongEditViewModel(
     fun setMasteryLevel(value: MasteryLevel) { savedStateHandle[KEY_MASTERY_LEVEL] = value.level }
     fun setScheduleDoubleSessions(value: Boolean) { savedStateHandle[KEY_SCHEDULE_DOUBLE] = value }
     fun setEstimatedDurationMinutes(value: Int) { savedStateHandle[KEY_ESTIMATED_DURATION] = value }
+    fun setTargetTempoBpm(value: Int?) { savedStateHandle[KEY_TARGET_TEMPO] = value }
     fun setNotes(value: String) { savedStateHandle[KEY_NOTES] = value }
 
     /** Appends a blank link row for the user to fill in. */
@@ -238,6 +246,7 @@ class SongEditViewModel(
                     savedStateHandle[KEY_SCHEDULE_DOUBLE] = s.scheduleDoubleSessions
                     savedStateHandle[KEY_ESTIMATED_DURATION] = s.estimatedDurationMinutes
                         ?: settingsRepo.settings.first().sessionLengthMinutes
+                    savedStateHandle[KEY_TARGET_TEMPO] = s.targetTempoBpm
                     savedStateHandle[KEY_NOTES] = s.notes
                     setReferenceLinks(s.referenceLinks)
                     setTags(s.tags)
@@ -288,6 +297,7 @@ class SongEditViewModel(
                         arranger = arranger.value,
                         scheduleDoubleSessions = scheduleDoubleSessions.value,
                         estimatedDurationMinutes = estimatedDurationMinutes.value,
+                        targetTempoBpm = targetTempoBpm.value,
                         notes = notes.value,
                         referenceLinks = cleanedLinks,
                         tags = tags.value,
@@ -304,6 +314,7 @@ class SongEditViewModel(
                             masteryLevel = MasteryLevel.fromLevel(masteryLevel.value),
                             scheduleDoubleSessions = scheduleDoubleSessions.value,
                             estimatedDurationMinutes = estimatedDurationMinutes.value,
+                            targetTempoBpm = targetTempoBpm.value,
                             notes = notes.value,
                             referenceLinks = cleanedLinks,
                         )
@@ -331,6 +342,7 @@ class SongEditViewModel(
         private const val KEY_MASTERY_LEVEL = "draft_masteryLevel"
         private const val KEY_SCHEDULE_DOUBLE = "draft_scheduleDoubleSessions"
         private const val KEY_ESTIMATED_DURATION = "draft_estimatedDurationMinutes"
+        private const val KEY_TARGET_TEMPO = "draft_targetTempoBpm"
         private const val KEY_NOTES = "draft_notes"
         /** JSON-encoded `List<ReferenceLink>` mirror — see [_referenceLinks]. */
         private const val KEY_LINKS = "draft_referenceLinks"

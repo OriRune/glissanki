@@ -153,6 +153,71 @@ class SongEditViewModelTest {
     }
 
     @Test
+    fun targetTempoBpm_survivesAcrossFreshVmFromSameHandle() = runTest(mainDispatcher) {
+        val handle = SavedStateHandle()
+        val vm1 = newVm(songId = null, handle = handle)
+        vm1.setTargetTempoBpm(96)
+
+        // Simulate process death: a brand-new VM instance, constructed from the SAME handle.
+        val vm2 = newVm(songId = null, handle = handle)
+
+        assertEquals(96, vm2.targetTempoBpm.value)
+    }
+
+    @Test
+    fun editMode_seedsTargetTempoBpmFromRoom() = runTest(mainDispatcher) {
+        val songId = songRepo.createSong(
+            title = "Nocturne",
+            composerArtist = "Chopin",
+            instrument = "Piano",
+            difficulty = 3,
+            targetTempoBpm = 120,
+        )
+
+        val vm = newVm(songId = songId)
+        vm.title.first { it.isNotEmpty() }
+
+        assertEquals(120, vm.targetTempoBpm.value)
+    }
+
+    @Test
+    fun save_addMode_persistsNullTargetTempoBpmByDefault() = runTest(mainDispatcher) {
+        val vm = newVm(songId = null)
+        vm.setTitle("Nocturne")
+        vm.setInstrument("Piano")
+
+        val succeeded = CompletableDeferred<Boolean>()
+        vm.save(onSuccess = { succeeded.complete(true) })
+        assertTrue(succeeded.await())
+
+        val song = songRepo.observeAllSongs.first().first()
+        assertEquals(null, song.targetTempoBpm)
+    }
+
+    @Test
+    fun save_editMode_updatesTargetTempoBpmFromDraft() = runTest(mainDispatcher) {
+        val songId = songRepo.createSong(
+            title = "Original",
+            composerArtist = "Composer",
+            instrument = "Piano",
+            difficulty = 2,
+        )
+
+        val vm = newVm(songId = songId)
+        vm.title.first { it.isNotEmpty() }
+        vm.song.first { it != null }
+
+        vm.setTargetTempoBpm(140)
+
+        val succeeded = CompletableDeferred<Boolean>()
+        vm.save(onSuccess = { succeeded.complete(true) })
+        assertTrue(succeeded.await())
+
+        val song = songRepo.getSong(songId)
+        assertEquals(140, song?.targetTempoBpm)
+    }
+
+    @Test
     fun editMode_guardedReseed_doesNotClobberRestoredEdit() = runTest(mainDispatcher) {
         val songId = songRepo.createSong(
             title = "Original Title",

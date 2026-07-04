@@ -203,6 +203,49 @@ class SongDetailViewModelTest {
     }
 
     @Test
+    fun confirmSectionDialog_addsNewSectionWithDraftTargetTempo() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val vm = newVm(songId)
+        vm.startAddSection()
+        vm.setSectionNameDraft("Development")
+        vm.setSectionTargetTempoDraft(96)
+
+        vm.confirmSectionDialog()
+
+        val sections = vm.sections.first { it.isNotEmpty() && it[0].targetTempoBpm != null }
+        assertEquals(96, sections[0].targetTempoBpm)
+    }
+
+    @Test
+    fun startEditSection_seedsTargetTempoDraftFromSection() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val sectionId = sectionRepo.addSection(songId, "Development")
+        sectionRepo.setSectionTargetTempo(sectionId, 132)
+        val vm = newVm(songId)
+        val existing = vm.sections.first { it.isNotEmpty() }.first { it.targetTempoBpm == 132 }
+
+        vm.startEditSection(existing)
+
+        assertEquals(132, vm.sectionTargetTempoDraft.value)
+    }
+
+    @Test
+    fun confirmSectionDialog_editingExistingSection_updatesTargetTempo() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val sectionId = sectionRepo.addSection(songId, "Development")
+        val vm = newVm(songId)
+        val existing = vm.sections.first { it.isNotEmpty() }.first()
+
+        vm.startEditSection(existing)
+        vm.setSectionTargetTempoDraft(160)
+        vm.confirmSectionDialog()
+
+        val sections = vm.sections.first { it.isNotEmpty() && it[0].targetTempoBpm != null }
+        assertEquals(sectionId, sections[0].id)
+        assertEquals(160, sections[0].targetTempoBpm)
+    }
+
+    @Test
     fun retireSection_thenUndoRetireSection_restoresIt() = runTest(mainDispatcher) {
         val songId = createSong()
         sectionRepo.addSection(songId, "Development")

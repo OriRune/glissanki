@@ -31,7 +31,7 @@ Branch: `feat/m38-tempo-metronome` (off `feat/m37c-section-completion-mastery` @
 | Step | Description | Status | Commit |
 |---|---|---|---|
 | 1 | Schema: `targetTempoBpm` (song+section) + `achievedTempoBpm` (log), migration 14→15, backup bump | done | (pending commit) |
-| 2 | Song Detail: set/edit target tempo (song + per-section) | pending | |
+| 2 | Song Detail: set/edit target tempo (song + per-section) | done | (pending commit) |
 | 3 | Completion dialog: optional achieved-tempo field | pending | |
 | 4 | Extract `SparklineChart` as shared component | pending | |
 | 5 | Song Detail: tempo-over-time chart | pending | |

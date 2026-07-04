@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
@@ -106,6 +108,7 @@ fun SongDetailScreen(
     val sectionNameDraft by viewModel.sectionNameDraft.collectAsStateWithLifecycle()
     val sectionMasteryLevelDraft by viewModel.sectionMasteryLevelDraft.collectAsStateWithLifecycle()
     val sectionMasteryDraft = MasteryLevel.fromLevel(sectionMasteryLevelDraft)
+    val sectionTargetTempoDraft by viewModel.sectionTargetTempoDraft.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -197,6 +200,20 @@ fun SongDetailScreen(
                     MasteryLevelDropdown(
                         selected = sectionMasteryDraft,
                         onSelect = viewModel::setSectionMasteryDraft,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    // Optional (M38); blank input means "unset" (null), non-digit characters are
+                    // filtered out rather than rejecting the whole edit.
+                    OutlinedTextField(
+                        value = sectionTargetTempoDraft?.toString() ?: "",
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            viewModel.setSectionTargetTempoDraft(if (digits.isBlank()) null else digits.toIntOrNull())
+                        },
+                        label = { Text(stringResource(R.string.song_section_target_tempo_label)) },
+                        colors = glissankiTextFieldColors(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -423,6 +423,7 @@
     <string name="song_section_retire_label">Retire</string>
     <string name="song_section_retired_snackbar">Section retired</string>
     <string name="song_section_mastery_label">Mastery level</string>
+    <string name="song_section_target_tempo_label">Target tempo (BPM)</string>
     <string name="song_section_dialog_title_add">Add section</string>
     <string name="song_section_dialog_title_edit">Edit section</string>
     <string name="err_save_section">Couldn\'t save section</string>
@@ -438,6 +439,7 @@
     <string name="song_edit_label_instrument">Instrument</string>
     <string name="song_edit_label_difficulty">Difficulty</string>
     <string name="song_edit_label_estimated_duration">Estimated session length</string>
+    <string name="song_edit_label_target_tempo">Target tempo (BPM)</string>
     <string name="song_edit_label_schedule_double_sessions">Schedule double sessions</string>
     <string name="song_edit_label_notes">Notes</string>
     <string name="song_edit_section_reference_links">Reference links</string>

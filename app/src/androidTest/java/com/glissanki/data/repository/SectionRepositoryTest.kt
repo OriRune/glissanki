@@ -133,6 +133,32 @@ class SectionRepositoryTest {
         repo.setSectionMastery("nope", MasteryLevel.FROM_MEMORY)
     }
 
+    @Test
+    fun setSectionTargetTempo_updatesBpm() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+
+        repo.setSectionTargetTempo(id, 120)
+
+        assertEquals(120, repo.observeBySong(songId).first()[0].targetTempoBpm)
+    }
+
+    @Test
+    fun setSectionTargetTempo_nullClearsIt() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+        repo.setSectionTargetTempo(id, 120)
+
+        repo.setSectionTargetTempo(id, null)
+
+        assertEquals(null, repo.observeBySong(songId).first()[0].targetTempoBpm)
+    }
+
+    @Test
+    fun setSectionTargetTempo_nonExistentId_isNoOp() = runTest {
+        repo.setSectionTargetTempo("nope", 120)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // retireSection / restoreSection
     // ─────────────────────────────────────────────────────────────────────────
@@ -309,5 +335,16 @@ class SectionRepositoryTest {
 
         repo.restoreSection(id)
         assertEquals(2, schedulingChangedCount)
+    }
+
+    @Test
+    fun setSectionTargetTempo_doesNotNotifySchedulingHook() = runTest {
+        val songId = createSong()
+        val id = repo.addSection(songId, "Development")
+        schedulingChangedCount = 0
+
+        repo.setSectionTargetTempo(id, 120)
+
+        assertEquals(0, schedulingChangedCount)
     }
 }

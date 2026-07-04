@@ -48,6 +48,17 @@ private const val FALLBACK_PALETTE_ID = "parchment_journal"
  *                                `maxSessionsPerDay(1) × sessionLengthMinutes(25)`, so upgrading
  *                                installs see no behavior change until the user adjusts it.
  *                                `maxSessionsPerDay` remains a secondary cap.
+ * @param restTokenForgivenDates The set of calendar dates permanently forgiven by a spent "rest
+ *                                token" (M39 step 2, redesigned — see
+ *                                [com.glissanki.domain.usecase.RestTokenLogic]'s kdoc for why this
+ *                                must be a durable per-date fact rather than a decaying weekly
+ *                                flag). [com.glissanki.domain.usecase.StreakCalculator.currentStreak]
+ *                                treats any date in this set as neutral (never streak-breaking)
+ *                                when walking backward; grows by one entry per week a token is
+ *                                actually spent, via
+ *                                [com.glissanki.data.settings.SettingsRepository.addRestTokenForgivenDate].
+ *                                Device-local like [onboardingComplete], so it is deliberately
+ *                                excluded from backup restore.
  */
 data class Settings(
     val practiceDays: Set<DayOfWeek>,
@@ -70,6 +81,7 @@ data class Settings(
     val userInstruments: List<String>,
     val schedulerEngine: SchedulerEngine = SchedulerEngine.ADAPTIVE,
     val dailyTimeBudgetMinutes: Int = 25,
+    val restTokenForgivenDates: Set<LocalDate> = emptySet(),
 ) {
     companion object {
         /** Stepper bounds for [dailyTimeBudgetMinutes] (M34), mirroring the session-length/max-sessions steppers. */
@@ -99,6 +111,7 @@ data class Settings(
             userInstruments = emptyList(),
             schedulerEngine = SchedulerEngine.ADAPTIVE,
             dailyTimeBudgetMinutes = 25,
+            restTokenForgivenDates = emptySet(),
         )
     }
 }

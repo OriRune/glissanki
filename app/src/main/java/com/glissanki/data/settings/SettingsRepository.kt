@@ -17,6 +17,7 @@ import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
 import com.glissanki.data.settings.PreferenceKeys.POST_EVENT_RESOLVED_SETLIST_IDS
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
 import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
+import com.glissanki.data.settings.PreferenceKeys.REST_TOKEN_FORGIVEN_DATES
 import com.glissanki.data.settings.PreferenceKeys.RUNNING_SHORT_BUDGET_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.RUNNING_SHORT_DATE
 import com.glissanki.data.settings.PreferenceKeys.SCHEDULER_ENGINE
@@ -33,6 +34,7 @@ import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.domain.repository.RunningShortBudget
 import com.glissanki.domain.repository.SettingsRepository as DomainSettingsRepository
+import com.glissanki.domain.usecase.RestTokenLogic
 import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -98,8 +100,8 @@ class SettingsRepository(
             themeMode              = ThemeMode.fromName(prefs[THEME_MODE]),
             paletteId              = prefs[PALETTE_ID]               ?: DEFAULT_PALETTE_ID,
             vacationModeEnabled    = prefs[VACATION_MODE_ENABLED]    ?: defaults.vacationModeEnabled,
-            vacationStartDate      = parseVacationDate(prefs[VACATION_START_DATE]),
-            vacationEndDate        = parseVacationDate(prefs[VACATION_END_DATE]),
+            vacationStartDate      = parseOptionalDate(prefs[VACATION_START_DATE]),
+            vacationEndDate        = parseOptionalDate(prefs[VACATION_END_DATE]),
             onboardingComplete     = prefs[ONBOARDING_COMPLETE]      ?: defaults.onboardingComplete,
             developerModeEnabled   = prefs[DEVELOPER_MODE_ENABLED]   ?: defaults.developerModeEnabled,
             debugLoggingEnabled    = prefs[DEBUG_LOGGING_ENABLED]    ?: defaults.debugLoggingEnabled,
@@ -111,6 +113,7 @@ class SettingsRepository(
             dailyTimeBudgetMinutes = prefs[DAILY_TIME_BUDGET_MINUTES]
                 ?: ((prefs[MAX_SESSIONS_PER_DAY] ?: defaults.maxSessionsPerDay) *
                     (prefs[SESSION_LENGTH_MINUTES] ?: defaults.sessionLengthMinutes)),
+            restTokenForgivenDates = parseForgivenDates(prefs[REST_TOKEN_FORGIVEN_DATES]),
         )
     }
 
@@ -142,6 +145,63 @@ class SettingsRepository(
     }
 
     /**
+     * Permanently records [date] as a forgiven gap (M39 step 2, redesigned — see
+     * [com.glissanki.domain.usecase.RestTokenLogic]'s kdoc for the full rationale): a rest token
+     * was spent to forgive this specific missed scheduled day, and
+     * [com.glissanki.domain.usecase.StreakCalculator.currentStreak] must treat it as neutral on
+     * every future walk, forever — not just "this week". Appends to the existing set read from
+     * the SAME [DataStore.edit] transaction (same atomic-read-modify-write pattern as
+     * [addPostEventResolvedSetlistId]/[incrementSessionLength]), so concurrent callers (e.g. both
+     * [com.glissanki.ui.screens.today.TodayViewModel] and
+     * [com.glissanki.ui.screens.stats.StatsViewModel] independently detecting the same gap) merge
+     * correctly instead of one clobbering the other's read. Idempotent: adding the same date twice
+     * is a no-op in effect (it's a Set). Not scheduling-related — no [onDataChanged] call, same as
+     * [setRepertoireSortMode]/[setMasteryIndicatorStyle].
+     */
+    suspend fun addRestTokenForgivenDate(date: LocalDate) {
+        dataStore.edit { prefs ->
+            val existing = parseForgivenDates(prefs[REST_TOKEN_FORGIVEN_DATES])
+            prefs[REST_TOKEN_FORGIVEN_DATES] = (existing + date).joinToString(",") { it.toString() }
+        }
+    }
+
+    /**
+     * Detects whether a gap currently needs forgiving (via
+     * [RestTokenLogic.findGapNeedingForgiveness]) and, if one is found and a token can still be
+     * granted for its week (via [RestTokenLogic.canGrantTokenForWeek]), persists it via
+     * [addRestTokenForgivenDate]. Returns the granted date, or null if nothing was eligible.
+     *
+     * Single shared home for the "detect + grant" sequence previously duplicated across
+     * [com.glissanki.ui.screens.today.TodayViewModel]'s `streak` and
+     * [com.glissanki.ui.screens.stats.StatsViewModel]'s `uiState` — both simply call this now.
+     * Living here (rather than on [RestTokenLogic] itself) keeps [RestTokenLogic] a pure,
+     * repository-free object (see its kdoc); this method is the one place that bridges that pure
+     * detection logic to the actual persistence side effect.
+     */
+    suspend fun grantRestTokenIfEligible(
+        practicedDates: Set<LocalDate>,
+        practiceDays: Set<DayOfWeek>,
+        today: LocalDate,
+        vacationEnabled: Boolean,
+        vacationStart: LocalDate?,
+        vacationEnd: LocalDate?,
+        existingForgivenDates: Set<LocalDate>,
+    ): LocalDate? {
+        val gap = RestTokenLogic.findGapNeedingForgiveness(
+            practicedDates = practicedDates,
+            practiceDays = practiceDays,
+            today = today,
+            vacationEnabled = vacationEnabled,
+            vacationStart = vacationStart,
+            vacationEnd = vacationEnd,
+            existingForgivenDates = existingForgivenDates,
+        ) ?: return null
+        if (!RestTokenLogic.canGrantTokenForWeek(existingForgivenDates, RestTokenLogic.weekStartOf(gap))) return null
+        addRestTokenForgivenDate(gap)
+        return gap
+    }
+
+    /**
      * Parses the stored [USER_INSTRUMENTS] value. Values written by [setUserInstruments] since
      * M29 use [INSTRUMENT_DELIMITER] (report §3.3 — a comma-joined instrument name containing a
      * literal comma used to round-trip as two entries); a value still on disk from before this
@@ -155,12 +215,29 @@ class SettingsRepository(
     }
 
     /**
-     * Parses a stored vacation-date preference to [LocalDate] (M30, report §6 — was a raw
+     * Parses a stored ISO-date preference to [LocalDate] (M30, report §6 — was a raw
      * `String?` re-parsed by every consumer). An unparseable stored value degrades to `null`
-     * ("no vacation set") rather than crashing, consistent with M29's fail-safe-parsing theme.
+     * rather than crashing, consistent with M29's fail-safe-parsing theme. Originally written for
+     * the vacation date fields; the parsing logic is generic ISO-date-or-null, nothing
+     * vacation-specific about it.
      */
-    private fun parseVacationDate(raw: String?): LocalDate? =
+    private fun parseOptionalDate(raw: String?): LocalDate? =
         raw?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /**
+     * Parses [REST_TOKEN_FORGIVEN_DATES]'s comma-joined ISO-date-string encoding (M39 step 2,
+     * redesigned) — mirrors [PRACTICE_DAYS]'s plain comma-split convention rather than
+     * [USER_INSTRUMENTS]'s [INSTRUMENT_DELIMITER] one, since an ISO date string can never itself
+     * contain a comma (unlike a free-typed instrument name). An individual date entry that fails
+     * to parse (corrupt/unexpected stored value) is silently dropped rather than failing the whole
+     * read, same fail-safe-parsing theme as [parseOptionalDate].
+     */
+    private fun parseForgivenDates(raw: String?): Set<LocalDate> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(",")
+            .mapNotNull { entry -> runCatching { LocalDate.parse(entry.trim()) }.getOrNull() }
+            .toSet()
+    }
 
     // -------------------------------------------------------------------------
     // Setters
@@ -338,7 +415,9 @@ class SettingsRepository(
      * which triggers exactly one recalculation itself after this returns — going through the
      * individual `setX` methods instead would fire a recalculation per notifying setter.
      * [ONBOARDING_COMPLETE] is intentionally left untouched: a device that can perform an import
-     * has already completed onboarding.
+     * has already completed onboarding. [REST_TOKEN_FORGIVEN_DATES] is likewise deliberately
+     * left untouched (device-local, like [POST_EVENT_RESOLVED_SETLIST_IDS]) — a restored device
+     * gets a fresh rest-token forgiveness history rather than inheriting the backup device's.
      */
     suspend fun applyImportedSettings(
         practiceDays: Set<DayOfWeek>,

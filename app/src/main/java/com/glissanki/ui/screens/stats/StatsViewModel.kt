@@ -11,6 +11,7 @@ import com.glissanki.domain.model.SongStatus
 import com.glissanki.domain.usecase.DayBucket
 import com.glissanki.domain.usecase.InstrumentTotal
 import com.glissanki.domain.usecase.MasterySparkline
+import com.glissanki.domain.usecase.RestTokenLogic
 import com.glissanki.domain.usecase.SongTotal
 import com.glissanki.domain.usecase.StatsAggregator
 import com.glissanki.domain.usecase.StreakCalculator
@@ -38,6 +39,8 @@ data class StatsUiState(
     val totalSessions: Int,
     val currentStreak: Int,
     val longestStreak: Int,
+    /** Rest tokens available this week (M39 step 2) — 0 or 1, see [RestTokenLogic]. */
+    val restTokensAvailable: Int,
     val activeCount: Int,
     val retiredCount: Int,
     val weekly: List<WeeklyBucket>,
@@ -57,6 +60,7 @@ data class StatsUiState(
             totalSessions = 0,
             currentStreak = 0,
             longestStreak = 0,
+            restTokensAvailable = 0,
             activeCount = 0,
             retiredCount = 0,
             weekly = emptyList(),
@@ -110,17 +114,39 @@ class StatsViewModel(
         val songsById = songs.associateBy { it.id }
         val practicedDates = logs.map { it.practiceDate }.toSet()
 
+        // M39 step 2 (redesigned) — same "displayed streak reads forgivenGapDates straight from
+        // settings; separately detect + grant any newly-forgivable gap" pattern as
+        // TodayViewModel.streak/restTokensAvailable; see those properties' kdocs for the full
+        // rationale (RestTokenLogic's kdoc explains why this must be a durable per-date fact
+        // rather than a decaying weekly flag, and why the grant is bounded to the CURRENT week's
+        // gap only). The detect-and-grant sequence itself lives in
+        // SettingsRepository.grantRestTokenIfEligible — shared with TodayViewModel.streak rather
+        // than duplicated here.
+        val currentStreak = StreakCalculator.currentStreak(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            forgivenGapDates = settings.restTokenForgivenDates,
+        )
+        val grantedGap = settingsRepository.grantRestTokenIfEligible(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            existingForgivenDates = settings.restTokenForgivenDates,
+        )
+        val tokenAvailableForGap = grantedGap != null
+
         StatsUiState(
             totalMinutes = logs.sumOf { it.durationMinutes },
             totalSessions = logs.size,
-            currentStreak = StreakCalculator.currentStreak(
-                practicedDates = practicedDates,
-                practiceDays = settings.practiceDays,
-                today = today,
-                vacationEnabled = settings.vacationModeEnabled,
-                vacationStart = settings.vacationStartDate,
-                vacationEnd = settings.vacationEndDate,
-            ),
+            currentStreak = currentStreak,
+            restTokensAvailable = if (tokenAvailableForGap) 1 else 0,
             longestStreak = StreakCalculator.longestStreak(
                 practicedDates = practicedDates,
                 practiceDays = settings.practiceDays,

@@ -25,6 +25,7 @@ import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
+import com.glissanki.domain.usecase.RestTokenLogic
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.domain.usecase.TempoMilestoneCrossing
 import com.glissanki.ui.common.ActionSnackbar
@@ -139,6 +140,19 @@ class TodayViewModel(
     /**
      * Current practice streak — consecutive scheduled practice days (per settings) with ≥1 log.
      * Non-practice and vacation days are skipped; today unpracticed does not break the streak.
+     *
+     * M39 step 2 (redesigned) — the displayed value is simply [StreakCalculator.currentStreak]
+     * with [Settings.restTokenForgivenDates] passed straight through as `forgivenGapDates`; no
+     * dual "with/without token" computation needed anymore (see [RestTokenLogic]'s kdoc for why
+     * the earlier weekly-counter design was self-defeating). Separately, this also detects and
+     * grants a NEW forgivable gap (if any) via [SettingsRepository.grantRestTokenIfEligible] — a
+     * durable, one-time grant, bounded to at most the CURRENT week's gap (see
+     * [RestTokenLogic.findGapNeedingForgiveness]'s kdoc: this bound is what prevents this
+     * `combine` block re-running on every grant — since granting writes to `settings`, which this
+     * block observes — from cascading through the user's entire historical gap backlog in one
+     * burst). The NEXT `settings` emission then includes the granted date in
+     * `restTokenForgivenDates`, so this same `currentStreak` call naturally (and permanently)
+     * reports the longer, forgiven streak from then on — no reversion.
      */
     val streak: StateFlow<Int> = combine(
         practiceLogRepository.observeAllLogs,
@@ -146,14 +160,58 @@ class TodayViewModel(
         today,
     ) { logs, settings, today ->
         val practicedDates = logs.map { it.practiceDate }.toSet()
-        StreakCalculator.currentStreak(
+        val displayedStreak = StreakCalculator.currentStreak(
             practicedDates = practicedDates,
             practiceDays = settings.practiceDays,
             today = today,
             vacationEnabled = settings.vacationModeEnabled,
             vacationStart = settings.vacationStartDate,
             vacationEnd = settings.vacationEndDate,
+            forgivenGapDates = settings.restTokenForgivenDates,
         )
+        settingsRepository.grantRestTokenIfEligible(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            existingForgivenDates = settings.restTokenForgivenDates,
+        )
+        displayedStreak
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = 0,
+    )
+
+    /**
+     * Rest tokens available this week (0 or 1) — surfaced next to the streak flame chip (M39
+     * step 2) so the user can see a safety net exists before they need it. 1 iff there is
+     * currently a gap that COULD be forgiven ([RestTokenLogic.findGapNeedingForgiveness] is
+     * non-null) AND a token can still be granted for that gap's week
+     * ([RestTokenLogic.canGrantTokenForWeek]) — i.e. a token hasn't already been spent this week
+     * and there's something for it to do. Otherwise 0 (including the case where a token was
+     * already spent this week, or there's no gap in the streak at all right now).
+     */
+    val restTokensAvailable: StateFlow<Int> = combine(
+        practiceLogRepository.observeAllLogs,
+        settingsRepository.settings,
+        today,
+    ) { logs, settings, today ->
+        val practicedDates = logs.map { it.practiceDate }.toSet()
+        val gapNeedingForgiveness = RestTokenLogic.findGapNeedingForgiveness(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            existingForgivenDates = settings.restTokenForgivenDates,
+        )
+        val available = gapNeedingForgiveness != null &&
+            RestTokenLogic.canGrantTokenForWeek(settings.restTokenForgivenDates, RestTokenLogic.weekStartOf(gapNeedingForgiveness))
+        if (available) 1 else 0
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

@@ -17,12 +17,19 @@ import java.time.LocalDate
  */
 object StreakCalculator {
 
-    /** Outcome of classifying a single calendar day while walking backward for a streak. */
-    private enum class DayResult { COUNTED, GAP, SKIP }
+    /**
+     * Outcome of classifying a single calendar day while walking backward for a streak.
+     *
+     * Visibility is `internal` (not `private`) so [RestTokenLogic.findGapNeedingForgiveness] can
+     * share [classifyDay] instead of duplicating this classification a third time (M39 step 2
+     * redesign) — see that function's kdoc.
+     */
+    internal enum class DayResult { COUNTED, GAP, SKIP }
 
     /**
      * Classifies [date] for streak purposes, shared by [currentStreak] and [longestStreak]
-     * (the two functions previously duplicated this ~90% verbatim).
+     * (the two functions previously duplicated this ~90% verbatim) and, since the M39 step 2
+     * redesign, also by [RestTokenLogic.findGapNeedingForgiveness].
      *
      * - Vacation day: [DayResult.COUNTED] if it was practiced — practicing through vacation now
      *   credits the streak (report §2.1 item 6: previously the vacation check ran before the
@@ -33,7 +40,7 @@ object StreakCalculator {
      *   [today] and not yet practiced (the streak isn't broken until midnight passes);
      *   otherwise [DayResult.GAP] — a missed scheduled day.
      */
-    private fun classifyDay(
+    internal fun classifyDay(
         date: LocalDate,
         practicedDates: Set<LocalDate>,
         practiceDays: Set<DayOfWeek>,
@@ -70,6 +77,19 @@ object StreakCalculator {
      * @param vacationEnabled whether vacation mode is active.
      * @param vacationStart inclusive start of the vacation range, or null when not set.
      * @param vacationEnd inclusive end of the vacation range, or null when not set.
+     * @param forgivenGapDates (M39 step 2 — "rest token" streak forgiveness, redesigned) the set
+     *   of dates that have been permanently forgiven by a spent rest token, persisted via
+     *   [com.glissanki.data.settings.SettingsRepository.addRestTokenForgivenDate] and read back
+     *   from [com.glissanki.domain.model.Settings.restTokenForgivenDates]. Defaults to `emptySet()`
+     *   so every pre-existing call site is source-compatible and behaves exactly as before. When
+     *   the walk reaches a [DayResult.GAP] whose date is in this set, it is treated exactly like
+     *   [DayResult.SKIP]: neutral, doesn't extend the streak but doesn't break it either. This is a
+     *   pure set-membership check — no counter, no consumption — so re-walking with the same
+     *   [forgivenGapDates] always reproduces the same result. (The previous `Int` token-count
+     *   design was self-defeating: forgiveness was represented as a transient "available this
+     *   week" flag that flipped to unavailable the instant it was spent, so the very next
+     *   recomputation un-forgave the same historical gap and reverted the streak. Representing
+     *   forgiveness as a durable fact about a specific date fixes that.)
      */
     fun currentStreak(
         practicedDates: Set<LocalDate>,
@@ -78,6 +98,7 @@ object StreakCalculator {
         vacationEnabled: Boolean,
         vacationStart: LocalDate?,
         vacationEnd: LocalDate?,
+        forgivenGapDates: Set<LocalDate> = emptySet(),
     ): Int {
         val earliest = practicedDates.minOrNull() ?: return 0
         var streak = 0
@@ -86,7 +107,11 @@ object StreakCalculator {
             when (classifyDay(date, practicedDates, practiceDays, today, vacationEnabled, vacationStart, vacationEnd)) {
                 DayResult.COUNTED -> streak++
                 DayResult.SKIP -> { /* neutral — keep walking */ }
-                DayResult.GAP -> return streak
+                DayResult.GAP -> if (date in forgivenGapDates) {
+                    // Forgiven — neutral, same as SKIP: keep walking without breaking the streak.
+                } else {
+                    return streak
+                }
             }
             date = date.minusDays(1)
         }

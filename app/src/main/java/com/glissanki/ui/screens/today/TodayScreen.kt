@@ -164,6 +164,7 @@ fun TodayScreen(
     viewModel: TodayViewModel = viewModel(factory = TodayViewModel.Factory),
 ) {
     val streak by viewModel.streak.collectAsStateWithLifecycle()
+    val restTokensAvailable by viewModel.restTokensAvailable.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
@@ -252,6 +253,18 @@ fun TodayScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.today_title)) },
                 actions = {
+                    // M39 step 2 — rest-token indicator sits alongside the flame chip, same
+                    // "small text, only shown when non-zero" treatment as the streak itself.
+                    if (restTokensAvailable > 0) {
+                        val tokenDescription = stringResource(R.string.today_rest_token_description, restTokensAvailable)
+                        Text(
+                            text = stringResource(R.string.today_rest_token_indicator, restTokensAvailable),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .padding(end = Spacing.xs)
+                                .clearAndSetSemantics { contentDescription = tokenDescription },
+                        )
+                    }
                     if (streak > 0) {
                         val streakDescription = stringResource(R.string.today_streak_days_description, streak)
                         Text(

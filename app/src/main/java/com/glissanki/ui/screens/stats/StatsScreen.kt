@@ -248,6 +248,15 @@ private fun SummarySection(uiState: StatsUiState) {
             label = stringResource(R.string.stats_longest_streak_label),
             value = pluralStringResource(R.plurals.stats_streak_days, uiState.longestStreak, uiState.longestStreak),
         )
+        // M39 step 2 — rest-token-remaining indicator, only shown when one is available so it
+        // doesn't clutter the summary in the (currently unreachable, since the weekly cap is 1)
+        // zero case any more than a plain "0" would.
+        if (uiState.restTokensAvailable > 0) {
+            MetricRow(
+                label = stringResource(R.string.stats_rest_tokens_label),
+                value = "${uiState.restTokensAvailable}",
+            )
+        }
         MetricRow(
             label = stringResource(R.string.stats_active_songs_label),
             value = "${uiState.activeCount}",

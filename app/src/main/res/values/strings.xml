@@ -75,6 +75,8 @@
     <string name="today_title">Today</string>
     <string name="today_streak_flame">🔥 %1$d</string>
     <string name="today_streak_days_description">%1$d-day streak</string>
+    <string name="today_rest_token_indicator">🛡️ %1$d</string>
+    <string name="today_rest_token_description">%1$d rest token available this week — forgives one missed practice day without breaking your streak</string>
     <string name="today_timer_active_title">Timer already active</string>
     <string name="today_timer_active_body">A practice timer is already running. Cancel it and start a new one?</string>
     <string name="today_timer_active_confirm">Cancel timer &amp; start</string>
@@ -291,6 +293,7 @@
     <string name="stats_total_sessions_label">Total sessions</string>
     <string name="stats_current_streak_label">Current streak</string>
     <string name="stats_longest_streak_label">Longest streak</string>
+    <string name="stats_rest_tokens_label">Rest tokens this week</string>
     <string name="stats_active_songs_label">Active songs</string>
     <string name="stats_retired_songs_label">Retired songs</string>
 

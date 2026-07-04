@@ -323,4 +323,45 @@ class SettingsRepositoryTest {
         repo.addPostEventResolvedSetlistId("setlist-1")
         assertEquals(setOf("setlist-1"), repo.postEventResolvedSetlistIds.first())
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Rest token forgiven dates (M39 step 2, redesigned — a durable set of forgiven gap dates
+    // rather than a decaying weekly boolean; see RestTokenLogic's kdoc for the full rationale)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `restTokenForgivenDates is empty by default`() = testScope.runTest {
+        assertEquals(emptySet<LocalDate>(), repo.settings.first().restTokenForgivenDates)
+    }
+
+    @Test
+    fun `addRestTokenForgivenDate round-trips a single date`() = testScope.runTest {
+        val date = LocalDate.of(2026, 6, 22)
+        repo.addRestTokenForgivenDate(date)
+        assertEquals(setOf(date), repo.settings.first().restTokenForgivenDates)
+    }
+
+    @Test
+    fun `addRestTokenForgivenDate accumulates across multiple weeks rather than replacing`() = testScope.runTest {
+        val first = LocalDate.of(2026, 6, 15)
+        val second = LocalDate.of(2026, 6, 22)
+        repo.addRestTokenForgivenDate(first)
+        repo.addRestTokenForgivenDate(second)
+        assertEquals(setOf(first, second), repo.settings.first().restTokenForgivenDates)
+    }
+
+    @Test
+    fun `addRestTokenForgivenDate is idempotent for a repeated date`() = testScope.runTest {
+        val date = LocalDate.of(2026, 6, 22)
+        repo.addRestTokenForgivenDate(date)
+        repo.addRestTokenForgivenDate(date)
+        assertEquals(setOf(date), repo.settings.first().restTokenForgivenDates)
+    }
+
+    @Test
+    fun `empty forgiven-dates set round-trips to empty after clearing has never happened`() = testScope.runTest {
+        // No forgiven dates ever added — confirms the encode/decode path doesn't choke on an
+        // absent preference key (distinguishing "never written" from "written as empty string").
+        assertEquals(emptySet<LocalDate>(), repo.settings.first().restTokenForgivenDates)
+    }
 }

@@ -280,6 +280,7 @@
     <string name="stats_empty_title">No practice data yet</string>
     <string name="stats_empty_body">Complete your first practice session and your stats will appear here.</string>
     <string name="stats_summary_header">Summary</string>
+    <string name="stats_heatmap_header">Practice heatmap — last 90 days</string>
     <string name="stats_time_header">Practice time — last 12 weeks</string>
     <string name="stats_sessions_header">Sessions — last 12 weeks</string>
     <string name="stats_by_song_header">Practice time by song</string>

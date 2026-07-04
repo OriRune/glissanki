@@ -1,7 +1,9 @@
 package com.glissanki.ui.screens.stats
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.glissanki.R
 import com.glissanki.ui.components.GlissankiCard
 import com.glissanki.ui.components.GlissankiCardEmphasis
@@ -45,6 +50,7 @@ import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
 import androidx.compose.ui.text.TextStyle
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
+import com.glissanki.domain.usecase.DayBucket
 import com.glissanki.domain.usecase.InstrumentTotal
 import com.glissanki.domain.usecase.MasterySparkline
 import com.glissanki.domain.usecase.SongTotal
@@ -66,6 +72,8 @@ private val weekLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
  *
  * Displays:
  * - Summary metrics: total time, sessions, current/longest streak, active/retired song counts.
+ * - Practice heatmap (last 90 days, day-level grid) — a glanceable overview, so it's placed
+ *   right after Summary and before the more detailed weekly charts.
  * - Practice time and session-count bar charts (last 12 weeks, weekly buckets).
  * - Practice time by song (horizontal bar list) and by instrument (bar chart).
  * - Mastery-level sparkline per song (line chart).
@@ -127,6 +135,15 @@ private fun StatsContent(uiState: StatsUiState) {
             ) {
                 SummarySection(uiState = uiState)
             }
+        }
+
+        // ── Practice heatmap ─────────────────────────────────────────────────
+        // Placed right after Summary: it's a glanceable overview (like the summary metrics)
+        // rather than a detailed breakdown, so it belongs ahead of the weekly charts/by-song/
+        // by-instrument sections that require more reading.
+        if (uiState.daily.isNotEmpty()) {
+            item(key = "section_heatmap") { SectionHeader(stringResource(R.string.stats_heatmap_header)) }
+            item(key = "chart_heatmap") { PracticeHeatmap(buckets = uiState.daily) }
         }
 
         // ── Practice time over time ──────────────────────────────────────────
@@ -308,6 +325,67 @@ private fun WeeklyChart(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+    )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Practice heatmap (day-level, GitHub-style grid)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Number of intensity levels the heatmap distinguishes, beyond "no practice". */
+private const val HeatmapIntensityLevels = 4
+
+private val heatmapCellSize = 12.dp
+
+/**
+ * GitHub-style practice heatmap: a column of week-rows, each row a row of day-cells.
+ * Cell color intensity is scaled by that day's minutes relative to the max minutes in
+ * [buckets] — [HeatmapIntensityLevels] discrete buckets rather than a continuous gradient,
+ * since a handful of shades is plenty to eyeball "practiced a lot" vs "practiced a little"
+ * vs "didn't practice".
+ *
+ * Rows are chronological top-to-bottom, oldest week first, exactly 7 days per row (except
+ * possibly the last, since 90 days isn't an exact multiple of 7) — this doesn't align rows to
+ * calendar Mondays, only to [buckets]' own oldest-first order.
+ */
+@Composable
+private fun PracticeHeatmap(buckets: List<DayBucket>, modifier: Modifier = Modifier) {
+    if (buckets.isEmpty()) return
+    val maxMinutes = buckets.maxOf { it.minutes }.coerceAtLeast(1)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        buckets.chunked(7).forEach { week ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                week.forEach { day -> HeatmapCell(day = day, maxMinutes = maxMinutes) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeatmapCell(day: DayBucket, maxMinutes: Int) {
+    val intensity = when {
+        day.minutes <= 0 -> 0
+        else -> {
+            val ratio = day.minutes.toFloat() / maxMinutes
+            (ratio * HeatmapIntensityLevels).toInt().coerceIn(1, HeatmapIntensityLevels)
+        }
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val color = if (intensity == 0) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        primary.copy(alpha = intensity.toFloat() / HeatmapIntensityLevels)
+    }
+    Box(
+        modifier = Modifier
+            .size(heatmapCellSize)
+            .background(color = color, shape = RoundedCornerShape(2.dp)),
     )
 }
 

@@ -53,12 +53,12 @@ killed).
 
 ## Milestone 39 — Engagement & Glanceability
 
-Branch: `feat/m39-engagement-glanceability` (off M38 tip, TBD). Full step detail in
-`docs/M39_M40_Phases.md`.
+Branch: `feat/m39-engagement-glanceability` (off `feat/m38-tempo-metronome` @ `3a437b7`). Full step
+detail in `docs/M39_M40_Phases.md`.
 
 | Step | Description | Status | Commit |
 |---|---|---|---|
-| 1 | Heatmap: day-level aggregation + Stats screen section | pending | |
+| 1 | Heatmap: day-level aggregation + Stats screen section | done | (pending commit) |
 | 2 | Streak forgiveness: rest token | pending | |
 | 3 | Notification actions: "Open timer" | pending | |
 | 4 | Notification actions: "Mark practiced" + shared deep-link plumbing | pending | |

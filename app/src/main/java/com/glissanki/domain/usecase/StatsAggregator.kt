@@ -26,6 +26,17 @@ data class WeeklyBucket(
 )
 
 /**
+ * One day-level bucket for a practice heatmap.
+ *
+ * @param date The calendar date this bucket represents.
+ * @param minutes Sum of [PracticeLog.durationMinutes] for logs on this date.
+ */
+data class DayBucket(
+    val date: LocalDate,
+    val minutes: Int,
+)
+
+/**
  * Aggregated practice time for a single song.
  *
  * @param songId Corresponds to [Song.id].
@@ -115,6 +126,37 @@ object StatsAggregator {
                 totalMinutes = minutes,
                 sessionCount = count,
             )
+        }
+    }
+
+    /**
+     * Returns [days] daily practiced-minutes buckets ending with [today] (inclusive), oldest first.
+     *
+     * Empty days are included as zero-value entries so a heatmap always displays [days]
+     * gap-free cells. Logs before the window start (or, defensively, after [today]) are ignored —
+     * mirrors [weeklyBuckets]'s "discard anything outside the window" behavior.
+     *
+     * @param logs All practice logs to aggregate (any date range; older ones are discarded).
+     * @param today The reference date; the window ends here.
+     * @param days Number of days to include (default 90 ≈ 3 months — close to [weeklyBuckets]'s
+     *   own 12-week ≈ 84-day default).
+     */
+    fun dailyPracticeMinutes(
+        logs: List<PracticeLog>,
+        today: LocalDate,
+        days: Int = 90,
+    ): List<DayBucket> {
+        val windowStart = today.minusDays((days - 1).toLong())
+
+        val byDate = mutableMapOf<LocalDate, Int>()
+        for (log in logs) {
+            if (log.practiceDate.isBefore(windowStart) || log.practiceDate.isAfter(today)) continue
+            byDate[log.practiceDate] = (byDate[log.practiceDate] ?: 0) + log.durationMinutes
+        }
+
+        return (0 until days).map { i ->
+            val date = windowStart.plusDays(i.toLong())
+            DayBucket(date = date, minutes = byDate[date] ?: 0)
         }
     }
 

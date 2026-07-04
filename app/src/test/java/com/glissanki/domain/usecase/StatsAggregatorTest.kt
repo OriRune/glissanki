@@ -177,6 +177,60 @@ class StatsAggregatorTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // dailyPracticeMinutes
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `dailyPracticeMinutes returns 90 all-zero buckets for empty log list`() {
+        val buckets = StatsAggregator.dailyPracticeMinutes(emptyList(), TODAY)
+        assertEquals(90, buckets.size)
+        assertTrue(buckets.all { it.minutes == 0 })
+    }
+
+    @Test
+    fun `dailyPracticeMinutes date range is oldest to newest inclusive of today`() {
+        val buckets = StatsAggregator.dailyPracticeMinutes(emptyList(), TODAY, days = 90)
+        assertEquals(TODAY.minusDays(89), buckets.first().date)
+        assertEquals(TODAY, buckets.last().date)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes single day with logs sums correctly and other days stay zero`() {
+        val l = log(practiceDate = TODAY, durationMinutes = 45)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l), TODAY)
+        assertEquals(45, buckets.last().minutes)
+        assertTrue(buckets.dropLast(1).all { it.minutes == 0 })
+    }
+
+    @Test
+    fun `dailyPracticeMinutes multiple logs on the same day sum correctly`() {
+        val l1 = log(id = "a", practiceDate = TODAY, durationMinutes = 20)
+        val l2 = log(id = "b", practiceDate = TODAY, durationMinutes = 25)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l1, l2), TODAY)
+        assertEquals(45, buckets.last().minutes)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes gap days between practiced days show zero`() {
+        val recent = log(id = "a", practiceDate = TODAY, durationMinutes = 10)
+        val threeDaysAgo = log(id = "b", practiceDate = TODAY.minusDays(3), durationMinutes = 30)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(recent, threeDaysAgo), TODAY)
+        assertEquals(10, buckets.last().minutes)
+        assertEquals(30, buckets[buckets.size - 1 - 3].minutes)
+        // The gap days (offsets 1 and 2 back from today) are zero.
+        assertEquals(0, buckets[buckets.size - 2].minutes)
+        assertEquals(0, buckets[buckets.size - 3].minutes)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes log older than the window is excluded`() {
+        val oldDate = TODAY.minusDays(90) // exactly 90 days back — outside a 90-day inclusive window
+        val l = log(practiceDate = oldDate, durationMinutes = 60)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l), TODAY)
+        assertTrue(buckets.all { it.minutes == 0 })
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // bySong
     // ─────────────────────────────────────────────────────────────────────────
 

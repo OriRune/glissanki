@@ -8,6 +8,7 @@ import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
+import com.glissanki.domain.usecase.DayBucket
 import com.glissanki.domain.usecase.InstrumentTotal
 import com.glissanki.domain.usecase.MasterySparkline
 import com.glissanki.domain.usecase.SongTotal
@@ -30,6 +31,7 @@ import java.time.LocalDate
  *
  * [hasLogs] drives the empty-state gate — false until at least one practice log exists.
  * [weekly] is always exactly 12 entries (zero-filled weeks included) once data arrives.
+ * [daily] is always exactly 90 entries (zero-filled days included) once data arrives.
  */
 data class StatsUiState(
     val totalMinutes: Int,
@@ -39,6 +41,7 @@ data class StatsUiState(
     val activeCount: Int,
     val retiredCount: Int,
     val weekly: List<WeeklyBucket>,
+    val daily: List<DayBucket>,
     val bySong: List<SongTotal>,
     val byInstrument: List<InstrumentTotal>,
     val mastery: List<MasterySparkline>,
@@ -57,6 +60,7 @@ data class StatsUiState(
             activeCount = 0,
             retiredCount = 0,
             weekly = emptyList(),
+            daily = emptyList(),
             bySong = emptyList(),
             byInstrument = emptyList(),
             mastery = emptyList(),
@@ -128,6 +132,7 @@ class StatsViewModel(
             activeCount = songs.count { it.status == SongStatus.ACTIVE },
             retiredCount = songs.count { it.status == SongStatus.RETIRED },
             weekly = StatsAggregator.weeklyBuckets(logs, today),
+            daily = StatsAggregator.dailyPracticeMinutes(logs, today),
             bySong = StatsAggregator.bySong(logs, songsById),
             byInstrument = StatsAggregator.byInstrument(logs, songsById),
             mastery = StatsAggregator.masterySparklines(masteryHistory, songs),

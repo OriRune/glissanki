@@ -417,6 +417,7 @@ private fun DayPage(
                 onNotesChange = viewModel.completionForm::setNotes,
                 onMasteryChange = viewModel.completionForm::setMastery,
                 onNeedsMoreFrequentPracticeChange = viewModel.completionForm::setNeedsMoreFrequentPractice,
+                onAchievedTempoChange = viewModel.completionForm::setAchievedTempoBpm,
                 onConfirm = { viewModel.confirmCompletion() },
                 onDismiss = { viewModel.dismissCompletion() },
             )

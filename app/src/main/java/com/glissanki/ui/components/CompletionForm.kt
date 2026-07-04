@@ -35,6 +35,10 @@ class CompletionForm {
         /** Display-only section name, resolved once at [open] time. Null when [sectionId] is
          * null, or when the section couldn't be resolved (e.g. retired after scheduling). */
         val sectionName: String? = null,
+        /** User-recorded tempo achieved during this session, in BPM (M38). Null means "not
+         * recorded" — genuinely per-slot, since two sections of the same song can be practiced
+         * at different tempos in the same session (unlike NMFP, which is song-level). */
+        val achievedTempoBpm: Int? = null,
     )
 
     data class CompletionFormState(
@@ -95,6 +99,14 @@ class CompletionForm {
         updateSlot(songId, sectionId) { it.copy(mastery = mastery) }
 
     /**
+     * Achieved tempo is genuinely per-slot (unlike NMFP) — two sections of the same song can be
+     * practiced at different tempos in the same session, so this only touches the matching
+     * `(songId, sectionId)` slot, mirroring [setNotes]/[setRating]/[setMastery].
+     */
+    fun setAchievedTempoBpm(songId: String, sectionId: String?, value: Int?) =
+        updateSlot(songId, sectionId) { it.copy(achievedTempoBpm = value) }
+
+    /**
      * NMFP is a song-level flag (there is no per-[Section] counterpart) — a section-split task
      * (M37c) has multiple slots sharing one [songId], and this must update ALL of them so they
      * stay identical by construction. This is deliberately unlike [setRating]/[setNotes]/
@@ -122,6 +134,7 @@ class CompletionForm {
                 masteryLevelAfter = slot.mastery,
                 needsMoreFrequentPractice = slot.needsMoreFrequentPractice,
                 sectionId = slot.sectionId,
+                achievedTempoBpm = slot.achievedTempoBpm,
             )
         }
 

@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -323,6 +324,47 @@ class CompletePracticeSessionUseCaseTest {
 
         val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
         assertEquals(MasteryLevel.AT_TEMPO_WITH_REFERENCE, log.masteryLevelBefore)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Achieved tempo (M38 Step 3) — pure data field, no mastery/scheduling interaction
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_withAchievedTempo_persistsItOnTheLog() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                    needsMoreFrequentPractice = false,
+                    achievedTempoBpm = 96,
+                )
+            ),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(96, log.achievedTempoBpm)
+    }
+
+    @Test
+    fun completeScheduled_withoutAchievedTempo_persistsNull() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertNull(log.achievedTempoBpm)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

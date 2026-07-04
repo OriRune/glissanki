@@ -26,6 +26,7 @@ interface PracticeLogRepository {
         wasScheduled: Boolean,
         scheduledTaskId: String? = null,
         sectionId: String? = null,
+        achievedTempoBpm: Int? = null,
     ): String
 
     suspend fun getAllLogs(): List<PracticeLog>

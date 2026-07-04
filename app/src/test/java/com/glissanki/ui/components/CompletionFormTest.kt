@@ -282,6 +282,54 @@ class CompletionFormTest {
         assertFalse(slots.single { it.songId == "s2" }.needsMoreFrequentPractice)
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // M38 Step 3 — achieved tempo (genuinely per-slot, unlike NMFP)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun setAchievedTempoBpm_updatesOnlyTargetedSlot() {
+        // Unlike NMFP (song-level, always updates every slot sharing a songId), achieved tempo
+        // is genuinely per-slot — two sections of the same song can be practiced at different
+        // tempos in the same session. This guards against a future regression toward the NMFP
+        // pattern.
+        val form = CompletionForm()
+        val t = taskWithSlots(
+            slots = listOf(
+                ScheduledTaskSong(taskId = "t1", songId = "s1", allocatedMinutes = 10, displayOrder = 0, sectionId = "sec-a"),
+                ScheduledTaskSong(taskId = "t1", songId = "s1", allocatedMinutes = 15, displayOrder = 1, sectionId = "sec-b"),
+            ),
+        )
+        form.open(
+            t,
+            mapOf("s1" to song(id = "s1")),
+            mapOf("s1" to listOf(section(id = "sec-a"), section(id = "sec-b"))),
+        )
+
+        form.setAchievedTempoBpm("s1", "sec-a", 96)
+
+        val slots = form.state.value!!.slots
+        assertEquals(96, slots.single { it.sectionId == "sec-a" }.achievedTempoBpm)
+        assertNull(slots.single { it.sectionId == "sec-b" }.achievedTempoBpm)
+    }
+
+    @Test
+    fun toInputs_carriesAchievedTempoBpmThrough() {
+        val form = CompletionForm()
+        form.open(task(songIds = listOf("s1")), mapOf("s1" to song(id = "s1")))
+
+        form.setAchievedTempoBpm("s1", null, 120)
+
+        assertEquals(120, form.toInputs().single().achievedTempoBpm)
+    }
+
+    @Test
+    fun toInputs_achievedTempoBpmDefaultsToNull() {
+        val form = CompletionForm()
+        form.open(task(songIds = listOf("s1")), mapOf("s1" to song(id = "s1")))
+
+        assertNull(form.toInputs().single().achievedTempoBpm)
+    }
+
     @Test
     fun dismiss_closesFormAndClearsCurrentTask() {
         val form = CompletionForm()

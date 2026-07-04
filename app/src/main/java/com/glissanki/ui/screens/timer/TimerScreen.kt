@@ -88,6 +88,7 @@ fun TimerScreen(
                     onNotesChange = viewModel.completionForm::setNotes,
                     onMasteryChange = viewModel.completionForm::setMastery,
                     onNeedsMoreFrequentPracticeChange = viewModel.completionForm::setNeedsMoreFrequentPractice,
+                    onAchievedTempoChange = viewModel.completionForm::setAchievedTempoBpm,
                     onConfirm = { viewModel.completeScheduled() },
                     onDismiss = { viewModel.dismissCompletion() },
                 )

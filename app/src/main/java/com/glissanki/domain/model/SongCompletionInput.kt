@@ -16,4 +16,7 @@ data class SongCompletionInput(
     val needsMoreFrequentPractice: Boolean,
     /** The section this input targets (M37c), or null for a whole-song slot. */
     val sectionId: String? = null,
+    /** User-recorded tempo achieved during this session, in BPM (M38). Null means "not recorded".
+     * See [com.glissanki.domain.model.PracticeLog.achievedTempoBpm]. */
+    val achievedTempoBpm: Int? = null,
 )

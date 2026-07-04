@@ -116,6 +116,7 @@ class PracticeLogRepository(
         wasScheduled: Boolean,
         scheduledTaskId: String?,
         sectionId: String?,
+        achievedTempoBpm: Int?,
     ): String {
         val id = newId()
         val timestamp = now()
@@ -138,6 +139,7 @@ class PracticeLogRepository(
                     scheduledTaskId = scheduledTaskId,
                     createdAt = timestamp.toEpochMilli(),
                     updatedAt = timestamp.toEpochMilli(),
+                    achievedTempoBpm = achievedTempoBpm,
                 )
             )
 

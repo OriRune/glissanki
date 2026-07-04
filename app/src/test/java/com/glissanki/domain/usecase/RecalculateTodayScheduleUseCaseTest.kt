@@ -181,6 +181,7 @@ private class FakePracticeLogRepositoryForRecalc : PracticeLogRepository {
         wasScheduled: Boolean,
         scheduledTaskId: String?,
         sectionId: String?,
+        achievedTempoBpm: Int?,
     ): String = "unused"
 
     override suspend fun getAllLogs(): List<com.glissanki.domain.model.PracticeLog> = emptyList()

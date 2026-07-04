@@ -93,6 +93,7 @@ class CompletePracticeSessionUseCase(
                 wasScheduled = true,
                 scheduledTaskId = task.id,
                 sectionId = slot.sectionId,
+                achievedTempoBpm = input.achievedTempoBpm,
             )
             // Update NMFP only when changed; re-fetch so song.masteryLevel == input.masteryLevelAfter.
             if (input.needsMoreFrequentPractice != song.needsMoreFrequentPractice) {

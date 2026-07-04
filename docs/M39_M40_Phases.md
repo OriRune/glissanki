@@ -1,0 +1,297 @@
+# Phase file — Milestone 39 & Milestone 40
+
+Same execution model as `docs/M37c_M38_Phases.md`: delegate each step to a general-purpose agent
+acting as "implementer" → verify with a general-purpose agent acting as "test-runner" (or trust
+thorough self-verification for low-risk steps) → commit. Split oversized steps into lettered
+substeps recorded back into this file. Stop and report on any contract-changing split.
+
+Research for both milestones (Explore agents against the actual current codebase, not improvised
+from the one-paragraph spec) is summarized in each milestone's "Locked design decisions" section
+below before its steps.
+
+---
+
+## Milestone 39 — Engagement & Glanceability
+
+### Research summary (confirmed this session)
+
+- **Home-screen widget (Glance)**: 100% greenfield. No Glance dependency in `libs.versions.toml`, no
+  widget code, no manifest `<receiver>` for an `AppWidgetProvider` anywhere.
+- **Notification actions**: 100% greenfield. `buildReminderNotification` (`ReminderNotifications.kt`)
+  has zero `addAction()` calls today — plain tap-to-open. Two structural precedents exist to borrow
+  from but neither does what's needed as-is: `PracticeTimerService.pauseIntent`-style
+  `PendingIntent.getService` (action buttons on a foreground-service notification) and
+  `TimerCompletionAlarmReceiver` (a `BroadcastReceiver` + manifest entry + `PendingIntent.getBroadcast`
+  precedent, but it only posts a notification today — it deliberately avoids touching `TimerController`
+  because of cold-process-restart races, per its own KDoc).
+- **Practice heatmap**: `StatsAggregator.kt` has no day-level aggregation today — `weeklyBuckets` is
+  the finest granularity. `PracticeLog.practiceDate` is already the raw data needed; a new
+  `dailyPracticeMinutes`-style pure function is needed, following `StatsAggregator`'s existing
+  "pure object, no repositories, no Android context" convention.
+- **Streak forgiveness ("rest token")**: 100% greenfield — no schema, no settings field, no UI (grep
+  for "rest token"/"restToken"/"forgiveness" found zero code hits). Streak itself is never stored —
+  `StreakCalculator` (pure object) derives it at read time from `PracticeLog.practiceDate` sets +
+  `Settings`. Two read-only UI surfaces exist today: Stats screen `SummarySection` and a Today-screen
+  flame chip (`TodayScreen.kt`, `TodayViewModel.streak: StateFlow<Int>`).
+- **Practice-session player mode**: 100% new work. `TimerController` is an app-scoped singleton
+  handling exactly ONE task per cycle (`IDLE → PREP → RUNNING ⇄ PAUSED → COMPLETED → IDLE`, no queue
+  concept at all) — `completeScheduled()` calls `resetToIdle()` which returns to standalone mode, it
+  does not advance to a next task. Nothing today captures "today's ordered queue" outside of the
+  per-`DayPage` `tasks` Flow in `TodayScreen`.
+- **Deep-linking / M25 regression class**: `MainActivity.kt` has exactly one nav-target value today
+  (`EXTRA_NAV_TARGET` / `NAV_TARGET_TIMER`), cleared via `intent.removeExtra(...)` in both `onCreate`
+  and `onNewIntent`, plus a second "consume once" layer nulling the Compose-side `pendingNavTarget`
+  after the one-shot `LaunchedEffect` fires. A widget/notification tap-through needs a NEW extra value
+  and must replicate BOTH halves of this pattern to avoid reintroducing the exact bug M25 fixed.
+- **Correction to the spec's framing**: the app does NOT use Hilt — DI is a manual `AppContainer` +
+  `glissankiViewModelFactory` pattern throughout. Any M39 work assumes this, not Hilt-injected Workers
+  (WorkManager Workers in this app reach dependencies via `applicationContext as GlissankiApplication`
+  → `.container.xRepository`, see `DailyReminderWorker`).
+
+### Locked design decisions
+
+1. **Widget data path**: the Glance widget reads via a lightweight one-shot suspend query (mirroring
+   `TodayViewModel.buildSchedulerInput`'s existing one-shot-snapshot idiom, not a live StateFlow
+   collector — Glance widgets rebuild their content on each `GlanceAppWidget.provideGlance` call, they
+   don't hold a long-lived Compose composition) directly against `AppContainer`'s repositories
+   (`ScheduleRepository`/`SongRepository`/`StreakCalculator`), reached the same way `DailyReminderWorker`
+   reaches its dependencies (`applicationContext as GlissankiApplication`).
+2. **Widget tap-through**: reuses/extends the existing `EXTRA_NAV_TARGET` mechanism — a new
+   `NAV_TARGET_COMPLETE_TASK` value plus a task-id extra, with BOTH halves of the M25 fix replicated
+   (Intent-extra clear in `onCreate`/`onNewIntent`, Compose-side one-shot consumption).
+3. **Notification actions**: "Open timer" reuses the existing tap-to-`MainActivity`-with-nav-target
+   pattern (no new receiver needed — it's just a differently-labeled action button using the same
+   `PendingIntent.getActivity` shape already used for the notification's own tap target). "Mark
+   practiced" needs a NEW `BroadcastReceiver` (a sibling to `TimerCompletionAlarmReceiver`, not a reuse
+   of it) that opens `MainActivity` with a nav-target driving straight to the completion dialog for
+   today's first pending task — NOT direct domain-logic invocation from the receiver itself (mirroring
+   `TimerCompletionAlarmReceiver`'s own documented rationale for avoiding cold-process-restart races:
+   receivers should do the minimum, hand off to the Activity/ViewModel layer for anything stateful).
+4. **Heatmap granularity**: day-level practiced-minutes buckets, going back a fixed window (90 days —
+   long enough for a meaningful GitHub-style heatmap, short enough to keep the query/render cheap;
+   revisit if the implementer finds a different existing convention for "how far back" elsewhere in
+   Stats, e.g. `weeklyBuckets`'s existing `weeks: Int = 12` default — flag if 90 days conflicts with
+   an established windowing convention rather than picking a number in isolation).
+5. **Rest token**: a new persisted `Int` setting (`restTokensRemaining`, weekly-reset — reset logic
+   lives in `StreakCalculator` or a new pure helper, NOT a scheduled job, since it's cheap to compute
+   at read time: "how many Mondays have passed since last reset" style, avoiding yet another
+   WorkManager job for something this can derive from `LocalDate.now()`). One token can be spent to
+   convert what would otherwise be a streak-breaking gap day into a `COUNTED` day in
+   `StreakCalculator.classifyDay` — this is an ADDITIVE new `DayResult` path alongside the existing
+   vacation-day handling, not a replacement for it (vacation credit and rest-token credit are
+   independent mechanisms per the spec's own wording: "vacation-aware credit already fixed in M21 —
+   surface it in the streak UI" implies M39's job re: vacation is UI-surfacing only, not logic
+   changes; rest token is the only new *logic*).
+6. **Player mode**: a new `PlayerModeController` (or extend `TimerController` — implementer's call
+   after reading `TimerController`'s exact current size/complexity; if it's already large, prefer a
+   thin wrapper that captures the day's task queue and drives `TimerController.stageTask`/`start` in
+   sequence over inlining queue logic into `TimerController` itself, to avoid bloating a class that
+   M22 already hardened carefully around FGS timing) that captures `today`'s ordered pending-task list
+   once at player-mode start, and on each `completeScheduled()`/`resetToIdle()` cycle, automatically
+   stages the next task and restarts — with new UI state for "song N of M" and suppressing the
+   normal return-to-Today-list navigation between songs.
+
+### Steps
+
+**Step 1 — Heatmap: day-level aggregation + Stats screen section**
+Files: `StatsAggregator.kt` (new `dailyPracticeMinutes(logs, today, days = 90): List<DayBucket>`,
+pure function, matches existing convention), `StatsViewModel.kt` (wire into the existing `combine`),
+`StatsScreen.kt` (new `PracticeHeatmap` composable + section, GitHub-style grid — reuse Compose
+primitives, not a new charting library dependency). Lowest-risk step, no schema change, good first
+step to build momentum before the greenfield-heavy ones.
+Acceptance: unit test for `dailyPracticeMinutes` (empty logs, single day, multi-day, gap days show
+zero); manual/visual spot-check of the rendered grid (no automated Compose UI test expected for a
+static grid, matching Stats screen's existing test coverage level).
+
+**Step 2 — Streak forgiveness: rest token**
+Files: new setting field (`SettingsDataStore`/`Settings`/`SettingsRepository` — mirror an existing
+Int setting's exact wiring), `StreakCalculator.kt` (new `DayResult`-adjacent rest-token-spend path in
+`classifyDay`, additive alongside vacation handling), Stats screen + Today screen streak UI (surface
+"tokens remaining" + vacation-aware credit, per the spec's explicit ask to surface M21's existing
+vacation credit in the UI — check current UI doesn't already show it before adding, this may be a
+smaller UI-only task than the streak-logic half).
+Acceptance: unit tests for the weekly-reset boundary (exact Monday-rollover math) and the
+token-spend-converts-a-gap-to-counted path, plus a token-exhausted case (no free pass once tokens run
+out); existing `StreakCalculator` tests (vacation-day, gap-day cases) must remain green unchanged.
+
+**Step 3 — Notification actions: "Open timer"**
+Files: `ReminderNotifications.kt` (add the action button, reusing the existing tap-to-MainActivity
+`PendingIntent.getActivity` pattern with the existing `NAV_TARGET_TIMER` value — this is UI-only,
+no new receiver).
+Acceptance: manual verification (notification actions aren't unit-testable) — confirm tapping "Open
+timer" from a real posted notification navigates to the Timer tab, matching the notification's own
+default tap behavior today (should be near-identical wiring, low risk).
+
+**Step 4 — Notification actions: "Mark practiced" + widget tap-through shared plumbing**
+Files: `MainActivity.kt` (new `NAV_TARGET_COMPLETE_TASK` value + task-id extra, replicating BOTH
+halves of the M25 intent-clear fix), new `BroadcastReceiver` (sibling to
+`TimerCompletionAlarmReceiver`, manifest `<receiver>` entry) that fires an Activity intent carrying
+the new nav-target rather than touching domain logic directly, `GlissankiApp`'s nav-target
+`LaunchedEffect` (extend to handle the new value by opening the completion dialog for the relevant
+task). This step establishes the shared "deep-link straight to a specific action" plumbing that
+Step 5 (widget) also needs — do this before the widget step, not after, so the widget can reuse it
+rather than duplicating deep-link logic.
+Acceptance: instrumented test mirroring however M25's original fix was tested (if a test exists for
+the nav-target-consumed-once behavior, extend it for the new value); manual verification that
+tapping "Mark practiced" opens the completion dialog for the right task, and that a rotation
+immediately after does NOT re-fire it (the exact M25 regression class).
+
+**Step 5 — Home-screen widget (Glance)**
+Files: add the Glance dependency (`libs.versions.toml` + `app/build.gradle.kts`), new
+`GlanceAppWidgetReceiver`/`GlanceAppWidget` classes, manifest `<receiver>` entry, widget layout
+composable (today's queue + streak), tap-through using Step 4's shared nav-target plumbing. This is
+the largest, most greenfield step in M39 — plan to split into substeps (5a: dependency + minimal
+"hello widget" skeleton that builds and installs; 5b: real data wiring; 5c: tap-through) if the
+implementer reports it's too large in one pass, per the standing splitting rule.
+Acceptance (per spec): "Widget shows live queue/streak and survives reboot; tapping a song deep-links
+correctly (no M25-style intent re-fire regressions)" — verify reboot-survival on the emulator
+(`adb reboot` or `am broadcast ACTION_BOOT_COMPLETED` simulation — check which is actually reliable
+on the target emulator before committing to a verification method).
+
+**Step 6 — Practice-session player mode**
+Files: new `PlayerModeController` (or `TimerController` extension — implementer's call per the locked
+decision above), `TimerScreen.kt`/`TimerViewModel.kt` (queue-position UI, suppressed inter-song
+navigation), `TodayScreen.kt` ("Start today's practice" entry point). Largest logic step in M39 —
+plan to split if oversized (6a: queue capture + auto-advance logic; 6b: UI for song-N-of-M + entry
+point).
+Acceptance (per spec): "Player mode completes a 3-song day end-to-end without returning to the Today
+list" — manual walkthrough with a 3-song seeded day.
+
+**Final — commit/push/memory**
+Full verification sweep, manual walkthrough of all 5 acceptance-criteria scenarios, commit series on
+`feat/m39-engagement-glanceability` (off M38's tip), push feature branch only, update
+`project_glissanki_status.md`.
+
+---
+
+## Milestone 40 — Data Tooling
+
+### Research summary (confirmed this session)
+
+- **Backup infrastructure**: `BackupRepository` has `exportBackup`/`serialize`/`parse`/`resetSchedule`/
+  `deletePracticeHistory`/`deleteAllData`/`importBackup` — no dedicated preview/peek function, but
+  **partial preview already exists** one layer up in `BackupViewModel.prepareImport(uri)` →
+  `State.AwaitingConfirmation(backup, songCount, logCount)`, shown via a `ConfirmDialog` before
+  `confirmImport()` actually wipes-and-replaces. The gap vs. the spec's exact wording ("this file: 42
+  songs, 310 logs, exported 2026-05-01 — replace your 58 songs / 512 logs?") is: (a) no `exportedAt`
+  date shown, (b) no CURRENT on-device counts shown to contrast against — only the incoming file's.
+- **SAF usage**: only single-file `CreateDocument`/`OpenDocument` pickers exist today
+  (`SettingsScreen.kt:114-120`) — no `ACTION_OPEN_DOCUMENT_TREE`, no `DocumentFile`, no persisted
+  tree-URI, no `takePersistableUriPermission` call anywhere. Auto-backup needs all of this net-new.
+- **WorkManager**: already a dependency, already used (`ReminderScheduler`/`DailyReminderWorker` —
+  exact skeleton to mirror: `CoroutineWorker` reaching deps via `applicationContext as
+  GlissankiApplication`, `PeriodicWorkRequestBuilder`, `enqueueUniquePeriodicWork` with a unique work
+  name). This is the one piece of M40 that is NOT greenfield.
+- **CSV export**: 100% greenfield, zero precedent anywhere in source.
+- **Settings screen**: existing "Data" section (`SettingsScreen.kt`, flat `DataActionRow`s: Export,
+  Import, Reset schedule, Delete history, Delete all) is where new auto-backup settings (frequency,
+  keep-last-N, chosen folder, last-backup status) would slot in as a new subsection. Two separate
+  persistence mechanisms exist and must not be conflated: general settings go through
+  `data.settings.SettingsRepository` (DataStore-backed); backup-ACTION state is `BackupViewModel`'s own
+  transient `MutableStateFlow<State>` (not persisted). New auto-backup config is persisted settings
+  (mirror `SettingsRepository`'s existing per-field setter pattern); "last backup succeeded/failed at"
+  is also plausibly a persisted DataStore field (no existing app-wide toast/banner system to reuse for
+  "silent failure surfaced in Settings" — it needs to be a piece of read state directly in the
+  Settings screen, not a transient notification).
+- **Audio recording**: 100% greenfield (task 5, stretch) — zero `MediaRecorder`/`AudioRecord` usage
+  anywhere, no attachment field on any backup DTO.
+
+### Locked design decisions
+
+1. **SAF folder persistence**: `ACTION_OPEN_DOCUMENT_TREE` picker (new) → `takePersistableUriPermission`
+  (new — nothing in this codebase does this yet, don't skip it, an un-persisted grant is lost on
+  reboot) → store the resulting tree URI string in `SettingsRepository`'s DataStore (mirroring its
+  existing string-field pattern) → `DocumentFile.fromTreeUri(...)` to create/list/delete backup files
+  inside it for daily/weekly writes and "keep last N" pruning.
+2. **WorkManager mirror**: new `AutoBackupWorker` (CoroutineWorker, same `applicationContext as
+  GlissankiApplication` dependency-reach idiom as `DailyReminderWorker`) + new `BackupScheduler`
+  (mirrors `ReminderScheduler`'s `PeriodicWorkRequestBuilder`/`enqueueUniquePeriodicWork` shape,
+  daily-or-weekly per the user's chosen frequency setting, `ExistingPeriodicWorkPolicy` re-enqueue on
+  frequency change).
+3. **Import preview upgrade**: extend the EXISTING `BackupViewModel.State.AwaitingConfirmation` (don't
+  replace it) with `exportedAt: Instant` (already on `GlissankiBackup` per every prior milestone's
+  version-bump convention — confirm it's already there, it should be) and current on-device
+  `currentSongCount`/`currentLogCount` (a cheap `songRepository`/`practiceLogRepository` count query
+  at `prepareImport` time, mirroring however `totalCount()`/similar already exists on
+  `PracticeLogRepository`). Update the `ConfirmDialog`'s copy/string resources to show both the
+  incoming file's export date and the contrast counts.
+4. **CSV export**: a new pure `CsvExporter` object (mirrors `StatsAggregator`'s "pure object, no
+  repositories" convention) taking already-loaded `List<PracticeLog>`/`List<Song>` and producing a CSV
+  string, triggered from Settings via the existing `CreateDocument` single-file picker pattern (no SAF
+  tree needed for a one-shot manual export, unlike auto-backup).
+5. **Silent-failure surfacing**: a new persisted DataStore field (`lastAutoBackupStatus`: succeeded /
+   timestamp, or failed / timestamp + a short reason string) read directly into a new Settings
+   "Auto-backup" subsection row — no new app-wide notification system invented for this.
+6. **Recording attachments (stretch, task 5)**: explicitly deferred to its own step at the END of M40,
+   after tasks 1-3 (the acceptance-criteria-bearing tasks) are done and verified — task 4 (merge mode)
+   and task 5 (recording attachments) are BOTH marked stretch/deferred in the spec itself, so they are
+   lower priority than getting auto-backup/preview/CSV solid. If time/context runs out, it is
+   acceptable to stop after Step 5 below and report M40's core (tasks 1-3) complete with tasks 4-5
+   explicitly deferred, rather than rushing greenfield audio-recording code.
+
+### Steps
+
+**Step 1 — Import preview upgrade (smallest, no new infra, do first)**
+Files: `BackupViewModel.kt` (`AwaitingConfirmation` gains `exportedAt`/current counts),
+`SettingsScreen.kt` (dialog copy), string resources. Verify `GlissankiBackup.exportedAt` already
+exists (it should, per every prior backup-version-bump milestone) before assuming it needs adding.
+Acceptance: manual verification of the upgraded confirmation dialog copy; existing
+`BackupViewModel`/`BackupRepository` tests extended if the state shape changed.
+
+**Step 2 — CSV export**
+Files: new `CsvExporter.kt` (domain or data layer, pure), `SettingsScreen.kt` (new `DataActionRow` +
+`CreateDocument` launcher, mirroring the existing JSON-export button exactly), `BackupViewModel.kt` or
+a new small `CsvExportViewModel` (implementer's call based on how much state this genuinely needs vs.
+just reusing `BackupViewModel`'s existing busy/error state shape).
+Acceptance: unit tests for `CsvExporter` (empty data, typical data, special-character escaping in
+song titles/notes — CSV quoting correctness is the main correctness risk here); manual verification
+that the exported file opens correctly in a spreadsheet-compatible viewer (or at minimum, is
+structurally valid CSV — automated round-trip-parse test is a reasonable substitute if no spreadsheet
+app is available on the emulator).
+
+**Step 3 — SAF folder picker + persisted tree URI**
+Files: `SettingsRepository.kt` (new persisted tree-URI string field), `SettingsScreen.kt`
+(`ACTION_OPEN_DOCUMENT_TREE` launcher + `takePersistableUriPermission` + UI to show/change the chosen
+folder). This is pure plumbing/UI — no actual backup-writing yet (that's Step 4).
+Acceptance: manual verification that picking a folder persists across app restart and the permission
+survives (check via `contentResolver.persistedUriPermissions`).
+
+**Step 4 — Auto-backup WorkManager + keep-last-N pruning + failure surfacing**
+Files: new `AutoBackupWorker.kt` (mirrors `DailyReminderWorker`), new `BackupScheduler.kt` (mirrors
+`ReminderScheduler`), `SettingsRepository.kt` (frequency + keep-last-N settings, last-status field),
+`SettingsScreen.kt` (new "Auto-backup" subsection: frequency picker, N stepper, folder row from Step
+3, last-backup-status row), `AppContainer.kt` (wire the new worker/scheduler, started from
+`GlissankiApplication.onCreate` like `ReminderScheduler.start()`).
+Acceptance (per spec): "Auto-backup produces valid, importable files on schedule and prunes to N" —
+instrumented test for the Worker's pruning logic (seed N+2 files, run, assert exactly N remain, oldest
+pruned first) + a manual verification of an actual scheduled run producing a re-importable file
+(reuse Step 1's now-upgraded preview to visually confirm the auto-backup file's counts/date look
+right when manually re-imported).
+
+**Step 5 — Verification sweep + commit/push/memory for M40's core (tasks 1-3)**
+Full verification sweep, manual walkthrough, commit series, push. At this point M40's two
+spec-mandated acceptance criteria are both satisfiable — this is a natural stopping/reporting point
+before deciding whether to continue into the stretch tasks below.
+
+**Step 6 (stretch, task 4) — Backup merge mode**
+Only attempt if time/context remains after Step 5. Needs its own design pass (a merge strategy for
+conflicting IDs/timestamps is a real design question, not a mechanical follow-on from the preview
+infra) — do NOT improvise a merge algorithm silently; if reached, treat the merge strategy itself as
+a decision requiring a brief locked-decision note in this file before implementing, same as any other
+architecturally significant choice.
+
+**Step 7 (stretch, task 5) — Recording attachments**
+Only attempt if time/context remains. Needs `RECORD_AUDIO` permission handling (a genuinely new
+permission this app has never requested — treat as security-sensitive, route through a
+code-reviewer-persona pass before committing per the standing process rule), local file storage for
+recordings, an attachment field on `PracticeLog`/`PracticeLogEntity` (new migration), and an
+include/exclude-from-backup toggle. Given this is 100% greenfield with no precedent to mirror, budget
+for a research-then-plan sub-pass (mirroring how M39's widget step works) rather than writing exact
+file-level steps here in advance.
+
+**Final — commit/push/memory**
+If Steps 6-7 are attempted, their own verification sweep + commit + memory update. Either way, update
+`project_glissanki_status.md` to reflect exactly how far M40 got (core complete vs. stretch tasks
+attempted/deferred) — this is the last milestone in the plan document, so the memory update should
+also note the fix-and-improvement plan itself is now fully executed (or state precisely what
+remains, if anything was deferred).

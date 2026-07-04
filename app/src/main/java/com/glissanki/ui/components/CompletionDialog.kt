@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.SessionRating
@@ -45,6 +47,7 @@ internal fun CompletionDialog(
     onNotesChange: (songId: String, sectionId: String?, String) -> Unit,
     onMasteryChange: (songId: String, sectionId: String?, MasteryLevel) -> Unit,
     onNeedsMoreFrequentPracticeChange: (songId: String, sectionId: String?, Boolean) -> Unit,
+    onAchievedTempoChange: (songId: String, sectionId: String?, Int?) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -54,6 +57,7 @@ internal fun CompletionDialog(
     val needsMoreFrequentPracticeLabel =
         stringResource(R.string.completion_dialog_needs_more_frequent_practice)
     val notesLabel = stringResource(R.string.completion_dialog_notes_label)
+    val achievedTempoLabel = stringResource(R.string.completion_dialog_achieved_tempo_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -116,6 +120,25 @@ internal fun CompletionDialog(
                                 colors = glissankiTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth(),
                                 maxLines = 3,
+                            )
+                            // Optional (M38); blank input means "not recorded" (null), non-digit
+                            // characters are filtered out rather than rejecting the whole edit —
+                            // matches the target-tempo fields' validation pattern exactly.
+                            OutlinedTextField(
+                                value = slot.achievedTempoBpm?.toString() ?: "",
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    onAchievedTempoChange(
+                                        slot.songId,
+                                        slot.sectionId,
+                                        if (digits.isBlank()) null else digits.toIntOrNull(),
+                                    )
+                                },
+                                label = { Text(achievedTempoLabel) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                colors = glissankiTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         renderIndex++

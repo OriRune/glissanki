@@ -278,6 +278,7 @@ private class FakePracticeLogRepository : PracticeLogRepository {
         wasScheduled: Boolean,
         scheduledTaskId: String?,
         sectionId: String?,
+        achievedTempoBpm: Int?,
     ): String {
         val id = "log-${++idCounter}"
         created += PracticeLog(
@@ -296,6 +297,7 @@ private class FakePracticeLogRepository : PracticeLogRepository {
             createdAt = completedAt,
             updatedAt = completedAt,
             sectionId = sectionId,
+            achievedTempoBpm = achievedTempoBpm,
         )
         return id
     }

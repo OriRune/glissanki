@@ -358,6 +358,7 @@
     <string name="completion_dialog_how_did_it_go">How did it go?</string>
     <string name="completion_dialog_needs_more_frequent_practice">Needs more frequent practice</string>
     <string name="completion_dialog_notes_label">Notes</string>
+    <string name="completion_dialog_achieved_tempo_label">Achieved tempo (BPM)</string>
     <string name="completion_dialog_confirm">Complete</string>
     <string name="completion_dialog_cancel">Cancel</string>
 

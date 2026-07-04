@@ -30,4 +30,9 @@ data class PracticeLog(
     val createdAt: Instant,
     val updatedAt: Instant,
     val sectionId: String? = null,
+    /**
+     * User-recorded tempo achieved during this session, in BPM (M38). Null means "not recorded" —
+     * mirrors [com.glissanki.domain.model.Song.targetTempoBpm]'s "null = unset, no backfill" pattern.
+     */
+    val achievedTempoBpm: Int? = null,
 )

@@ -440,6 +440,7 @@ private fun SongEntity.toBackup(tags: List<String> = emptyList()) = BackupSong(
     notes = notes,
     referenceLinks = referenceLinks.map { BackupReferenceLink(label = it.label, url = it.url) },
     tags = tags,
+    targetTempoBpm = targetTempoBpm,
 )
 
 private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
@@ -460,6 +461,7 @@ private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
     sectionId = sectionId,
+    achievedTempoBpm = achievedTempoBpm,
 )
 
 private fun SectionEntity.toBackup() = BackupSection(
@@ -472,6 +474,7 @@ private fun SectionEntity.toBackup() = BackupSection(
     retiredAt = retiredAt?.let { Instant.ofEpochMilli(it).toString() },
     createdAt = Instant.ofEpochMilli(createdAt).toString(),
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
+    targetTempoBpm = targetTempoBpm,
 )
 
 private fun SongSchedulingStateEntity.toBackup() = BackupSongSchedulingState(
@@ -517,6 +520,7 @@ private fun BackupSong.toEntity() = SongEntity(
     estimatedDurationMinutes = estimatedDurationMinutes,
     notes = notes,
     referenceLinks = referenceLinks.map { ReferenceLink(label = it.label, url = it.url) },
+    targetTempoBpm = targetTempoBpm,
 )
 
 private fun BackupPracticeLog.toEntity() = PracticeLogEntity(
@@ -537,6 +541,7 @@ private fun BackupPracticeLog.toEntity() = PracticeLogEntity(
     createdAt = Instant.parse(createdAt).toEpochMilli(),
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
     sectionId = sectionId,
+    achievedTempoBpm = achievedTempoBpm,
 )
 
 private fun BackupSection.toEntity() = SectionEntity(
@@ -549,6 +554,7 @@ private fun BackupSection.toEntity() = SectionEntity(
     retiredAt = retiredAt?.let { Instant.parse(it).toEpochMilli() },
     createdAt = Instant.parse(createdAt).toEpochMilli(),
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
+    targetTempoBpm = targetTempoBpm,
 )
 
 private fun BackupMasteryHistoryEntry.toEntity() = MasteryHistoryEntity(

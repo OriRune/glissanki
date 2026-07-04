@@ -15,6 +15,7 @@ fun SectionEntity.toDomain(): Section = Section(
     isRetired = retiredAt != null,
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
+    targetTempoBpm = targetTempoBpm,
 )
 
 /**
@@ -33,4 +34,5 @@ fun Section.toEntity(): SectionEntity = SectionEntity(
     retiredAt = if (isRetired) updatedAt.toEpochMilli() else null,
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
+    targetTempoBpm = targetTempoBpm,
 )

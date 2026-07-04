@@ -53,4 +53,8 @@ data class SectionEntity(
 
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+
+    /** User-set target tempo in BPM (M38). Null means "unset". See [com.glissanki.domain.model.Section.targetTempoBpm]. */
+    @ColumnInfo(name = "target_tempo_bpm")
+    val targetTempoBpm: Int? = null,
 )

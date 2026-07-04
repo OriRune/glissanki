@@ -70,4 +70,8 @@ data class SongEntity(
     /** User-added reference links (M35b), JSON-encoded via [com.glissanki.data.db.Converters]. */
     @ColumnInfo(name = "reference_links")
     val referenceLinks: List<ReferenceLink> = emptyList(),
+
+    /** User-set target tempo in BPM (M38). Null means "unset". See [com.glissanki.domain.model.Song.targetTempoBpm]. */
+    @ColumnInfo(name = "target_tempo_bpm")
+    val targetTempoBpm: Int? = null,
 )

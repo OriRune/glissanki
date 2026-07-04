@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 10`() {
-        assertEquals(10, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 11`() {
+        assertEquals(11, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test
@@ -1154,6 +1154,151 @@ class BackupDataTest {
         val result = json.decodeFromString<GlissankiBackup>(v9Json)
 
         assertEquals(null, result.scheduledTasks[0].songs[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v11 — tempo tracking (M38)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `v11 backup with tempo fields round-trips`() {
+        val song = BackupSong(
+            id = "s1",
+            title = "Clair de Lune",
+            composerArtist = "Debussy",
+            instrument = "Piano",
+            difficulty = 4,
+            masteryLevel = "FROM_MEMORY",
+            needsMoreFrequentPractice = false,
+            status = "ACTIVE",
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            retiredAt = null,
+            targetTempoBpm = 120,
+        )
+        val section = BackupSection(
+            id = "sec1",
+            songId = "s1",
+            name = "Development",
+            masteryLevel = "LEARNING_SECTIONS",
+            displayOrder = 0,
+            retiredAt = null,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-06-01T00:00:00Z",
+            targetTempoBpm = 88,
+        )
+        val log = BackupPracticeLog(
+            id = "log1",
+            songId = "s1",
+            startedAt = "2026-07-04T00:00:00Z",
+            completedAt = "2026-07-04T00:10:00Z",
+            practiceDate = "2026-07-04",
+            durationMinutes = 10,
+            rating = "NORMAL",
+            notes = "",
+            masteryLevelBefore = "NEW_UNFAMILIAR",
+            masteryLevelAfter = "NEW_UNFAMILIAR",
+            wasScheduled = false,
+            scheduledTaskId = null,
+            createdAt = "2026-07-04T00:10:00Z",
+            updatedAt = "2026-07-04T00:10:00Z",
+            achievedTempoBpm = 96,
+        )
+        val backup = GlissankiBackup(
+            version = GlissankiBackup.CURRENT_VERSION,
+            exportedAt = "2026-07-04T00:00:00Z",
+            settings = defaultSettings(),
+            songs = listOf(song),
+            practiceLogs = listOf(log),
+            masteryHistory = emptyList(),
+            scheduledTasks = emptyList(),
+            sections = listOf(section),
+        )
+
+        val serialized = json.encodeToString(backup)
+        val deserialized = json.decodeFromString<GlissankiBackup>(serialized)
+
+        assertEquals(backup, deserialized)
+        assertEquals(120, deserialized.songs[0].targetTempoBpm)
+        assertEquals(88, deserialized.sections[0].targetTempoBpm)
+        assertEquals(96, deserialized.practiceLogs[0].achievedTempoBpm)
+    }
+
+    @Test
+    fun `v10-shaped backup missing tempo fields deserializes to null`() {
+        val v10Json = """
+            {
+                "version": 10,
+                "exportedAt": "2026-01-01T00:00:00Z",
+                "settings": {
+                    "practiceDays": ["MONDAY"],
+                    "sessionLengthMinutes": 25,
+                    "maxSessionsPerDay": 1,
+                    "notificationsEnabled": false,
+                    "notificationHour": 18,
+                    "notificationMinute": 0,
+                    "themeMode": "SYSTEM",
+                    "paletteId": "glissanki",
+                    "vacationModeEnabled": false,
+                    "vacationStartDate": null,
+                    "vacationEndDate": null,
+                    "developerModeEnabled": false
+                },
+                "songs": [
+                    {
+                        "id": "song-1",
+                        "title": "Clair de Lune",
+                        "composerArtist": "Debussy",
+                        "instrument": "Piano",
+                        "difficulty": 4,
+                        "masteryLevel": "FROM_MEMORY",
+                        "needsMoreFrequentPractice": false,
+                        "status": "ACTIVE",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z",
+                        "retiredAt": null
+                    }
+                ],
+                "practiceLogs": [
+                    {
+                        "id": "log1",
+                        "songId": "song-1",
+                        "startedAt": "2026-07-01T00:00:00Z",
+                        "completedAt": "2026-07-01T00:10:00Z",
+                        "practiceDate": "2026-07-01",
+                        "durationMinutes": 10,
+                        "rating": "NORMAL",
+                        "notes": "",
+                        "masteryLevelBefore": "NEW_UNFAMILIAR",
+                        "masteryLevelAfter": "NEW_UNFAMILIAR",
+                        "wasScheduled": false,
+                        "scheduledTaskId": null,
+                        "createdAt": "2026-07-01T00:10:00Z",
+                        "updatedAt": "2026-07-01T00:10:00Z"
+                    }
+                ],
+                "masteryHistory": [],
+                "scheduledTasks": [],
+                "sections": [
+                    {
+                        "id": "sec1",
+                        "songId": "song-1",
+                        "name": "Development",
+                        "masteryLevel": "LEARNING_SECTIONS",
+                        "displayOrder": 0,
+                        "retiredAt": null,
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "updatedAt": "2026-06-01T00:00:00Z"
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val result = json.decodeFromString<GlissankiBackup>(v10Json)
+
+        assertEquals(null, result.songs[0].targetTempoBpm)
+        assertEquals(null, result.sections[0].targetTempoBpm)
+        assertEquals(null, result.practiceLogs[0].achievedTempoBpm)
     }
 
     private fun defaultSettings() = BackupSettings(

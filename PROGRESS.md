@@ -26,11 +26,11 @@ targeted logs (by design — no section-history table yet).
 
 ## Milestone 38 — Tempo Tracking & Metronome
 
-Branch: `feat/m38-tempo-metronome` (off M37c tip, TBD)
+Branch: `feat/m38-tempo-metronome` (off `feat/m37c-section-completion-mastery` @ `d327932`)
 
 | Step | Description | Status | Commit |
 |---|---|---|---|
-| 1 | Schema: `targetTempoBpm` (song+section) + `achievedTempoBpm` (log), migration 14→15, backup bump | pending | |
+| 1 | Schema: `targetTempoBpm` (song+section) + `achievedTempoBpm` (log), migration 14→15, backup bump | done | (pending commit) |
 | 2 | Song Detail: set/edit target tempo (song + per-section) | pending | |
 | 3 | Completion dialog: optional achieved-tempo field | pending | |
 | 4 | Extract `SparklineChart` as shared component | pending | |

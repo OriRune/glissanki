@@ -47,7 +47,7 @@ import java.time.LocalDate
         SetlistSongEntity::class,
         SectionEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -425,6 +425,21 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds nullable tempo-tracking columns (M38): [com.glissanki.domain.model.Song.targetTempoBpm],
+         * [com.glissanki.domain.model.Section.targetTempoBpm], and
+         * [com.glissanki.domain.model.PracticeLog.achievedTempoBpm]. Left NULL for existing rows,
+         * mirroring [MIGRATION_7_8]'s "null = unset, no backfill" pattern — there's no historical
+         * tempo data to backfill from.
+         */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN target_tempo_bpm INTEGER")
+                db.execSQL("ALTER TABLE sections ADD COLUMN target_tempo_bpm INTEGER")
+                db.execSQL("ALTER TABLE practice_logs ADD COLUMN achieved_tempo_bpm INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -437,7 +452,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                 )
                     .build().also { instance = it }
             }

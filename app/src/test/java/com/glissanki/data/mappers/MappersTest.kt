@@ -110,6 +110,24 @@ class MappersTest {
         assertEquals(emptyList<ReferenceLink>(), domain.referenceLinks)
     }
 
+    // ── targetTempoBpm (M38) ──────────────────────────────────────────────
+
+    @Test
+    fun `SongEntity with a targetTempoBpm round-trips`() {
+        val entity = songEntity(targetTempoBpm = 120)
+        val domain = entity.toDomain()
+        assertEquals(120, domain.targetTempoBpm)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `SongEntity with a null targetTempoBpm round-trips`() {
+        val entity = songEntity(targetTempoBpm = null)
+        val domain = entity.toDomain()
+        assertNull(domain.targetTempoBpm)
+        assertEquals(entity, domain.toEntity())
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // PracticeLog
     // ─────────────────────────────────────────────────────────────────────────
@@ -139,6 +157,22 @@ class MappersTest {
         val entity = logEntity(sectionId = null)
         val domain = entity.toDomain()!!
         assertNull(domain.sectionId)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `PracticeLogEntity with an achievedTempoBpm round-trips`() {
+        val entity = logEntity(achievedTempoBpm = 96)
+        val domain = entity.toDomain()!!
+        assertEquals(96, domain.achievedTempoBpm)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `PracticeLogEntity with a null achievedTempoBpm round-trips`() {
+        val entity = logEntity(achievedTempoBpm = null)
+        val domain = entity.toDomain()!!
+        assertNull(domain.achievedTempoBpm)
         assertEquals(entity, domain.toEntity())
     }
 
@@ -413,6 +447,22 @@ class MappersTest {
         assertEquals(true, sectionEntity(retiredAt = 3_000_000L).toDomain().isRetired)
     }
 
+    @Test
+    fun `SectionEntity with a targetTempoBpm round-trips`() {
+        val entity = sectionEntity(targetTempoBpm = 88)
+        val domain = entity.toDomain()
+        assertEquals(88, domain.targetTempoBpm)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `SectionEntity with a null targetTempoBpm round-trips`() {
+        val entity = sectionEntity(targetTempoBpm = null)
+        val domain = entity.toDomain()
+        assertNull(domain.targetTempoBpm)
+        assertEquals(entity, domain.toEntity())
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
@@ -427,12 +477,13 @@ class MappersTest {
         retiredAt: Long? = null,
         notes: String = "",
         referenceLinks: List<ReferenceLink> = emptyList(),
+        targetTempoBpm: Int? = null,
     ) = SongEntity(
         id = id, title = title, composerArtist = "Beethoven", arranger = arranger,
         instrument = "Piano", difficulty = 5, masteryLevel = masteryLevel,
         needsMoreFrequentPractice = false, status = status,
         createdAt = createdAt, updatedAt = 2_000_000L, retiredAt = retiredAt,
-        notes = notes, referenceLinks = referenceLinks,
+        notes = notes, referenceLinks = referenceLinks, targetTempoBpm = targetTempoBpm,
     )
 
     private fun logEntity(
@@ -443,12 +494,13 @@ class MappersTest {
         masteryLevelAfter: Int = 3,
         scheduledTaskId: String? = null,
         sectionId: String? = null,
+        achievedTempoBpm: Int? = null,
     ) = PracticeLogEntity(
         id = id, songId = "s1", sectionId = sectionId, startedAt = 1_000_000L, completedAt = 1_100_000L,
         practiceDate = practiceDate, durationMinutes = 25, rating = rating, notes = "Good session",
         masteryLevelBefore = masteryLevelBefore, masteryLevelAfter = masteryLevelAfter,
         wasScheduled = true, scheduledTaskId = scheduledTaskId,
-        createdAt = 1_000_000L, updatedAt = 1_000_000L,
+        createdAt = 1_000_000L, updatedAt = 1_000_000L, achievedTempoBpm = achievedTempoBpm,
     )
 
     private fun masteryHistoryEntity(
@@ -485,9 +537,10 @@ class MappersTest {
         masteryLevel: Int = 1,
         displayOrder: Int = 0,
         retiredAt: Long? = null,
+        targetTempoBpm: Int? = null,
     ) = SectionEntity(
         id = id, songId = songId, name = name, masteryLevel = masteryLevel,
         displayOrder = displayOrder, retiredAt = retiredAt,
-        createdAt = 1_000_000L, updatedAt = 1_000_000L,
+        createdAt = 1_000_000L, updatedAt = 1_000_000L, targetTempoBpm = targetTempoBpm,
     )
 }

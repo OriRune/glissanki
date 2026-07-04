@@ -22,4 +22,9 @@ data class Section(
     val isRetired: Boolean,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /**
+     * User-set target tempo in BPM for this section (M38). Null means "unset" — mirrors
+     * [com.glissanki.domain.model.Song.targetTempoBpm]'s "null = unset, no backfill" pattern.
+     */
+    val targetTempoBpm: Int? = null,
 )

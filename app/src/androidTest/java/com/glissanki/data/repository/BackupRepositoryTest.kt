@@ -97,6 +97,7 @@ class BackupRepositoryTest {
         notes: String = "",
         referenceLinks: List<ReferenceLink> = emptyList(),
         tags: List<String> = emptyList(),
+        targetTempoBpm: Int? = null,
     ): String {
         db.songDao().insert(
             SongEntity(
@@ -115,6 +116,7 @@ class BackupRepositoryTest {
                 estimatedDurationMinutes = estimatedDurationMinutes,
                 notes = notes,
                 referenceLinks = referenceLinks,
+                targetTempoBpm = targetTempoBpm,
             ),
         )
         // M35c: tags live in a separate junction table, not on SongEntity itself.
@@ -122,7 +124,12 @@ class BackupRepositoryTest {
         return id
     }
 
-    private suspend fun insertLog(id: String = "log-1", songId: String? = "song-1", sectionId: String? = null): String {
+    private suspend fun insertLog(
+        id: String = "log-1",
+        songId: String? = "song-1",
+        sectionId: String? = null,
+        achievedTempoBpm: Int? = null,
+    ): String {
         db.practiceLogDao().insert(
             PracticeLogEntity(
                 id = id,
@@ -140,6 +147,7 @@ class BackupRepositoryTest {
                 createdAt = now,
                 updatedAt = now,
                 sectionId = sectionId,
+                achievedTempoBpm = achievedTempoBpm,
             ),
         )
         return id
@@ -681,6 +689,80 @@ class BackupRepositoryTest {
         repo.importBackup(backup)
 
         assertNull(db.scheduledTaskDao().getSongsForTask("task-1").first().sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M38: tempo-tracking fields backup v11 round-trip
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSongTargetTempoBpm() = runTest {
+        val songId = insertSong(targetTempoBpm = 120)
+
+        val backup = repo.exportBackup()
+        assertEquals(120, backup.songs.first { it.id == songId }.targetTempoBpm)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.songDao().update(db.songDao().getById(songId)!!.copy(targetTempoBpm = null))
+
+        repo.importBackup(backup)
+
+        val restoredSong = db.songDao().getById(songId)
+        assertEquals(120, restoredSong?.targetTempoBpm)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsNullSongTargetTempoBpm() = runTest {
+        val songId = insertSong(targetTempoBpm = null)
+
+        val backup = repo.exportBackup()
+        assertNull(backup.songs.first { it.id == songId }.targetTempoBpm)
+
+        repo.importBackup(backup)
+
+        assertNull(db.songDao().getById(songId)?.targetTempoBpm)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsSectionTargetTempoBpm() = runTest {
+        val songId = insertSong()
+        db.sectionDao().insert(
+            SectionEntity(
+                id = "sec1", songId = songId, name = "Development",
+                masteryLevel = 2, displayOrder = 0, createdAt = now, updatedAt = now,
+                targetTempoBpm = 88,
+            )
+        )
+
+        val backup = repo.exportBackup()
+        assertEquals(88, backup.sections.first { it.id == "sec1" }.targetTempoBpm)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.sectionDao().deleteAll()
+        assertTrue(db.sectionDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredSection = db.sectionDao().getAll().first { it.id == "sec1" }
+        assertEquals(88, restoredSection.targetTempoBpm)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsPracticeLogAchievedTempoBpm() = runTest {
+        val songId = insertSong()
+        insertLog(id = "log-1", songId = songId, achievedTempoBpm = 96)
+
+        val backup = repo.exportBackup()
+        assertEquals(96, backup.practiceLogs.first { it.id == "log-1" }.achievedTempoBpm)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.practiceLogDao().deleteAll()
+        assertTrue(db.practiceLogDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredLog = db.practiceLogDao().getAll().first { it.id == "log-1" }
+        assertEquals(96, restoredLog.achievedTempoBpm)
     }
 
     @Test

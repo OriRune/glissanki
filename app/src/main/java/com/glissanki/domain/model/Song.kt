@@ -55,4 +55,10 @@ data class Song(
      * see that repository's KDoc for why.
      */
     val tags: List<String> = emptyList(),
+    /**
+     * User-set target tempo in BPM for this song (M38). Null means "unset" — mirrors
+     * [estimatedDurationMinutes]'s "null = unset, no backfill" pattern: existing rows simply
+     * start without a target tempo.
+     */
+    val targetTempoBpm: Int? = null,
 )

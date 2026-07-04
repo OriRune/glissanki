@@ -76,4 +76,8 @@ data class PracticeLogEntity(
 
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+
+    /** User-recorded achieved tempo in BPM (M38). Null means "not recorded". See [com.glissanki.domain.model.PracticeLog.achievedTempoBpm]. */
+    @ColumnInfo(name = "achieved_tempo_bpm")
+    val achievedTempoBpm: Int? = null,
 )

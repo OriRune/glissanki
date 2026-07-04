@@ -41,7 +41,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 10
+        const val CURRENT_VERSION = 11
     }
 }
 
@@ -107,6 +107,8 @@ data class BackupSong(
      * pre-M35c backups (which lack this field) still deserialize.
      */
     val tags: List<String> = emptyList(),
+    /** Defaulted so pre-M38 backups (which lack this field) still deserialize. */
+    val targetTempoBpm: Int? = null,
 )
 
 /** A single reference link on a song (M35b) — see [com.glissanki.domain.model.ReferenceLink]. */
@@ -138,6 +140,8 @@ data class BackupPracticeLog(
      * pre-M37a (v8) backups, which lack this field, still deserialize.
      */
     val sectionId: String? = null,
+    /** Defaulted so pre-M38 backups (which lack this field) still deserialize. */
+    val achievedTempoBpm: Int? = null,
 )
 
 @Serializable
@@ -219,4 +223,6 @@ data class BackupSection(
     val retiredAt: String?,
     val createdAt: String,
     val updatedAt: String,
+    /** Defaulted so pre-M38 backups (which lack this field) still deserialize. */
+    val targetTempoBpm: Int? = null,
 )

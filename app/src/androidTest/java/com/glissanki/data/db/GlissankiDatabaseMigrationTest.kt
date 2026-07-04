@@ -44,6 +44,9 @@ import org.junit.runner.RunWith
  * [MIGRATION_13_14] is the M37b migration that adds the nullable
  * `scheduled_task_songs.section_id` column (see
  * [com.glissanki.data.db.entities.ScheduledTaskSongEntity.sectionId]).
+ *
+ * [MIGRATION_14_15] is the M38 migration that adds nullable tempo-tracking columns:
+ * `songs.target_tempo_bpm`, `sections.target_tempo_bpm`, and `practice_logs.achieved_tempo_bpm`.
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -793,6 +796,99 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_14_15 — tempo-tracking columns (M38)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrate14To15_addsNullableTempoColumns() {
+        helper.createDatabase(testDb, 14).apply {
+            execSQL(seedV10Song("s1", 1_000L))
+            execSQL(
+                "INSERT INTO sections (id, song_id, name, mastery_level, display_order, created_at, updated_at) " +
+                    "VALUES ('sec1', 's1', 'Development', 2, 0, 1000, 1000)"
+            )
+            execSQL(
+                """
+                INSERT INTO practice_logs (
+                    id, song_id, started_at, completed_at, practice_date, duration_minutes,
+                    rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+                    scheduled_task_id, created_at, updated_at
+                ) VALUES (
+                    'log1', 's1', 1000, 2000, '2026-01-15', 25,
+                    'NORMAL', '', 1, 1, 0,
+                    NULL, 2000, 2000
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 15, true, GlissankiDatabase.MIGRATION_14_15)
+
+        // Existing rows preserved, new columns default to NULL.
+        db.query("SELECT target_tempo_bpm FROM songs WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("target_tempo_bpm")))
+        }
+        db.query("SELECT target_tempo_bpm FROM sections WHERE id = 'sec1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("target_tempo_bpm")))
+        }
+        db.query("SELECT achieved_tempo_bpm FROM practice_logs WHERE id = 'log1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(cursor.getColumnIndexOrThrow("achieved_tempo_bpm")))
+        }
+
+        // New rows can set non-null values for all three.
+        db.execSQL(
+            """
+            INSERT INTO songs (
+                id, title, composer_artist, arranger, instrument, difficulty,
+                mastery_level, needs_more_frequent_practice, schedule_double_sessions,
+                status, created_at, updated_at, retired_at, date_added, estimated_duration_minutes,
+                notes, reference_links, target_tempo_bpm
+            ) VALUES (
+                's2', 'Test Song 2', 'Composer', '', 'Piano', 3,
+                1, 0, 0,
+                'ACTIVE', 1000, 1000, NULL, '2026-01-01', NULL,
+                '', '[]', 120
+            )
+            """.trimIndent()
+        )
+        db.query("SELECT target_tempo_bpm FROM songs WHERE id = 's2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(120, cursor.getInt(cursor.getColumnIndexOrThrow("target_tempo_bpm")))
+        }
+
+        db.execSQL(
+            "INSERT INTO sections (id, song_id, name, mastery_level, display_order, created_at, updated_at, target_tempo_bpm) " +
+                "VALUES ('sec2', 's1', 'Coda', 3, 1, 1000, 1000, 96)"
+        )
+        db.query("SELECT target_tempo_bpm FROM sections WHERE id = 'sec2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(96, cursor.getInt(cursor.getColumnIndexOrThrow("target_tempo_bpm")))
+        }
+
+        db.execSQL(
+            """
+            INSERT INTO practice_logs (
+                id, song_id, started_at, completed_at, practice_date, duration_minutes,
+                rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+                scheduled_task_id, created_at, updated_at, achieved_tempo_bpm
+            ) VALUES (
+                'log2', 's1', 3000, 4000, '2026-01-16', 25,
+                'NORMAL', '', 1, 1, 0,
+                NULL, 4000, 4000, 132
+            )
+            """.trimIndent()
+        )
+        db.query("SELECT achieved_tempo_bpm FROM practice_logs WHERE id = 'log2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(132, cursor.getInt(cursor.getColumnIndexOrThrow("achieved_tempo_bpm")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -805,7 +901,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            14,
+            15,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -820,6 +916,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_11_12,
             GlissankiDatabase.MIGRATION_12_13,
             GlissankiDatabase.MIGRATION_13_14,
+            GlissankiDatabase.MIGRATION_14_15,
         )
     }
 }

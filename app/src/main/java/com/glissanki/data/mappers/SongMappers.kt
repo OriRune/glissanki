@@ -39,6 +39,7 @@ fun SongEntity.toDomain(): Song = Song(
     estimatedDurationMinutes = estimatedDurationMinutes,
     notes = notes,
     referenceLinks = referenceLinks,
+    targetTempoBpm = targetTempoBpm,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -64,4 +65,5 @@ fun Song.toEntity(): SongEntity = SongEntity(
     estimatedDurationMinutes = estimatedDurationMinutes,
     notes = notes,
     referenceLinks = referenceLinks,
+    targetTempoBpm = targetTempoBpm,
 )

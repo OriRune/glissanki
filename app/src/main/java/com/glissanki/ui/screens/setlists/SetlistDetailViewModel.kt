@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 /**
  * ViewModel for the Setlist Detail screen (M35d).
@@ -140,6 +141,19 @@ class SetlistDetailViewModel(
         viewModelScope.launch {
             try {
                 repo.setSetlistSongs(setlistId, finalOrder)
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_save_setlist)
+            }
+        }
+    }
+
+    // ── Performance date (M36b) ─────────────────────────────────────────────────
+
+    /** Sets or clears (via `null`) this setlist's performance date; ramps/relaxes M36a scheduling. */
+    fun setPerformanceDate(date: LocalDate?) {
+        viewModelScope.launch {
+            try {
+                repo.setPerformanceDate(setlistId, date)
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_save_setlist)
             }

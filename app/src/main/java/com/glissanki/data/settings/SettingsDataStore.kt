@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 
 /**
@@ -46,4 +47,5 @@ internal object PreferenceKeys {
     val DAILY_TIME_BUDGET_MINUTES = intPreferencesKey("daily_time_budget_minutes")
     val RUNNING_SHORT_DATE        = stringPreferencesKey("running_short_date")
     val RUNNING_SHORT_BUDGET_MINUTES = intPreferencesKey("running_short_budget_minutes")
+    val POST_EVENT_RESOLVED_SETLIST_IDS = stringSetPreferencesKey("post_event_resolved_setlist_ids")
 }

@@ -457,4 +457,19 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+
+    <!-- Performance-date UI (M36b) -->
+    <string name="setlist_performance_date_label">Performance date</string>
+    <string name="setlist_performance_date_clear">Clear date</string>
+
+    <plurals name="recital_in_days">
+        <item quantity="one">Recital tomorrow</item>
+        <item quantity="other">Recital in %1$d days</item>
+    </plurals>
+    <string name="recital_today">Recital today</string>
+
+    <string name="post_event_title">Recital finished</string>
+    <string name="post_event_body">%1$s’s performance date has passed.</string>
+    <string name="post_event_relax">Relax it back</string>
+    <string name="post_event_keep">Keep in rotation</string>
 </resources>

@@ -68,6 +68,7 @@ import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.ui.components.CompletionDialog
@@ -78,6 +79,7 @@ import com.glissanki.ui.components.GlissankiCard
 import com.glissanki.ui.components.GlissankiCardEmphasis
 import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.RatingChip
+import com.glissanki.ui.components.RecitalChip
 import com.glissanki.ui.components.SectionHeader
 import com.glissanki.ui.components.StatusChip
 import com.glissanki.ui.components.StatusChipTone
@@ -91,6 +93,7 @@ import com.glissanki.ui.util.formatMinutes
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 // ─────────────────────────────────────────────────────────────────────────────
 // File-level helpers (private)
@@ -98,6 +101,21 @@ import java.time.format.DateTimeFormatter
 
 /** Short day+date format, e.g. "Mon, Jun 22". */
 private val shortDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+
+/**
+ * Nearest in-window recital countdown (M36b) across [songIds], relative to [today] — the same
+ * window [PerformanceRamp] ramps within. Null if none of [songIds] has an upcoming performance
+ * date within that window.
+ */
+private fun daysUntilRecital(
+    songIds: List<String>,
+    today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
+): Long? = songIds
+    .mapNotNull { performanceDatesBySong[it] }
+    .map { date -> ChronoUnit.DAYS.between(today, date) }
+    .filter { it in 0..PerformanceRamp.RAMP_WINDOW_DAYS }
+    .minOrNull()
 
 /** Page index that maps to [TodayViewModel.today]. All other pages are ± offsets from this. */
 private const val BASE_PAGE = Int.MAX_VALUE / 2
@@ -129,6 +147,7 @@ fun TodayScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val timerPhase by viewModel.timerPhase.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
+    val performanceDatesBySong by viewModel.performanceDatesBySong.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Phase A — collect VM error events → snackbar
@@ -242,6 +261,7 @@ fun TodayScreen(
                     today = today,
                     songsById = songsById,
                     activeSongs = activeSongs,
+                    performanceDatesBySong = performanceDatesBySong,
                     viewModel = viewModel,
                     onRequestTimer = onRequestTimer,
                 )
@@ -316,6 +336,7 @@ private fun DayPage(
     today: LocalDate,
     songsById: Map<String, Song>,
     activeSongs: List<Song>,
+    performanceDatesBySong: Map<String, LocalDate>,
     viewModel: TodayViewModel,
     onRequestTimer: (taskId: String) -> Unit = {},
 ) {
@@ -324,7 +345,12 @@ private fun DayPage(
         val forecast by produceState<List<ScheduledSessionDraft>>(emptyList(), date) {
             value = viewModel.forecastFor(date)
         }
-        FutureDayContent(forecast = forecast, songsById = songsById)
+        FutureDayContent(
+            forecast = forecast,
+            songsById = songsById,
+            today = today,
+            performanceDatesBySong = performanceDatesBySong,
+        )
     } else {
         // Today or past: live task + log flows. remember(date) reuses the same Flow instance
         // across recompositions, re-subscribing only when the page's date actually changes —
@@ -403,6 +429,7 @@ private fun DayPage(
             tasks = tasks,
             logs = logs,
             songsById = songsById,
+            performanceDatesBySong = performanceDatesBySong,
             onCompleteTask = { viewModel.requestCompletion(it) },
             onDeferTask = { viewModel.deferSession(it) },
             onSkipOptional = { viewModel.skipOptionalReview(it) },
@@ -424,6 +451,8 @@ private fun DayPage(
 private fun FutureDayContent(
     forecast: List<ScheduledSessionDraft>,
     songsById: Map<String, Song>,
+    today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
 ) {
     if (forecast.isEmpty()) {
         EmptyState(
@@ -446,6 +475,7 @@ private fun FutureDayContent(
                 ForecastSessionRow(
                     draft = draft,
                     songsById = songsById,
+                    daysUntilRecital = daysUntilRecital(draft.songs.map { it.songId }, today, performanceDatesBySong),
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -465,6 +495,7 @@ private fun PastOrTodayContent(
     tasks: List<ScheduledTask>,
     logs: List<PracticeLog>,
     songsById: Map<String, Song>,
+    performanceDatesBySong: Map<String, LocalDate>,
     onCompleteTask: (ScheduledTask) -> Unit,
     onDeferTask: (String) -> Unit,
     onSkipOptional: (String) -> Unit,
@@ -533,6 +564,7 @@ private fun PastOrTodayContent(
                     songsById = songsById,
                     isToday = isToday,
                     isNextUp = index == 0 && isToday,
+                    daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
                     onComplete = { onCompleteTask(task) },
                     onDefer = { onDeferTask(task.id) },
                     onSkip = { onSkipOptional(task.id) },
@@ -655,6 +687,7 @@ private fun ScheduledTaskRow(
     songsById: Map<String, Song>,
     isToday: Boolean,
     isNextUp: Boolean = false,
+    daysUntilRecital: Long? = null,
     onComplete: () -> Unit,
     onDefer: () -> Unit,
     onSkip: () -> Unit,
@@ -714,6 +747,9 @@ private fun ScheduledTaskRow(
                     )
                     if (task.isOptionalReview) {
                         StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
+                    }
+                    if (daysUntilRecital != null) {
+                        RecitalChip(daysUntil = daysUntilRecital)
                     }
                 }
             }
@@ -1043,6 +1079,7 @@ private fun InactiveTaskRow(
 private fun ForecastSessionRow(
     draft: ScheduledSessionDraft,
     songsById: Map<String, Song>,
+    daysUntilRecital: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     val unknownSongLabel = stringResource(R.string.today_song_unknown)
@@ -1085,6 +1122,9 @@ private fun ForecastSessionRow(
                 )
                 if (draft.isOptionalReview) {
                     StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
+                }
+                if (daysUntilRecital != null) {
+                    RecitalChip(daysUntil = daysUntilRecital)
                 }
             }
         }

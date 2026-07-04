@@ -8,11 +8,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.Settings
@@ -31,6 +36,7 @@ import com.glissanki.ui.components.LocalMasteryIndicatorStyle
 import com.glissanki.ui.navigation.Destinations
 import com.glissanki.ui.navigation.GlissankiBottomBar
 import com.glissanki.ui.navigation.GlissankiNavHost
+import com.glissanki.ui.screens.app.PostEventPromptViewModel
 import com.glissanki.ui.screens.onboarding.OnboardingScreen
 import com.glissanki.ui.theme.GlissankiTheme
 import com.glissanki.ui.theme.paletteById
@@ -137,6 +143,29 @@ fun GlissankiApp(
                         }
                         onNavTargetConsumed()
                     }
+                }
+
+                // Post-event prompt (M36b) — a passed, unresolved recital date surfaces here on
+                // any app open. Reactively dismisses once resolved; see PostEventPromptViewModel.
+                val postEventPromptViewModel: PostEventPromptViewModel =
+                    viewModel(factory = PostEventPromptViewModel.Factory)
+                val promptTarget by postEventPromptViewModel.promptTarget.collectAsStateWithLifecycle()
+                promptTarget?.let { setlist ->
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text(stringResource(R.string.post_event_title)) },
+                        text = { Text(stringResource(R.string.post_event_body, setlist.name)) },
+                        confirmButton = {
+                            TextButton(onClick = { postEventPromptViewModel.onRelax(setlist.id) }) {
+                                Text(stringResource(R.string.post_event_relax))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { postEventPromptViewModel.onKeep(setlist.id) }) {
+                                Text(stringResource(R.string.post_event_keep))
+                            }
+                        },
+                    )
                 }
 
                 Scaffold(

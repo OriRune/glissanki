@@ -14,6 +14,7 @@ import com.glissanki.data.settings.PreferenceKeys.NOTIFICATION_TIME_MINUTE
 import com.glissanki.data.settings.PreferenceKeys.ONBOARDING_COMPLETE
 import com.glissanki.data.settings.PreferenceKeys.OPTIONAL_REVIEWS_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.PALETTE_ID
+import com.glissanki.data.settings.PreferenceKeys.POST_EVENT_RESOLVED_SETLIST_IDS
 import com.glissanki.data.settings.PreferenceKeys.PRACTICE_DAYS
 import com.glissanki.data.settings.PreferenceKeys.REPERTOIRE_SORT_MODE
 import com.glissanki.data.settings.PreferenceKeys.RUNNING_SHORT_BUDGET_MINUTES
@@ -122,6 +123,22 @@ class SettingsRepository(
         val date = prefs[RUNNING_SHORT_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val minutes = prefs[RUNNING_SHORT_BUDGET_MINUTES]
         if (date != null && minutes != null) RunningShortBudget(date, minutes) else null
+    }
+
+    /**
+     * Setlist ids whose post-event prompt (M36b — "your recital passed") has been resolved via
+     * "Keep in rotation". Device-local, like [ONBOARDING_COMPLETE]: deliberately excluded from
+     * backup restore (see [applyImportedSettings]), so a restored device re-prompts once.
+     */
+    val postEventResolvedSetlistIds: Flow<Set<String>> = dataStore.data.map { prefs ->
+        prefs[POST_EVENT_RESOLVED_SETLIST_IDS] ?: emptySet()
+    }
+
+    /** Marks [setlistId]'s post-event prompt resolved so it stops re-prompting. Not scheduling-related. */
+    suspend fun addPostEventResolvedSetlistId(setlistId: String) {
+        dataStore.edit { prefs ->
+            prefs[POST_EVENT_RESOLVED_SETLIST_IDS] = (prefs[POST_EVENT_RESOLVED_SETLIST_IDS] ?: emptySet()) + setlistId
+        }
     }
 
     /**

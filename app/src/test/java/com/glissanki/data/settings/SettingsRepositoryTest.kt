@@ -300,4 +300,27 @@ class SettingsRepositoryTest {
         // Unset values remain at their defaults
         assertEquals(Settings.DEFAULT.maxSessionsPerDay, settings.maxSessionsPerDay)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Post-event resolved setlist ids (M36b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `postEventResolvedSetlistIds is empty by default`() = testScope.runTest {
+        assertEquals(emptySet<String>(), repo.postEventResolvedSetlistIds.first())
+    }
+
+    @Test
+    fun `addPostEventResolvedSetlistId accumulates ids`() = testScope.runTest {
+        repo.addPostEventResolvedSetlistId("setlist-1")
+        repo.addPostEventResolvedSetlistId("setlist-2")
+        assertEquals(setOf("setlist-1", "setlist-2"), repo.postEventResolvedSetlistIds.first())
+    }
+
+    @Test
+    fun `addPostEventResolvedSetlistId is idempotent for a repeated id`() = testScope.runTest {
+        repo.addPostEventResolvedSetlistId("setlist-1")
+        repo.addPostEventResolvedSetlistId("setlist-1")
+        assertEquals(setOf("setlist-1"), repo.postEventResolvedSetlistIds.first())
+    }
 }

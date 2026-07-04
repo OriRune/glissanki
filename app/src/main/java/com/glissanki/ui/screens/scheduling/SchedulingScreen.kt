@@ -28,12 +28,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
+import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.ui.components.LoadingState
+import com.glissanki.ui.components.RecitalChip
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.ui.util.formatMinutes
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 // ─────────────────────────────────────────────────────────────────────────────
 // File-level helpers (private)
@@ -67,6 +70,7 @@ fun SchedulingScreen(
 ) {
     val forecast by viewModel.forecast.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
+    val performanceDatesBySong by viewModel.performanceDatesBySong.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.scheduling_title)) }) },
@@ -91,7 +95,12 @@ fun SchedulingScreen(
                             WeekHeader(startDate = week.first().date)
                         }
                         items(items = week, key = { it.date.toString() }) { day ->
-                            ForecastDayRow(day = day, songsById = songsById, today = viewModel.today)
+                            ForecastDayRow(
+                                day = day,
+                                songsById = songsById,
+                                today = viewModel.today,
+                                performanceDatesBySong = performanceDatesBySong,
+                            )
                             HorizontalDivider()
                         }
                     }
@@ -128,6 +137,7 @@ private fun ForecastDayRow(
     day: ForecastDay,
     songsById: Map<String, Song>,
     today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
 ) {
     Column(
         modifier = Modifier
@@ -169,7 +179,12 @@ private fun ForecastDayRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> day.sessions.forEach { draft ->
-                ForecastSessionRow(draft = draft, songsById = songsById)
+                ForecastSessionRow(
+                    draft = draft,
+                    songsById = songsById,
+                    today = today,
+                    performanceDatesBySong = performanceDatesBySong,
+                )
             }
         }
     }
@@ -183,11 +198,20 @@ private fun ForecastDayRow(
 private fun ForecastSessionRow(
     draft: ScheduledSessionDraft,
     songsById: Map<String, Song>,
+    today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
 ) {
     val titles = draft.songs
         .mapNotNull { s -> songsById[s.songId]?.title }
         .joinToString(stringResource(R.string.scheduling_song_separator))
         .ifBlank { stringResource(R.string.scheduling_unknown_song) }
+
+    // Nearest in-window recital across this row's songs (a grouped row can hold two songs).
+    val daysUntilRecital = draft.songs
+        .mapNotNull { s -> performanceDatesBySong[s.songId] }
+        .map { date -> ChronoUnit.DAYS.between(today, date) }
+        .filter { it in 0..PerformanceRamp.RAMP_WINDOW_DAYS }
+        .minOrNull()
 
     Column(
         modifier = Modifier
@@ -208,6 +232,9 @@ private fun ForecastSessionRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (daysUntilRecital != null) {
+                RecitalChip(daysUntil = daysUntilRecital)
             }
         }
     }

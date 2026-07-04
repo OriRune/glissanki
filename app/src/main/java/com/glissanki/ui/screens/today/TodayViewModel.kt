@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.glissanki.R
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
@@ -16,6 +17,7 @@ import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
 import com.glissanki.domain.scheduler.SchedulerInput
@@ -75,6 +77,7 @@ class TodayViewModel(
     private val practiceScheduler: PracticeScheduler,
     private val completePracticeSession: CompletePracticeSessionUseCase,
     private val timerController: TimerController,
+    private val setlistRepository: SetlistRepository,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -167,6 +170,19 @@ class TodayViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = Settings.DEFAULT,
+    )
+
+    /**
+     * Nearest upcoming performance date per song (M36b) — used to render "Recital in N days"
+     * chips on task rows. Re-reduced against [today] so a midnight rollover shifts the window.
+     */
+    val performanceDatesBySong: StateFlow<Map<String, LocalDate>> = combine(
+        setlistRepository.observeUpcomingPerformanceDateRows(),
+        today,
+    ) { rows, today -> PerformanceRamp.nearestUpcomingBySong(rows, today) }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
     )
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -538,6 +554,7 @@ class TodayViewModel(
             existingTasks = scheduleRepository.getAllTasks(),
             settings = settingsRepository.settings.first(),
             today = today,
+            performanceDates = setlistRepository.getUpcomingPerformanceDatesBySong(today),
         )
     }.getOrNull()
 
@@ -580,6 +597,7 @@ class TodayViewModel(
                 practiceScheduler = app.container.practiceScheduler,
                 completePracticeSession = app.container.completePracticeSession,
                 timerController = app.container.timerController,
+                setlistRepository = app.container.setlistRepository,
             )
         }
     }

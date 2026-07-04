@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 
@@ -92,6 +93,20 @@ class SchedulingViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = null,
     )
+
+    /**
+     * Nearest upcoming performance date per song (M36b) — the same reduction [forecast] applies
+     * for the ramp, surfaced separately so [SchedulingScreen] can render "Recital in N days" chips
+     * without threading a date through [ScheduledSessionDraft]/[ForecastDay].
+     */
+    val performanceDatesBySong: StateFlow<Map<String, LocalDate>> =
+        setlistRepository.observeUpcomingPerformanceDateRows()
+            .map { rows -> PerformanceRamp.nearestUpcomingBySong(rows, today) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
+            )
 
     /** Bundles the [combine]d flows above so [flatMapLatest] can destructure a single value. */
     private data class SchedulingInputSnapshot(

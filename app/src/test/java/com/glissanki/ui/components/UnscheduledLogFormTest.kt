@@ -110,6 +110,52 @@ class UnscheduledLogFormTest {
         assertEquals("Went well", state.notes)
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // M38 parity — achieved tempo (CompletionForm.setAchievedTempoBpm's precedent)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun setAchievedTempoBpm_roundTrips() {
+        val form = UnscheduledLogForm()
+        form.open(listOf(song()), defaultDurationMinutes = 25)
+
+        form.setAchievedTempoBpm(120)
+
+        assertEquals(120, form.state.value?.achievedTempoBpm)
+    }
+
+    @Test
+    fun setAchievedTempoBpm_null_clearsIt() {
+        val form = UnscheduledLogForm()
+        form.open(listOf(song()), defaultDurationMinutes = 25)
+        form.setAchievedTempoBpm(120)
+
+        form.setAchievedTempoBpm(null)
+
+        assertNull(form.state.value?.achievedTempoBpm)
+    }
+
+    @Test
+    fun open_achievedTempoBpmDefaultsToNull() {
+        val form = UnscheduledLogForm()
+        form.open(listOf(song()), defaultDurationMinutes = 25)
+
+        assertNull(form.state.value?.achievedTempoBpm)
+    }
+
+    @Test
+    fun selectSong_resetsAchievedTempoBpmToNull() {
+        // Achieved tempo is per-session-and-song; switching songs mid-dialog must not carry a
+        // BPM value recorded against the previous song over to the new one.
+        val form = UnscheduledLogForm()
+        form.open(listOf(song(id = "s1"), song(id = "s2")), defaultDurationMinutes = 25)
+        form.setAchievedTempoBpm(120)
+
+        form.selectSong("s2")
+
+        assertNull(form.state.value?.achievedTempoBpm)
+    }
+
     @Test
     fun dismiss_closesForm() {
         val form = UnscheduledLogForm()

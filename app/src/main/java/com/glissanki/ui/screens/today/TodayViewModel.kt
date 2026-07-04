@@ -245,6 +245,7 @@ class TodayViewModel(
             date = date,
             masteryLevelAfter = s.mastery,
             needsMoreFrequentPractice = s.needsMoreFrequentPractice,
+            achievedTempoBpm = s.achievedTempoBpm,
         )
         unscheduledLogForm.dismiss()
     }
@@ -593,7 +594,9 @@ class TodayViewModel(
      *
      * [date] may be today or any past day. Applies the same mastery + NMFP side-effects as
      * [confirmCompletion]: mastery history is written by [createPracticeLog] when the
-     * level changes; NMFP is updated via [SongRepository.updateSong] only when changed.
+     * level changes; NMFP is updated via [SongRepository.updateSong] only when changed. Also
+     * surfaces the M38 tempo-milestone nudge via [emitTempoMilestoneSnackbar], same as
+     * [confirmCompletion] — an unscheduled session hitting target tempo is just as real a signal.
      */
     fun logUnscheduledPractice(
         songId: String?,
@@ -603,10 +606,21 @@ class TodayViewModel(
         date: LocalDate,
         masteryLevelAfter: MasteryLevel,
         needsMoreFrequentPractice: Boolean,
+        achievedTempoBpm: Int? = null,
     ) {
         viewModelScope.launch {
             try {
-                completePracticeSession.logUnscheduled(songId, durationMinutes, rating, notes, date, masteryLevelAfter, needsMoreFrequentPractice)
+                val crossings = completePracticeSession.logUnscheduled(
+                    songId,
+                    durationMinutes,
+                    rating,
+                    notes,
+                    date,
+                    masteryLevelAfter,
+                    needsMoreFrequentPractice,
+                    achievedTempoBpm,
+                )
+                emitTempoMilestoneSnackbar(crossings)
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_log_practice)
             }

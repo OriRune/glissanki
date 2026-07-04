@@ -436,12 +436,13 @@ class TimerController(
     /**
      * Logs the session currently open in [unscheduledLogForm] for standalone mode: delegates to
      * [CompletePracticeSessionUseCase.logUnscheduled] then resets to IDLE. `songId` is null for
-     * a song-less "log time only" session (report §4.3 item 7).
+     * a song-less "log time only" session (report §4.3 item 7). Also surfaces the M38
+     * tempo-milestone nudge via [emitTempoMilestoneSnackbar], mirroring [completeScheduled].
      */
     fun confirmLogUnscheduled() {
         val s = unscheduledLogForm.state.value ?: return
         scope.launch {
-            completePracticeSession.logUnscheduled(
+            val crossings = completePracticeSession.logUnscheduled(
                 songId = s.selectedSongId,
                 durationMinutes = s.durationMinutes,
                 rating = s.rating,
@@ -449,8 +450,10 @@ class TimerController(
                 date = LocalDate.now(),
                 masteryLevelAfter = s.mastery,
                 needsMoreFrequentPractice = s.needsMoreFrequentPractice,
+                achievedTempoBpm = s.achievedTempoBpm,
             )
             resetToIdle()
+            emitTempoMilestoneSnackbar(crossings)
         }
     }
 

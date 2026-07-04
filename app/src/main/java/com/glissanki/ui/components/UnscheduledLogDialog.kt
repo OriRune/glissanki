@@ -3,6 +3,7 @@ package com.glissanki.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
@@ -31,7 +33,9 @@ import com.glissanki.domain.model.SessionRating
  * this dialog rotation-safe (report §4.1). Fields: song (dropdown, with a "no song" label
  * option — report §4.3 item 7, a session with no song attached is a valid, loggable outcome),
  * duration ([StepperRow]), rating (segmented button), mastery level + NMFP (hidden when no song
- * is selected — a song-less log has nothing to attribute them to), notes.
+ * is selected — a song-less log has nothing to attribute them to), notes, achieved tempo
+ * (optional, M38 parity with [CompletionDialog]'s field — also hidden when no song is selected,
+ * since there is no song to attribute the tempo to).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,10 +48,12 @@ internal fun UnscheduledLogDialog(
     onMasteryChange: (MasteryLevel) -> Unit,
     onNeedsMoreFrequentPracticeChange: (Boolean) -> Unit,
     onNotesChange: (String) -> Unit,
+    onAchievedTempoChange: (Int?) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val noSongLabel = stringResource(R.string.unscheduled_log_dialog_no_song_label)
+    val achievedTempoLabel = stringResource(R.string.unscheduled_log_dialog_achieved_tempo_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -148,6 +154,25 @@ internal fun UnscheduledLogDialog(
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                 )
+
+                // Achieved tempo — optional (M38 parity with CompletionDialog's field); only
+                // applies to a real song, same rationale as the mastery/NMFP fields above. Blank
+                // input means "not recorded" (null); non-digit characters are filtered out rather
+                // than rejecting the whole edit — matches CompletionDialog's validation exactly.
+                if (state.selectedSong != null) {
+                    OutlinedTextField(
+                        value = state.achievedTempoBpm?.toString() ?: "",
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            onAchievedTempoChange(if (digits.isBlank()) null else digits.toIntOrNull())
+                        },
+                        label = { Text(achievedTempoLabel) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = glissankiTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         },
         confirmButton = {

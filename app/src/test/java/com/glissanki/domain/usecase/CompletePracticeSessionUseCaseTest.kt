@@ -197,6 +197,110 @@ class CompletePracticeSessionUseCaseTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // logUnscheduled — achieved tempo (M38 parity with completeScheduled)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun logUnscheduled_withAchievedTempo_persistsItOnTheLog() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSong.id,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = fixedToday,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 96,
+        )
+
+        assertEquals(96, practiceLogRepo.created.single().achievedTempoBpm)
+    }
+
+    @Test
+    fun logUnscheduled_withoutAchievedTempo_persistsNull() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSong.id,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = fixedToday,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+        )
+
+        assertNull(practiceLogRepo.created.single().achievedTempoBpm)
+    }
+
+    @Test
+    fun logUnscheduled_songLess_withAchievedTempo_writesLogButNeverCrossesMilestone() = runTest {
+        // songId == null has no song to check a tempo streak against — must no-op the milestone
+        // check entirely rather than crash on a null song lookup.
+        val crossings = useCase.logUnscheduled(
+            songId = null,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = fixedToday,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 96,
+        )
+
+        assertEquals(96, practiceLogRepo.created.single().achievedTempoBpm)
+        assertTrue(crossings.isEmpty())
+    }
+
+    @Test
+    fun logUnscheduled_thirdConsecutiveTempoHit_crossesMilestoneWithNullSectionId() = runTest {
+        songRepo.songs[seedSong.id] = seedSong.copy(
+            masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            targetTempoBpm = 90,
+        )
+
+        // Sessions 1 and 2 hit target but haven't yet reached the 3rd-in-a-row threshold.
+        assertTrue(
+            useCase.logUnscheduled(
+                songId = seedSong.id,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = fixedToday,
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 92,
+            ).isEmpty()
+        )
+        assertTrue(
+            useCase.logUnscheduled(
+                songId = seedSong.id,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = fixedToday,
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 95,
+            ).isEmpty()
+        )
+
+        // Session 3 — the 3rd consecutive hit — crosses the threshold.
+        val crossings = useCase.logUnscheduled(
+            songId = seedSong.id,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = fixedToday,
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 100,
+        )
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSong.id, crossings[0].songId)
+        assertNull(crossings[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 

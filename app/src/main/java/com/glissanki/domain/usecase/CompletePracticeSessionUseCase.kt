@@ -46,7 +46,8 @@ data class TempoMilestoneCrossing(
  *
  * ## Unscheduled logging ([logUnscheduled])
  * Creates a single log for the given song with the provided duration and applies the same
- * mastery + NMFP side-effects, without touching [scheduleRepository].
+ * mastery + NMFP + achieved-tempo/tempo-milestone-nudge side-effects as [completeScheduled]'s
+ * whole-song branch, without touching [scheduleRepository].
  */
 class CompletePracticeSessionUseCase(
     private val songRepository: SongRepository,
@@ -162,11 +163,18 @@ class CompletePracticeSessionUseCase(
      * Logs an unscheduled practice session for [songId] on [date].
      *
      * [songId] is null for a song-less "log time only" session (§4.3 item 7) — no song to
-     * attach the mastery/NMFP side-effects to, so those are skipped entirely.
+     * attach the mastery/NMFP/achieved-tempo side-effects to, so those are skipped entirely.
      *
      * [date] may be today or any past day. Applies the same mastery + NMFP side-effects as
      * [completeScheduled]: mastery history is written by [createPracticeLog] when the level
      * changes; NMFP is updated via [SongRepository.updateSong] only when changed.
+     *
+     * @return the song (if any) whose 3-consecutive-tempo-hit streak just crossed the M38
+     *   tempo-milestone threshold (see [TempoMilestoneCrossing]) — empty when it didn't. Mirrors
+     *   [completeScheduled]'s whole-song branch exactly; an unscheduled log never targets a
+     *   section (there is no section picker in [com.glissanki.ui.components.UnscheduledLogForm]),
+     *   so [TempoMilestoneCrossing.sectionId] is always null here. This is a pure signal for the
+     *   caller to optionally surface as a suggestion; nothing here applies the mastery bump itself.
      */
     suspend fun logUnscheduled(
         songId: String?,
@@ -176,7 +184,8 @@ class CompletePracticeSessionUseCase(
         date: LocalDate,
         masteryLevelAfter: MasteryLevel,
         needsMoreFrequentPractice: Boolean,
-    ) {
+        achievedTempoBpm: Int? = null,
+    ): List<TempoMilestoneCrossing> {
         val now = now()
         if (songId == null) {
             practiceLogRepository.createPracticeLog(
@@ -191,10 +200,11 @@ class CompletePracticeSessionUseCase(
                 masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
                 wasScheduled = false,
                 scheduledTaskId = null,
+                achievedTempoBpm = achievedTempoBpm,
             )
-            return
+            return emptyList()
         }
-        val song = songRepository.getSong(songId) ?: return
+        val song = songRepository.getSong(songId) ?: return emptyList()
         practiceLogRepository.createPracticeLog(
             songId = songId,
             startedAt = now.minusSeconds(durationMinutes * 60L),
@@ -207,13 +217,25 @@ class CompletePracticeSessionUseCase(
             masteryLevelAfter = masteryLevelAfter,
             wasScheduled = false,
             scheduledTaskId = null,
+            achievedTempoBpm = achievedTempoBpm,
         )
+        // M38 tempo-milestone nudge — same whole-song check as completeScheduled's sectionId ==
+        // null branch (see its comment for why the just-created log is already included as the
+        // newest of the "last 4" read below).
+        val crossings = mutableListOf<TempoMilestoneCrossing>()
+        if (achievedTempoBpm != null) {
+            val recentLogs = practiceLogRepository.getRecentLogsForSong(songId, limit = 4)
+            if (StatsAggregator.tempoMilestoneReached(recentLogs, song.targetTempoBpm, masteryLevelAfter)) {
+                crossings += TempoMilestoneCrossing(songId = songId, sectionId = null)
+            }
+        }
         // Update NMFP only when changed; re-fetch so song.masteryLevel == masteryLevelAfter.
         if (needsMoreFrequentPractice != song.needsMoreFrequentPractice) {
-            val fresh = songRepository.getSong(songId) ?: return
+            val fresh = songRepository.getSong(songId) ?: return crossings
             songRepository.updateSong(
                 fresh.copy(needsMoreFrequentPractice = needsMoreFrequentPractice)
             )
         }
+        return crossings
     }
 }

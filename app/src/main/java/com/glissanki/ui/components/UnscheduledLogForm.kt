@@ -28,6 +28,10 @@ class UnscheduledLogForm {
         val mastery: MasteryLevel = MasteryLevel.NEW_UNFAMILIAR,
         val needsMoreFrequentPractice: Boolean = false,
         val dropdownExpanded: Boolean = false,
+        /** User-recorded tempo achieved during this session, in BPM (M38 parity with
+         * [CompletionForm.Slot.achievedTempoBpm]). Null means "not recorded" — always resets to
+         * null on [open]/[selectSong] since it's per-session, not carried over from the song. */
+        val achievedTempoBpm: Int? = null,
     ) {
         val selectedSong: Song? get() = songs.firstOrNull { it.id == selectedSongId }
     }
@@ -56,7 +60,11 @@ class UnscheduledLogForm {
         )
     }
 
-    /** Selects [songId] (null = "log time only"), reseeding mastery/NMFP from the new song. */
+    /**
+     * Selects [songId] (null = "log time only"), reseeding mastery/NMFP from the new song and
+     * resetting [UnscheduledLogFormState.achievedTempoBpm] to null — an achieved tempo recorded
+     * against the previously selected song has no meaning once the song changes.
+     */
     fun selectSong(songId: String?) = update { current ->
         val song = current.songs.firstOrNull { it.id == songId }
         current.copy(
@@ -64,6 +72,7 @@ class UnscheduledLogForm {
             mastery = song?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR,
             needsMoreFrequentPractice = song?.needsMoreFrequentPractice ?: false,
             dropdownExpanded = false,
+            achievedTempoBpm = null,
         )
     }
 
@@ -74,6 +83,12 @@ class UnscheduledLogForm {
     fun setMastery(mastery: MasteryLevel) = update { it.copy(mastery = mastery) }
     fun setNeedsMoreFrequentPractice(value: Boolean) =
         update { it.copy(needsMoreFrequentPractice = value) }
+
+    /**
+     * Sets the achieved tempo (BPM) for this session, or null to clear it (M38 parity with
+     * [CompletionForm.setAchievedTempoBpm]). Mirrors [setNotes]'s shape exactly.
+     */
+    fun setAchievedTempoBpm(value: Int?) = update { it.copy(achievedTempoBpm = value) }
 
     fun dismiss() {
         _state.value = null

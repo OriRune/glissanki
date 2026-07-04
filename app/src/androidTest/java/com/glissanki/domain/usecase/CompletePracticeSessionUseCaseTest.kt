@@ -534,6 +534,91 @@ class CompletePracticeSessionUseCaseTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // logUnscheduled — achieved tempo & tempo-milestone nudge (M38 parity with completeScheduled)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun logUnscheduled_withAchievedTempo_persistsItOnTheLog() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 96,
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(96, log.achievedTempoBpm)
+    }
+
+    /**
+     * Real-DB counterpart of the JVM-fake-based test with the same name in
+     * `app/src/test/.../CompletePracticeSessionUseCaseTest.kt` — exercises the whole-song
+     * milestone branch (`sectionId == null`) end-to-end through Room, mirroring
+     * [completeScheduled_thirdConsecutiveWholeSongTempoHit_crossesMilestoneWithNullSectionId]
+     * but via the unscheduled-logging entry point, which previously had zero milestone coverage.
+     */
+    @Test
+    fun logUnscheduled_thirdConsecutiveTempoHit_crossesMilestoneWithNullSectionId() = runTest {
+        songRepo.updateSong(
+            songRepo.getSong(seedSongId)!!.copy(
+                masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+                targetTempoBpm = 90,
+            )
+        )
+        val clockedUseCase = CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow.plusSeconds((++idCounter) * 60L) },
+        )
+
+        assertTrue(
+            clockedUseCase.logUnscheduled(
+                songId = seedSongId,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = LocalDate.now(),
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 92,
+            ).isEmpty()
+        )
+        assertTrue(
+            clockedUseCase.logUnscheduled(
+                songId = seedSongId,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = LocalDate.now(),
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 95,
+            ).isEmpty()
+        )
+
+        val crossings = clockedUseCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 100,
+        )
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertNull(crossings[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // logUnscheduled
     // ─────────────────────────────────────────────────────────────────────────
 

@@ -459,6 +459,7 @@ private fun DayPage(
                 onMasteryChange = viewModel.unscheduledLogForm::setMastery,
                 onNeedsMoreFrequentPracticeChange = viewModel.unscheduledLogForm::setNeedsMoreFrequentPractice,
                 onNotesChange = viewModel.unscheduledLogForm::setNotes,
+                onAchievedTempoChange = viewModel.unscheduledLogForm::setAchievedTempoBpm,
                 onConfirm = { viewModel.confirmLogUnscheduled(date) },
                 onDismiss = { viewModel.dismissLogUnscheduled() },
             )

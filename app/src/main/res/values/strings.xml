@@ -363,6 +363,7 @@
     <string name="unscheduled_log_dialog_needs_more_frequent_practice">Needs more frequent practice</string>
     <string name="unscheduled_log_dialog_rating_label">Rating</string>
     <string name="unscheduled_log_dialog_notes_label">Notes</string>
+    <string name="unscheduled_log_dialog_achieved_tempo_label">Achieved tempo (BPM)</string>
     <string name="unscheduled_log_dialog_confirm">Log</string>
     <string name="unscheduled_log_dialog_cancel">Cancel</string>
 

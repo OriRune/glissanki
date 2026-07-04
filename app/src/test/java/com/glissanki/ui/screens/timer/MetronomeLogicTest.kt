@@ -1,9 +1,14 @@
 package com.glissanki.ui.screens.timer
 
+import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.Section
+import com.glissanki.domain.model.Song
+import com.glissanki.domain.model.SongStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 /**
  * JVM unit tests for the pure metronome math in `MetronomeLogic.kt` — [clampBpm],
@@ -157,5 +162,77 @@ class MetronomeLogicTest {
     fun nextBeat_beatsPerMeasure6_wrapsAfterBeat6() {
         assertEquals(6, nextBeat(5, beatsPerMeasure = 6))
         assertEquals(1, nextBeat(6, beatsPerMeasure = 6))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // resolveDefaultBpm (M38 Step 7)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private val fixedNow = Instant.EPOCH
+
+    private fun testSong(targetTempoBpm: Int? = null) = Song(
+        id = "song-1",
+        title = "Test Song",
+        composerArtist = "Composer",
+        instrument = "Piano",
+        difficulty = 3,
+        masteryLevel = MasteryLevel.NEW_UNFAMILIAR,
+        needsMoreFrequentPractice = false,
+        status = SongStatus.ACTIVE,
+        createdAt = fixedNow,
+        updatedAt = fixedNow,
+        retiredAt = null,
+        targetTempoBpm = targetTempoBpm,
+    )
+
+    private fun testSection(targetTempoBpm: Int? = null) = Section(
+        id = "section-1",
+        songId = "song-1",
+        name = "Development",
+        masteryLevel = MasteryLevel.NEW_UNFAMILIAR,
+        displayOrder = 0,
+        isRetired = false,
+        createdAt = fixedNow,
+        updatedAt = fixedNow,
+        targetTempoBpm = targetTempoBpm,
+    )
+
+    @Test
+    fun resolveDefaultBpm_sectionAndSongBothTarget_sectionWins() {
+        val song = testSong(targetTempoBpm = 90)
+        val section = testSection(targetTempoBpm = 140)
+        assertEquals(140, resolveDefaultBpm(song, section))
+    }
+
+    @Test
+    fun resolveDefaultBpm_sectionTargetOnly_usesSectionTarget() {
+        val song = testSong(targetTempoBpm = null)
+        val section = testSection(targetTempoBpm = 140)
+        assertEquals(140, resolveDefaultBpm(song, section))
+    }
+
+    @Test
+    fun resolveDefaultBpm_noSectionSongHasTarget_fallsBackToSongTarget() {
+        val song = testSong(targetTempoBpm = 90)
+        assertEquals(90, resolveDefaultBpm(song, section = null))
+    }
+
+    @Test
+    fun resolveDefaultBpm_sectionPresentButNoTarget_fallsBackToSongTarget() {
+        val song = testSong(targetTempoBpm = 90)
+        val section = testSection(targetTempoBpm = null)
+        assertEquals(90, resolveDefaultBpm(song, section))
+    }
+
+    @Test
+    fun resolveDefaultBpm_neitherSongNorSectionHasTarget_returnsNull() {
+        val song = testSong(targetTempoBpm = null)
+        val section = testSection(targetTempoBpm = null)
+        assertNull(resolveDefaultBpm(song, section))
+    }
+
+    @Test
+    fun resolveDefaultBpm_noSongNoSection_returnsNull() {
+        assertNull(resolveDefaultBpm(song = null, section = null))
     }
 }

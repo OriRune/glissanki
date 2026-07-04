@@ -1,5 +1,7 @@
 package com.glissanki.ui.screens.timer
 
+import com.glissanki.domain.model.Section
+import com.glissanki.domain.model.Song
 import kotlin.math.roundToInt
 
 /**
@@ -77,3 +79,17 @@ internal fun nextBeat(current: Int, beatsPerMeasure: Int): Int {
     val next = current + 1
     return if (next > beatsPerMeasure) 1 else next
 }
+
+/**
+ * Resolves the metronome's default BPM when a practice session starts (M38 Step 7).
+ *
+ * Mirrors the section-wins-over-song precedence [com.glissanki.ui.components.CompletionForm.open]
+ * already applies to a section-targeted slot's mastery seed: [section]'s own
+ * [Section.targetTempoBpm] is the more specific target and wins if set, falling back to [song]'s
+ * [Song.targetTempoBpm], falling back to `null` — which callers must treat as "no target set,
+ * leave the metronome's current BPM untouched" rather than resetting it to some arbitrary
+ * hardcoded value. A user manually dialing in their own tempo (via the stepper or tap-tempo) for
+ * a song/section with no target must never have that choice silently overwritten.
+ */
+internal fun resolveDefaultBpm(song: Song?, section: Section?): Int? =
+    section?.targetTempoBpm ?: song?.targetTempoBpm

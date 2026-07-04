@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +76,7 @@ fun TimerScreen(
     val selectedDurationMinutes by viewModel.selectedDurationMinutes.collectAsStateWithLifecycle()
     val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
     val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()
+    val metronomeState by viewModel.metronomeState.collectAsStateWithLifecycle()
 
     // Completion dialogs — shown while phase == COMPLETED.
     if (phase == TimerPhase.COMPLETED) {
@@ -181,6 +185,13 @@ fun TimerScreen(
                         onPause = { viewModel.pause() },
                         onResume = {},
                         onCancel = { viewModel.cancel() },
+                        metronomeState = metronomeState,
+                        onMetronomeBpmChange = { viewModel.setMetronomeBpm(it) },
+                        onMetronomeTap = { viewModel.tapMetronomeTempo() },
+                        onMetronomeToggle = {
+                            if (metronomeState.isPlaying) viewModel.stopMetronome() else viewModel.startMetronome()
+                        },
+                        onMetronomeBeatsPerMeasureChange = { viewModel.setMetronomeBeatsPerMeasure(it) },
                     )
                     TimerPhase.PAUSED -> CountdownContent(
                         label = stringResource(R.string.timer_paused_label),
@@ -190,6 +201,13 @@ fun TimerScreen(
                         onPause = {},
                         onResume = { viewModel.resume() },
                         onCancel = { viewModel.cancel() },
+                        metronomeState = metronomeState,
+                        onMetronomeBpmChange = { viewModel.setMetronomeBpm(it) },
+                        onMetronomeTap = { viewModel.tapMetronomeTempo() },
+                        onMetronomeToggle = {
+                            if (metronomeState.isPlaying) viewModel.stopMetronome() else viewModel.startMetronome()
+                        },
+                        onMetronomeBeatsPerMeasureChange = { viewModel.setMetronomeBeatsPerMeasure(it) },
                     )
                     TimerPhase.COMPLETED -> CompletedContent()
                 }
@@ -328,6 +346,13 @@ private fun CountdownContent(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
+    /** Metronome UI (M38 Step 7) — null hides the section entirely (e.g. during PREP, where a
+     * metronome is meaningless: the session hasn't started yet). */
+    metronomeState: MetronomeState? = null,
+    onMetronomeBpmChange: (Int) -> Unit = {},
+    onMetronomeTap: () -> Unit = {},
+    onMetronomeToggle: () -> Unit = {},
+    onMetronomeBeatsPerMeasureChange: (Int) -> Unit = {},
 ) {
     val glissanki = MaterialTheme.glissanki
     // Warm elevated focus card — music-stand view during active practice.
@@ -370,6 +395,110 @@ private fun CountdownContent(
                     Button(onClick = onResume) { Text(stringResource(R.string.timer_resume)) }
                 }
                 OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.timer_cancel)) }
+            }
+            if (metronomeState != null) {
+                Spacer(modifier = Modifier.height(Spacing.s))
+                MetronomeSection(
+                    state = metronomeState,
+                    onBpmChange = onMetronomeBpmChange,
+                    onTap = onMetronomeTap,
+                    onToggle = onMetronomeToggle,
+                    onBeatsPerMeasureChange = onMetronomeBeatsPerMeasureChange,
+                )
+            }
+        }
+    }
+}
+
+/** Common time-signature beat counts offered by [MetronomeSection]'s selector. */
+private val METRONOME_BEATS_PER_MEASURE_OPTIONS = listOf(2, 3, 4, 6)
+
+/**
+ * Metronome UI (M38 Step 7) — BPM display/stepper, tap-tempo, a play/pause toggle independent of
+ * the session timer (a user may want the metronome off during part of an active session), a
+ * simple beat-in-measure dot indicator, and a beats-per-measure selector for common signatures.
+ *
+ * Functional MVP, not a polished visualization — per the milestone brief, this is deliberately
+ * minimal.
+ */
+@Composable
+private fun MetronomeSection(
+    state: MetronomeState,
+    onBpmChange: (Int) -> Unit,
+    onTap: () -> Unit,
+    onToggle: () -> Unit,
+    onBeatsPerMeasureChange: (Int) -> Unit,
+) {
+    val glissanki = MaterialTheme.glissanki
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Text(
+            text = stringResource(R.string.timer_metronome_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // Beat indicator — one dot per beat in the measure; the current beat is filled/accented
+        // while playing (all dots sit unaccented when stopped, since there's no "current" beat).
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            for (beat in 1..state.beatsPerMeasure) {
+                val isCurrent = state.isPlaying && beat == state.currentBeat
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .background(
+                            color = if (isCurrent) {
+                                glissanki.primaryAccent
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = CircleShape,
+                        ),
+                )
+            }
+        }
+
+        StepperRow(
+            label = stringResource(R.string.timer_metronome_bpm_label),
+            value = state.bpm,
+            unit = stringResource(R.string.timer_metronome_bpm_unit),
+            min = METRONOME_MIN_BPM,
+            max = METRONOME_MAX_BPM,
+            step = 1,
+            onDecrement = { onBpmChange(state.bpm - 1) },
+            onIncrement = { onBpmChange(state.bpm + 1) },
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
+        ) {
+            OutlinedButton(onClick = onTap) { Text(stringResource(R.string.timer_metronome_tap)) }
+            Button(onClick = onToggle) {
+                Text(
+                    text = if (state.isPlaying) {
+                        stringResource(R.string.timer_metronome_stop)
+                    } else {
+                        stringResource(R.string.timer_metronome_start)
+                    },
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.timer_metronome_beats_label),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            METRONOME_BEATS_PER_MEASURE_OPTIONS.forEach { beats ->
+                FilterChip(
+                    selected = state.beatsPerMeasure == beats,
+                    onClick = { onBeatsPerMeasureChange(beats) },
+                    label = { Text(beats.toString()) },
+                )
             }
         }
     }

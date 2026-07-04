@@ -315,6 +315,16 @@
     <string name="timer_cancel">Cancel</string>
     <string name="timer_session_complete">Session complete!</string>
 
+    <!-- Timer screen — metronome (M38 Step 7) -->
+    <string name="timer_metronome_title">Metronome</string>
+    <string name="timer_metronome_bpm_label">Tempo</string>
+    <string name="timer_metronome_bpm_unit">BPM</string>
+    <string name="timer_metronome_tap">Tap</string>
+    <string name="timer_metronome_start">Start metronome</string>
+    <string name="timer_metronome_stop">Stop metronome</string>
+    <string name="timer_metronome_beats_label">Beats per measure</string>
+    <string name="timer_metronome_beat_content_description">Beat %1$d of %2$d</string>
+
     <!-- Scheduling screen -->
     <string name="scheduling_title">Schedule</string>
     <string name="scheduling_week_of">Week of %1$s</string>

@@ -29,4 +29,5 @@ data class PracticeLog(
     val scheduledTaskId: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val sectionId: String? = null,
 )

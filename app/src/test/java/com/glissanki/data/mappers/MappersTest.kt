@@ -127,6 +127,22 @@ class MappersTest {
     }
 
     @Test
+    fun `PracticeLogEntity with a sectionId round-trips`() {
+        val entity = logEntity(sectionId = "sec1")
+        val domain = entity.toDomain()!!
+        assertEquals("sec1", domain.sectionId)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
+    fun `PracticeLogEntity with a null sectionId round-trips`() {
+        val entity = logEntity(sectionId = null)
+        val domain = entity.toDomain()!!
+        assertNull(domain.sectionId)
+        assertEquals(entity, domain.toEntity())
+    }
+
+    @Test
     fun `PracticeLog toDomain maps rating EASY correctly`() {
         assertEquals(SessionRating.EASY, logEntity(rating = "EASY").toDomain()!!.rating)
     }
@@ -426,8 +442,9 @@ class MappersTest {
         masteryLevelBefore: Int = 2,
         masteryLevelAfter: Int = 3,
         scheduledTaskId: String? = null,
+        sectionId: String? = null,
     ) = PracticeLogEntity(
-        id = id, songId = "s1", startedAt = 1_000_000L, completedAt = 1_100_000L,
+        id = id, songId = "s1", sectionId = sectionId, startedAt = 1_000_000L, completedAt = 1_100_000L,
         practiceDate = practiceDate, durationMinutes = 25, rating = rating, notes = "Good session",
         masteryLevelBefore = masteryLevelBefore, masteryLevelAfter = masteryLevelAfter,
         wasScheduled = true, scheduledTaskId = scheduledTaskId,

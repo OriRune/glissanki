@@ -15,6 +15,7 @@ import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Setlist
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.usecase.StatsAggregator
 import com.glissanki.ui.common.ActionSnackbar
 import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
@@ -23,6 +24,7 @@ import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -81,6 +83,23 @@ class SongDetailViewModel(
 
     val masteryHistory: StateFlow<List<MasteryHistoryEntry>> = songRepository
         .observeMasteryHistory(songId).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    /**
+     * Achieved-tempo points for this song's practice logs, oldest → newest, for the "Tempo
+     * history" sparkline (M38 Step 5). Derived from [practiceLogs] via
+     * [StatsAggregator.tempoSparkline] — only ever *collected* by the screen (never read
+     * synchronously from a VM method), so the `.map { }.stateIn(WhileSubscribed(5_000))` idiom
+     * already used above for [practiceLogs]/[masteryHistory] is safe here; the coroutine-hop
+     * caveat on [sectionMasteryLevelDraft] above applies only to state a VM method reads
+     * synchronously right after writing it, which doesn't apply to this read-only chart data.
+     */
+    val tempoSparkline: StateFlow<List<Int>> = practiceLogs
+        .map { logs -> StatsAggregator.tempoSparkline(logs) }
+        .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),

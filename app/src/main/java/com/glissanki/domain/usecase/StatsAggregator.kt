@@ -173,6 +173,26 @@ object StatsAggregator {
             .sortedByDescending { it.totalMinutes }
 
     /**
+     * Returns achieved-tempo points for [logs] (already filtered to one song), oldest → newest,
+     * suitable for rendering with [com.glissanki.ui.components.SparklineChart] on Song Detail.
+     *
+     * Skips sessions with no recorded [PracticeLog.achievedTempoBpm] (M38 didn't backfill tempo
+     * for pre-existing logs, and it's optional per session going forward). Ordered by
+     * [PracticeLog.completedAt] ascending — the same field [com.glissanki.data.db.dao.PracticeLogDao]
+     * uses (descending) to order a song's logs, so this is just that order reversed to oldest-first
+     * for a left-to-right chart. Unlike [masterySparklines], there's no separate history table to
+     * source from (M38 deliberately didn't add one) — this derives points directly from the raw logs.
+     *
+     * @param logs Practice logs for a single song (any order; sorted internally). Passing logs for
+     *   multiple songs will silently interleave their tempo points — callers must pre-filter to one song.
+     */
+    fun tempoSparkline(logs: List<PracticeLog>): List<Int> =
+        logs
+            .filter { it.achievedTempoBpm != null }
+            .sortedBy { it.completedAt }
+            .map { it.achievedTempoBpm!! }
+
+    /**
      * Returns mastery sparklines for songs that have ≥1 mastery history entry, sorted by title.
      *
      * Each sparkline's [MasterySparkline.points] list contains

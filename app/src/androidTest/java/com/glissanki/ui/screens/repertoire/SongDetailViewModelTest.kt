@@ -11,6 +11,7 @@ import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.SessionRating
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -24,6 +25,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * Instrumented tests for [SongDetailViewModel]'s M35d setlist-membership additions
@@ -163,6 +165,72 @@ class SongDetailViewModelTest {
 
         val forSong = vm.setlistsForSong.first { it.isEmpty() }
         assertTrue(forSong.isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tempo history (M38 Step 5)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun tempoSparkline_emptyWhenNoLogsHaveTempo() = runTest(mainDispatcher) {
+        val songId = createSong()
+        val vm = newVm(songId)
+        assertTrue(vm.tempoSparkline.first { true }.isEmpty())
+    }
+
+    @Test
+    fun tempoSparkline_reflectsPracticeLogsOldestToNewestSkippingNulls() = runTest(mainDispatcher) {
+        val songId = createSong()
+        practiceLogRepo.createPracticeLog(
+            songId = songId,
+            startedAt = Instant.ofEpochMilli(1000),
+            completedAt = Instant.ofEpochMilli(1000),
+            practiceDate = LocalDate.of(2026, 6, 1),
+            durationMinutes = 10,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            wasScheduled = false,
+            scheduledTaskId = null,
+            sectionId = null,
+            achievedTempoBpm = 80,
+        )
+        practiceLogRepo.createPracticeLog(
+            songId = songId,
+            startedAt = Instant.ofEpochMilli(2000),
+            completedAt = Instant.ofEpochMilli(2000),
+            practiceDate = LocalDate.of(2026, 6, 2),
+            durationMinutes = 10,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            wasScheduled = false,
+            scheduledTaskId = null,
+            sectionId = null,
+            achievedTempoBpm = null, // no tempo recorded — should be skipped
+        )
+        practiceLogRepo.createPracticeLog(
+            songId = songId,
+            startedAt = Instant.ofEpochMilli(3000),
+            completedAt = Instant.ofEpochMilli(3000),
+            practiceDate = LocalDate.of(2026, 6, 3),
+            durationMinutes = 10,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            wasScheduled = false,
+            scheduledTaskId = null,
+            sectionId = null,
+            achievedTempoBpm = 100,
+        )
+
+        val vm = newVm(songId)
+        val points = vm.tempoSparkline.first { it.size == 2 }
+
+        assertEquals(listOf(80, 100), points)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

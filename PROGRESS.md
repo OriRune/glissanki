@@ -34,7 +34,7 @@ Branch: `feat/m38-tempo-metronome` (off `feat/m37c-section-completion-mastery` @
 | 2 | Song Detail: set/edit target tempo (song + per-section) | done | (pending commit) |
 | 3 | Completion dialog: optional achieved-tempo field | done | (pending commit) |
 | 4 | Extract `SparklineChart` as shared component | done | (pending commit) |
-| 5 | Song Detail: tempo-over-time chart | pending | |
+| 5 | Song Detail: tempo-over-time chart | done | (pending commit) |
 | 6 | `MetronomeController` (BPM, tap-tempo, time signature, tick playback) | pending | |
 | 7 | Timer screen: metronome UI wired to controller | pending | |
 | 8 | Screen-off coexistence verification + tempo-milestone suggestion nudge | pending | |

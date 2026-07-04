@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Edit
@@ -81,6 +82,7 @@ import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.MasteryLevelDropdown
 import com.glissanki.ui.components.RatingChip
 import com.glissanki.ui.components.SectionHeader
+import com.glissanki.ui.components.SparklineChart
 import com.glissanki.ui.components.SwitchRow
 import com.glissanki.ui.components.glissankiTextFieldColors
 import com.glissanki.ui.theme.Spacing
@@ -102,6 +104,7 @@ fun SongDetailScreen(
     val activeSongs by viewModel.activeSongs.collectAsStateWithLifecycle()
     val practiceLogs by viewModel.practiceLogs.collectAsStateWithLifecycle()
     val masteryHistory by viewModel.masteryHistory.collectAsStateWithLifecycle()
+    val tempoSparkline by viewModel.tempoSparkline.collectAsStateWithLifecycle()
     val setlistsForSong by viewModel.setlistsForSong.collectAsStateWithLifecycle()
     val allSetlists by viewModel.allSetlists.collectAsStateWithLifecycle()
     val sections by viewModel.sections.collectAsStateWithLifecycle()
@@ -550,6 +553,34 @@ fun SongDetailScreen(
                 items(masteryHistory) { entry ->
                     MasteryHistoryRow(entry)
                     HorizontalDivider(modifier = Modifier.padding(horizontal = Spacing.screenHorizontal))
+                }
+            }
+
+            // ── Tempo history (M38 Step 5) ──────────────────────────────────────
+            item {
+                Column {
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(Spacing.s))
+                    SectionHeader(stringResource(R.string.song_detail_section_tempo_history))
+
+                    if (tempoSparkline.isEmpty()) {
+                        EmptyState(
+                            icon = Icons.AutoMirrored.Outlined.ShowChart,
+                            title = stringResource(R.string.song_detail_empty_tempo_title),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = Spacing.l),
+                        )
+                    } else {
+                        SparklineChart(
+                            points = tempoSparkline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Spacing.xl + Spacing.xxl)
+                                .padding(vertical = Spacing.s),
+                        )
+                    }
                 }
             }
 

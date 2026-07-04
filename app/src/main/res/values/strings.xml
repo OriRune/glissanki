@@ -407,6 +407,8 @@
     <string name="song_detail_empty_practice_title">No practice sessions yet</string>
     <string name="song_detail_section_mastery_history">Mastery history</string>
     <string name="song_detail_empty_mastery_title">No mastery changes yet</string>
+    <string name="song_detail_section_tempo_history">Tempo history</string>
+    <string name="song_detail_empty_tempo_title">No tempo data yet</string>
     <string name="song_detail_retire_button">Retire</string>
     <string name="song_detail_restore_button">Restore to Active</string>
     <string name="song_detail_delete_song_button">Delete song</string>

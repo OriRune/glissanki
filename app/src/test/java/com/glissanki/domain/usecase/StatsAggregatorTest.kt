@@ -34,11 +34,13 @@ class StatsAggregatorTest {
         songId: String? = "song-1",
         practiceDate: LocalDate = TODAY,
         durationMinutes: Int = 25,
+        completedAt: Instant = Instant.EPOCH,
+        achievedTempoBpm: Int? = null,
     ) = PracticeLog(
         id = id,
         songId = songId,
         startedAt = Instant.EPOCH,
-        completedAt = Instant.EPOCH,
+        completedAt = completedAt,
         practiceDate = practiceDate,
         durationMinutes = durationMinutes,
         rating = SessionRating.NORMAL,
@@ -49,6 +51,7 @@ class StatsAggregatorTest {
         scheduledTaskId = null,
         createdAt = Instant.EPOCH,
         updatedAt = Instant.EPOCH,
+        achievedTempoBpm = achievedTempoBpm,
     )
 
     private fun song(
@@ -352,5 +355,41 @@ class StatsAggregatorTest {
             ),
             result[0].points,
         )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // tempoSparkline
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `tempoSparkline empty logs returns empty list`() {
+        assertTrue(StatsAggregator.tempoSparkline(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `tempoSparkline all-null-tempo logs returns empty list`() {
+        val logs = listOf(
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = null),
+            log(id = "b", completedAt = Instant.ofEpochSecond(2000), achievedTempoBpm = null),
+        )
+        assertTrue(StatsAggregator.tempoSparkline(logs).isEmpty())
+    }
+
+    @Test
+    fun `tempoSparkline single log with tempo produces one-point list`() {
+        val logs = listOf(
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = 90),
+        )
+        assertEquals(listOf(90), StatsAggregator.tempoSparkline(logs))
+    }
+
+    @Test
+    fun `tempoSparkline skips nulls and preserves oldest-to-newest order`() {
+        val logs = listOf(
+            log(id = "c", completedAt = Instant.ofEpochSecond(3000), achievedTempoBpm = 120), // newest
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = 80),   // oldest
+            log(id = "b", completedAt = Instant.ofEpochSecond(2000), achievedTempoBpm = null),  // skipped
+        )
+        assertEquals(listOf(80, 120), StatsAggregator.tempoSparkline(logs))
     }
 }

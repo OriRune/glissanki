@@ -23,6 +23,7 @@ import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
 import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
 import com.glissanki.ui.screens.timer.MetronomeController
+import com.glissanki.ui.screens.timer.PlayerModeController
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.widget.GlissankiWidget
 import com.glissanki.work.ReminderScheduler
@@ -204,6 +205,14 @@ class AppContainer(val context: Context) {
             completionAlarm = timerCompletionAlarmScheduler,
         )
     }
+
+    /**
+     * Drives [timerController] through a whole day's queue of scheduled tasks — "Start today's
+     * practice" (M39 step 6a: queue capture + auto-advance only, no UI wired to it yet — that's
+     * step 6b). Depends on [timerController] (drives it purely through its existing public API),
+     * hence declared right after it.
+     */
+    val playerModeController: PlayerModeController by lazy { PlayerModeController(timerController) }
 
     /**
      * Timer-screen-only metronome (M38 step 6) — logic + click playback, not yet wired into

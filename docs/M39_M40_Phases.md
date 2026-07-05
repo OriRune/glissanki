@@ -174,14 +174,35 @@ tap-through wiring, all with zero existing precedent to mirror)**
   deep-links correctly (no M25-style intent re-fire regressions)" — fully satisfied by the end of
   this substep.
 
-**Step 6 — Practice-session player mode**
-Files: new `PlayerModeController` (or `TimerController` extension — implementer's call per the locked
-decision above), `TimerScreen.kt`/`TimerViewModel.kt` (queue-position UI, suppressed inter-song
-navigation), `TodayScreen.kt` ("Start today's practice" entry point). Largest logic step in M39 —
-plan to split if oversized (6a: queue capture + auto-advance logic; 6b: UI for song-N-of-M + entry
-point).
-Acceptance (per spec): "Player mode completes a 3-song day end-to-end without returning to the Today
-list" — manual walkthrough with a 3-song seeded day.
+**Step 6 — Practice-session player mode — pre-split into 2 substeps (decided before dispatch:
+`TimerController.kt` is already 568 lines, carefully hardened around M22's FGS timing; queue-capture
+logic and UI are naturally separable and this avoids one oversized implementer pass touching both a
+new controller class and two screens at once)**
+
+- **Step 6a — `PlayerModeController` (queue capture + auto-advance logic, no new UI)**: a new
+  app-scoped `PlayerModeController` (sibling to `TimerController`/`MetronomeController`, NOT an
+  extension of `TimerController` itself, per the locked decision above) that: captures today's
+  ordered pending-task queue once at player-mode start; on each
+  `TimerController.completeScheduled()`/`resetToIdle()` cycle, automatically calls
+  `TimerController.stageTask`+`start()` for the next queued task; exposes state for "song N of M" and
+  a "player mode active" flag `TimerViewModel`/`TimerScreen` can react to later. Wire into
+  `AppContainer` the same way `MetronomeController` was. No screen changes yet — this substep is
+  verified via whatever test infrastructure `TimerControllerTest.kt` already has (a `PlayerModeController`
+  test double or real instance driving `TimerController` through 3 fake tasks, asserting auto-advance
+  actually happens and stops correctly after the last task).
+  Acceptance: the controller alone, unit/instrumented-tested, correctly auto-advances through a
+  captured queue with no manual `stageTask` calls needed between songs.
+
+- **Step 6b — UI: "Start today's practice" entry point + song-N-of-M display + suppressed
+  navigation**: `TodayScreen.kt` gets a new "Start today's practice" action (near the existing
+  Add-next-recommended/Log-unscheduled buttons) that starts player mode. `TimerScreen.kt`/
+  `TimerViewModel.kt` render "Song N of M" when player mode is active and suppress whatever the
+  normal single-song completion flow currently does that would return the user to the Today list
+  between songs (check what that current behavior actually is first — do NOT assume, read
+  `TimerController`/`TimerViewModel`'s existing completion/reset flow before deciding what
+  "suppressing" means concretely here).
+  Acceptance (per spec): "Player mode completes a 3-song day end-to-end without returning to the
+  Today list" — manual walkthrough with a 3-song seeded day, confirming this exact criterion.
 
 **Final — commit/push/memory**
 Full verification sweep, manual walkthrough of all 5 acceptance-criteria scenarios, commit series on

@@ -65,7 +65,8 @@ detail in `docs/M39_M40_Phases.md`.
 | 5a | Widget: Glance dependency + minimal skeleton | done | (pending commit) |
 | 5b | Widget: real data wiring (queue + streak) | done | (pending commit) |
 | 5c | Widget: tap-through + reboot survival | done | (pending commit) |
-| 6 | Practice-session player mode | pending | |
+| 6a | Player mode: `PlayerModeController` (queue capture + auto-advance) | done | (pending commit) |
+| 6b | Player mode: UI (entry point + song-N-of-M + suppressed nav) | pending | |
 | — | Commit/push/memory | pending | |
 
 ## Milestone 40 — Data Tooling

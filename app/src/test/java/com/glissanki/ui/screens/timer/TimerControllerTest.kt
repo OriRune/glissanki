@@ -572,7 +572,7 @@ class TimerControllerTest {
 // Fakes
 // ─────────────────────────────────────────────────────────────────────────
 
-private class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStatePersistence {
+internal class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStatePersistence {
     var saved: SavedTimerState? = initial
         private set
     var cleared = false
@@ -591,7 +591,7 @@ private class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStateP
     }
 }
 
-private class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler {
+internal class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler {
     val scheduledAt = mutableListOf<Long>()
     var cancelCount = 0
         private set
@@ -605,7 +605,7 @@ private class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler 
     }
 }
 
-private class FakeSongDao : SongDao {
+internal class FakeSongDao : SongDao {
     override suspend fun insert(song: SongEntity) = Unit
     override suspend fun update(song: SongEntity) = Unit
     override suspend fun delete(song: SongEntity) = Unit
@@ -620,7 +620,7 @@ private class FakeSongDao : SongDao {
     override suspend fun deleteByIdPrefix(prefix: String) = Unit
 }
 
-private class FakeMasteryHistoryDao : MasteryHistoryDao {
+internal class FakeMasteryHistoryDao : MasteryHistoryDao {
     override suspend fun insert(entry: MasteryHistoryEntity) = Unit
     override suspend fun delete(entry: MasteryHistoryEntity) = Unit
     override fun observeBySong(songId: String): Flow<List<MasteryHistoryEntity>> = flowOf(emptyList())
@@ -633,7 +633,7 @@ private class FakeMasteryHistoryDao : MasteryHistoryDao {
     override suspend fun deleteBySongIdPrefix(prefix: String) = Unit
 }
 
-private class FakeSongTagDao : SongTagDao {
+internal class FakeSongTagDao : SongTagDao {
     override suspend fun insert(tag: SongTagEntity) = Unit
     override suspend fun deleteForSong(songId: String) = Unit
     override fun observeAll(): Flow<List<SongTagEntity>> = flowOf(emptyList())
@@ -643,7 +643,7 @@ private class FakeSongTagDao : SongTagDao {
     override suspend fun deleteAll() = Unit
 }
 
-private class FakeScheduledTaskDao : ScheduledTaskDao {
+internal class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun insertTask(task: ScheduledTaskEntity) = Unit
     override suspend fun insertTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
     override suspend fun updateTask(task: ScheduledTaskEntity) = Unit
@@ -678,7 +678,7 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
  * [songsByTaskId] defaults to empty, matching the previous always-`emptyList()` behavior for
  * existing callers that don't care about slots.
  */
-private class FakeScheduledTaskDaoWithTasks(
+internal class FakeScheduledTaskDaoWithTasks(
     private val tasksByDate: Map<String, List<ScheduledTaskEntity>>,
     private val songsByTaskId: Map<String, List<ScheduledTaskSongEntity>> = emptyMap(),
 ) : ScheduledTaskDao {
@@ -715,7 +715,7 @@ private class FakeScheduledTaskDaoWithTasks(
     override suspend fun deleteTaskSongsBySongIdPrefix(prefix: String) = Unit
 }
 
-private class FakePracticeLogDao : PracticeLogDao {
+internal class FakePracticeLogDao : PracticeLogDao {
     override suspend fun insert(log: PracticeLogEntity) = Unit
     override suspend fun update(log: PracticeLogEntity) = Unit
     override suspend fun delete(log: PracticeLogEntity) = Unit
@@ -743,7 +743,7 @@ private class FakePracticeLogDao : PracticeLogDao {
  * reflects real data and [com.glissanki.ui.common.applyTempoMilestoneCrossing]'s
  * [SongRepository.updateSong] call is observable afterwards via [getById].
  */
-private class FakeSongDaoWithSongs(initial: List<SongEntity> = emptyList()) : SongDao {
+internal class FakeSongDaoWithSongs(initial: List<SongEntity> = emptyList()) : SongDao {
     private val songs = MutableStateFlow(initial.associateBy { it.id })
 
     override suspend fun insert(song: SongEntity) {
@@ -780,7 +780,7 @@ private class FakeSongDaoWithSongs(initial: List<SongEntity> = emptyList()) : So
  * [com.glissanki.domain.usecase.StatsAggregator.tempoMilestoneReached] has real history to
  * evaluate through [TimerController.completeScheduled] end-to-end.
  */
-private class FakePracticeLogDaoWithLogs(initial: List<PracticeLogEntity> = emptyList()) : PracticeLogDao {
+internal class FakePracticeLogDaoWithLogs(initial: List<PracticeLogEntity> = emptyList()) : PracticeLogDao {
     private val logs = MutableStateFlow(initial)
 
     override suspend fun insert(log: PracticeLogEntity) {

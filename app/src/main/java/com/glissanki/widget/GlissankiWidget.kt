@@ -14,29 +14,41 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import com.glissanki.GlissankiApplication
 
 /**
- * Home-screen widget (M39, Step 5a — minimal skeleton).
+ * Home-screen widget (M39, Step 5b — real data).
  *
- * This step only proves the Glance pipeline (dependency, manifest registration, receiver, widget
- * class) builds and can be placed on a home screen. It renders static placeholder content — no
- * repository data (Step 5b) and no tap-through (Step 5c) yet.
+ * [provideGlance] runs once per Glance-driven update (not a long-lived collector), so it does a
+ * one-shot [loadWidgetData] read via [GlissankiApplication.container] — the same
+ * `applicationContext as GlissankiApplication` pattern [com.glissanki.work.DailyReminderWorker]
+ * uses to reach the manual DI container from non-Compose Android framework code. Tap-through
+ * (Step 5c) is not wired yet.
  */
 class GlissankiWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val app = context.applicationContext as GlissankiApplication
+        val data = loadWidgetData(app.container)
         provideContent {
-            GlissankiWidgetContent()
+            GlissankiWidgetContent(data)
         }
     }
 }
 
 @Composable
-private fun GlissankiWidgetContent() {
+private fun GlissankiWidgetContent(data: WidgetData) {
     Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp)) {
         Text(
             text = "Glissanki",
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp),
         )
-        Text(text = "Today's practice")
+        Text(text = "🔥 ${data.streak} day streak")
+        if (data.queueSummary.isEmpty()) {
+            Text(text = "Nothing scheduled today")
+        } else {
+            data.queueSummary.forEach { line ->
+                Text(text = line)
+            }
+        }
     }
 }

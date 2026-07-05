@@ -1,6 +1,7 @@
 package com.glissanki.di
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.BackupRepository
 import com.glissanki.data.repository.DeveloperRepository
@@ -23,6 +24,7 @@ import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
 import com.glissanki.ui.screens.timer.MetronomeController
 import com.glissanki.ui.screens.timer.TimerController
+import com.glissanki.widget.GlissankiWidget
 import com.glissanki.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -290,11 +292,21 @@ class AppContainer(val context: Context) {
      * Funnels every `onDataChanged`/`onRecalculate` trigger above through a single debounced,
      * Mutex-guarded job (M26) so a burst of writes (onboarding, backup import, sample-data
      * generation, a multi-song session completion) collapses into exactly one recalculation.
+     *
+     * Also refreshes the home-screen widget (M39 step 5b) after each recalculation: every trigger
+     * that can change what the widget shows (a completed/logged practice session, a song/settings
+     * edit, backup import, developer-tool actions) flows through here already, so reusing this
+     * existing funnel — rather than adding a second, parallel "on data changed" hook — keeps the
+     * widget in sync without a bespoke wiring per call site. [GlissankiWidget.updateAll] is a
+     * no-op (and cheap) when no widget is currently placed on a home screen.
      */
     val scheduleRecalculator: ScheduleRecalculator by lazy {
         ScheduleRecalculator(
             scope = applicationScope,
-            recalculate = { recalculateTodaySchedule() },
+            recalculate = {
+                recalculateTodaySchedule()
+                GlissankiWidget().updateAll(context)
+            },
         )
     }
 }

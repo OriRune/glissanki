@@ -63,7 +63,7 @@ detail in `docs/M39_M40_Phases.md`.
 | 3 | Notification actions: "Open timer" | done | (pending commit) |
 | 4 | Notification actions: "Mark practiced" + shared deep-link plumbing | done | (pending commit) |
 | 5a | Widget: Glance dependency + minimal skeleton | done | (pending commit) |
-| 5b | Widget: real data wiring (queue + streak) | pending | |
+| 5b | Widget: real data wiring (queue + streak) | done | (pending commit) |
 | 5c | Widget: tap-through + reboot survival | pending | |
 | 6 | Practice-session player mode | pending | |
 | — | Commit/push/memory | pending | |

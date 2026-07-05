@@ -114,6 +114,9 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
 
+    // DocumentFile — SAF tree-URI folder access (M40, auto-backup)
+    implementation(libs.androidx.documentfile)
+
     // Navigation
     implementation(libs.androidx.navigation.compose)
 

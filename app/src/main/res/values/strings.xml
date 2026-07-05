@@ -166,6 +166,10 @@
     <string name="settings_export_button">Export</string>
     <string name="settings_export_csv_label">Export as CSV</string>
     <string name="settings_export_csv_description">Save your practice log as a spreadsheet-friendly CSV file</string>
+    <string name="settings_auto_backup_folder_label">Auto-backup folder</string>
+    <string name="settings_auto_backup_folder_description">Currently: %1$s</string>
+    <string name="settings_auto_backup_folder_none">None chosen</string>
+    <string name="settings_choose_button">Choose</string>
     <string name="settings_import_backup_label">Import backup</string>
     <string name="settings_import_backup_description">Restore from a backup file (replaces all current data)</string>
     <string name="settings_import_action">Import</string>

@@ -128,6 +128,21 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setOptionalReviewsEnabled(enabled) }
     }
 
+    /**
+     * Persisted auto-backup destination folder tree URI (M40 step 3 — plumbing only). Device-local,
+     * not part of [settings]/[Settings] — see [SettingsRepository.autoBackupFolderUri].
+     */
+    val autoBackupFolderUri: StateFlow<String?> = repo.autoBackupFolderUri.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
+
+    /** See [SettingsRepository.setAutoBackupFolderUri]. Caller must already hold a persisted grant. */
+    fun setAutoBackupFolderUri(uri: String?) {
+        viewModelScope.launch { repo.setAutoBackupFolderUri(uri) }
+    }
+
     // -------------------------------------------------------------------------
     // Factory
     // -------------------------------------------------------------------------

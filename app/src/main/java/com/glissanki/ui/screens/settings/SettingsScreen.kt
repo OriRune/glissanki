@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -123,6 +125,29 @@ fun SettingsScreen(
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let { backupViewModel.prepareImport(it) } }
+
+    // Auto-backup destination folder (M40 step 3 — plumbing only; the writer is step 4). A grant
+    // from ACTION_OPEN_DOCUMENT_TREE that isn't persisted via takePersistableUriPermission is lost
+    // on the next reboot, so that call must happen before the URI is saved to SettingsRepository.
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        uri?.let {
+            context.contentResolver.takePersistableUriPermission(
+                it,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            viewModel.setAutoBackupFolderUri(it.toString())
+        }
+    }
+    val autoBackupFolderUri by viewModel.autoBackupFolderUri.collectAsStateWithLifecycle()
+    val autoBackupFolderNoneLabel = stringResource(R.string.settings_auto_backup_folder_none)
+    val autoBackupFolderLabel = remember(autoBackupFolderUri) {
+        autoBackupFolderUri?.let { uriString ->
+            runCatching { DocumentFile.fromTreeUri(context, Uri.parse(uriString))?.name }.getOrNull()
+                ?: uriString
+        } ?: autoBackupFolderNoneLabel
+    }
 
     // Backup state dialogs
     when (val state = backupState) {
@@ -349,6 +374,13 @@ fun SettingsScreen(
             buttonText = stringResource(R.string.settings_export_button),
             enabled = !isBackupBusy,
             onClick = { exportCsvLauncher.launch("glissanki-practice-log-$today.csv") },
+        )
+        DataActionRow(
+            label = stringResource(R.string.settings_auto_backup_folder_label),
+            description = stringResource(R.string.settings_auto_backup_folder_description, autoBackupFolderLabel),
+            buttonText = stringResource(R.string.settings_choose_button),
+            enabled = !isBackupBusy,
+            onClick = { folderPickerLauncher.launch(null) },
         )
         DataActionRow(
             label = stringResource(R.string.settings_import_backup_label),

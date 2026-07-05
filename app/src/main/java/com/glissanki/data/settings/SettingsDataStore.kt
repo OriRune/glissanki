@@ -49,4 +49,5 @@ internal object PreferenceKeys {
     val RUNNING_SHORT_BUDGET_MINUTES = intPreferencesKey("running_short_budget_minutes")
     val POST_EVENT_RESOLVED_SETLIST_IDS = stringSetPreferencesKey("post_event_resolved_setlist_ids")
     val REST_TOKEN_FORGIVEN_DATES = stringPreferencesKey("rest_token_forgiven_dates")
+    val AUTO_BACKUP_FOLDER_URI    = stringPreferencesKey("auto_backup_folder_uri")
 }

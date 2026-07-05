@@ -3,6 +3,7 @@ package com.glissanki.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_FOLDER_URI
 import com.glissanki.data.settings.PreferenceKeys.DAILY_TIME_BUDGET_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
@@ -141,6 +142,30 @@ class SettingsRepository(
     suspend fun addPostEventResolvedSetlistId(setlistId: String) {
         dataStore.edit { prefs ->
             prefs[POST_EVENT_RESOLVED_SETLIST_IDS] = (prefs[POST_EVENT_RESOLVED_SETLIST_IDS] ?: emptySet()) + setlistId
+        }
+    }
+
+    /**
+     * Persisted tree URI (as a `String`) for the user-chosen auto-backup destination folder (M40
+     * step 3 — plumbing only; the actual auto-backup writer is step 4). Null until the user picks a
+     * folder via `ACTION_OPEN_DOCUMENT_TREE`. Device-local like [postEventResolvedSetlistIds] /
+     * [ONBOARDING_COMPLETE]: deliberately excluded from backup import/export
+     * ([applyImportedSettings]) — a SAF tree-URI permission grant is tied to this specific app
+     * install and is not portable via JSON, so a restored device must have the user re-pick a
+     * folder rather than inherit a URI string that would not actually be accessible.
+     */
+    val autoBackupFolderUri: Flow<String?> = dataStore.data.map { prefs -> prefs[AUTO_BACKUP_FOLDER_URI] }
+
+    /**
+     * Persists the user's chosen auto-backup destination folder tree URI (M40 step 3). The caller
+     * is responsible for having already called `ContentResolver.takePersistableUriPermission` on
+     * this URI before persisting it here — an un-persisted grant is lost on reboot. Pass null to
+     * clear the setting (e.g. if the user wants to unset the folder).
+     */
+    suspend fun setAutoBackupFolderUri(uri: String?) {
+        dataStore.edit { prefs ->
+            if (uri != null) prefs[AUTO_BACKUP_FOLDER_URI] = uri
+            else prefs.remove(AUTO_BACKUP_FOLDER_URI)
         }
     }
 

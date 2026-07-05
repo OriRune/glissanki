@@ -21,6 +21,8 @@
     <!-- Backup / destructive data tools (BackupViewModel.State) -->
     <string name="backup_export_success">Backup exported successfully.</string>
     <string name="backup_export_failed_default">Export failed.</string>
+    <string name="backup_export_csv_success">CSV exported successfully.</string>
+    <string name="backup_export_csv_failed_default">CSV export failed.</string>
     <string name="backup_import_success">Backup imported successfully.</string>
     <string name="backup_import_invalid_default">Invalid backup file.</string>
     <string name="backup_operation_failed_default">Operation failed.</string>
@@ -162,6 +164,8 @@
     <string name="settings_export_backup_label">Export backup</string>
     <string name="settings_export_backup_description">Save all songs and practice data to a JSON file</string>
     <string name="settings_export_button">Export</string>
+    <string name="settings_export_csv_label">Export as CSV</string>
+    <string name="settings_export_csv_description">Save your practice log as a spreadsheet-friendly CSV file</string>
     <string name="settings_import_backup_label">Import backup</string>
     <string name="settings_import_backup_description">Restore from a backup file (replaces all current data)</string>
     <string name="settings_import_action">Import</string>

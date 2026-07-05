@@ -116,6 +116,10 @@ fun SettingsScreen(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> uri?.let { backupViewModel.exportBackup(it) } }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri -> uri?.let { backupViewModel.exportCsv(it) } }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let { backupViewModel.prepareImport(it) } }
@@ -338,6 +342,13 @@ fun SettingsScreen(
             buttonText = stringResource(R.string.settings_export_button),
             enabled = !isBackupBusy,
             onClick = { exportLauncher.launch("glissanki-backup-v1-$today.json") },
+        )
+        DataActionRow(
+            label = stringResource(R.string.settings_export_csv_label),
+            description = stringResource(R.string.settings_export_csv_description),
+            buttonText = stringResource(R.string.settings_export_button),
+            enabled = !isBackupBusy,
+            onClick = { exportCsvLauncher.launch("glissanki-practice-log-$today.csv") },
         )
         DataActionRow(
             label = stringResource(R.string.settings_import_backup_label),

@@ -88,7 +88,7 @@ tasks 1-3 (steps 1-4 below).
 | Step | Description | Status | Commit |
 |---|---|---|---|
 | 1 | Import preview upgrade (exportedAt + current on-device counts) | done | (this commit) |
-| 2 | CSV export | pending | |
+| 2 | CSV export | done | (this commit) |
 | 3 | SAF folder picker + persisted tree URI | pending | |
 | 4 | Auto-backup WorkManager + keep-last-N pruning + failure surfacing | pending | |
 | 5 | Verification sweep + commit/push/memory for M40 core | pending | |

@@ -10,11 +10,13 @@ import com.glissanki.data.repository.BackupRepository
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.backup.GlissankiBackup
+import com.glissanki.domain.usecase.CsvExporter
 import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -102,6 +104,40 @@ class BackupViewModel(
                 _state.value = State.Success(getString(R.string.backup_export_success))
             }.onFailure { e ->
                 _state.value = State.Error(e.message ?: getString(R.string.backup_export_failed_default))
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CSV export (M40 step 2)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Exports the current repertoire + practice log as a CSV file at [uri].
+     *
+     * Reuses the same busy/success/error [State] shape as [exportBackup] rather than inventing a
+     * parallel one — from the UI's perspective this is just another one-shot "pick a location,
+     * write bytes" export. Loads all songs (active + retired, so logs against retired songs still
+     * resolve a title) via [SongRepository.observeAllSongs]'s first emission, and all logs via
+     * [PracticeLogRepository.getAllLogs], then hands them to the pure [CsvExporter].
+     */
+    fun exportCsv(uri: Uri) {
+        viewModelScope.launch {
+            _state.value = State.Loading
+            runCatching {
+                val songs = songRepository.observeAllSongs.first()
+                val logs = practiceLogRepository.getAllLogs()
+                val csv = CsvExporter.export(songs, logs)
+                withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
+            }.onSuccess {
+                _state.value = State.Success(getString(R.string.backup_export_csv_success))
+            }.onFailure { e ->
+                _state.value = State.Error(e.message ?: getString(R.string.backup_export_csv_failed_default))
             }
         }
     }

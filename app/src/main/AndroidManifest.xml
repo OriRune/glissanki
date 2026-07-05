@@ -66,6 +66,21 @@
             android:name=".service.TimerCompletionAlarmReceiver"
             android:exported="false" />
 
+        <!--
+            M39, Step 5a: minimal home-screen widget skeleton — static placeholder content only,
+            no repository data or tap-through yet (those land in Steps 5b/5c).
+        -->
+        <receiver
+            android:name=".widget.GlissankiWidgetReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glissanki_widget_info" />
+        </receiver>
+
     </application>
 
 </manifest>

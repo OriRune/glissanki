@@ -136,17 +136,43 @@ the nav-target-consumed-once behavior, extend it for the new value); manual veri
 tapping "Mark practiced" opens the completion dialog for the right task, and that a rotation
 immediately after does NOT re-fire it (the exact M25 regression class).
 
-**Step 5 — Home-screen widget (Glance)**
-Files: add the Glance dependency (`libs.versions.toml` + `app/build.gradle.kts`), new
-`GlanceAppWidgetReceiver`/`GlanceAppWidget` classes, manifest `<receiver>` entry, widget layout
-composable (today's queue + streak), tap-through using Step 4's shared nav-target plumbing. This is
-the largest, most greenfield step in M39 — plan to split into substeps (5a: dependency + minimal
-"hello widget" skeleton that builds and installs; 5b: real data wiring; 5c: tap-through) if the
-implementer reports it's too large in one pass, per the standing splitting rule.
-Acceptance (per spec): "Widget shows live queue/streak and survives reboot; tapping a song deep-links
-correctly (no M25-style intent re-fire regressions)" — verify reboot-survival on the emulator
-(`adb reboot` or `am broadcast ACTION_BOOT_COMPLETED` simulation — check which is actually reliable
-on the target emulator before committing to a verification method).
+**Step 5 — Home-screen widget (Glance) — pre-split into 3 substeps (decided before dispatch, given
+this is the largest, most greenfield piece of the whole plan: new Gradle dependency, new
+manifest-registered receiver/widget classes, new layout code, new data-fetch path, and new
+tap-through wiring, all with zero existing precedent to mirror)**
+
+- **Step 5a — dependency + minimal skeleton**: add the Glance dependency
+  (`libs.versions.toml` + `app/build.gradle.kts`), a bare `GlanceAppWidgetReceiver`/`GlanceAppWidget`
+  pair rendering static placeholder content (e.g. "Glissanki" + a fixed string), the manifest
+  `<receiver>` entry + `appwidget-provider` XML (min size, resize behavior, update period — Glance
+  widgets are typically manually-updated via `GlanceAppWidget.update()` rather than a periodic
+  `updatePeriodMillis`, given the data changes on user action, not on a timer — confirm this is right
+  for Glance's actual API rather than assuming AppWidget-classic conventions carry over 1:1).
+  Acceptance: the widget can be added to the emulator's home screen and renders the placeholder
+  content, with no data wiring yet.
+- **Step 5b — real data wiring**: the widget's `provideGlance` reads today's queue + streak via a
+  one-shot suspend query against `AppContainer`'s repositories (mirroring
+  `TodayViewModel.buildSchedulerInput`'s one-shot-snapshot idiom, reached the same way
+  `DailyReminderWorker` reaches its dependencies: `context.applicationContext as
+  GlissankiApplication` → `.container.xRepository`), rendering the actual queue/streak instead of
+  the placeholder. Triggering a widget refresh after data changes (completing a task, a new day
+  starting) needs its own mechanism — check Glance's actual update-triggering API
+  (`GlanceAppWidgetManager`/`updateAll`) and wire it from wherever completions/day-rollover already
+  happen, rather than relying on a blind periodic poll.
+  Acceptance: widget shows live queue/streak, updates after completing a task from within the app.
+- **Step 5c — tap-through + reboot survival**: a song/task tap in the widget deep-links using Step
+  4's `NAV_TARGET_MARK_PRACTICED` plumbing (or a new nav-target value if tapping a specific song in
+  the widget should open something more specific than "the first pending task" — your call once you
+  see the actual widget layout's tap granularity). Verify reboot-survival — Glance widgets
+  re-`provideGlance` automatically after `ACTION_BOOT_COMPLETED`-driven system restarts as long as
+  the receiver is correctly registered, so this is mostly a registration-correctness check, not new
+  code; confirm on the emulator via `adb reboot` (check this is actually reliable/fast enough on the
+  target emulator before committing to it as the verification method — an `am broadcast` simulation
+  of `ACTION_BOOT_COMPLETED` may be a more practical substitute if a full `adb reboot` proves slow or
+  flaky in this environment).
+  Acceptance (per spec): "Widget shows live queue/streak and survives reboot; tapping a song
+  deep-links correctly (no M25-style intent re-fire regressions)" — fully satisfied by the end of
+  this substep.
 
 **Step 6 — Practice-session player mode**
 Files: new `PlayerModeController` (or `TimerController` extension — implementer's call per the locked

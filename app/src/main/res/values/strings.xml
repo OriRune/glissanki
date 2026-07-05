@@ -507,4 +507,8 @@
     <string name="post_event_body">%1$s’s performance date has passed.</string>
     <string name="post_event_relax">Relax it back</string>
     <string name="post_event_keep">Keep in rotation</string>
+
+    <!-- Home-screen widget (M39, Step 5a) -->
+    <string name="widget_label">Glissanki</string>
+    <string name="widget_description">Shows today\'s practice at a glance.</string>
 </resources>

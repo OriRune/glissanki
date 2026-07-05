@@ -110,6 +110,10 @@ dependencies {
     // JSON serialization (Backup — M16)
     implementation(libs.kotlinx.serialization.json)
 
+    // Glance — home-screen widget (M39)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     // Navigation
     implementation(libs.androidx.navigation.compose)
 

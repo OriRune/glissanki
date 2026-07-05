@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.UUID
 
 /**
  * Rotation- and process-death-safe state holder for [CompletionDialog], shared by the Today and
@@ -39,6 +40,23 @@ class CompletionForm {
          * recorded" — genuinely per-slot, since two sections of the same song can be practiced
          * at different tempos in the same session (unlike NMFP, which is song-level). */
         val achievedTempoBpm: Int? = null,
+        /**
+         * Pre-generated id for the [com.glissanki.domain.model.PracticeLog] this slot will
+         * create on confirm (M40 Step 7) — generated once when the slot is constructed in
+         * [open] and preserved across every [updateSlot] `.copy()` for the life of the dialog.
+         * Recording controls capture straight to `recordings/<recordingLogId>.m4a`; since this is
+         * the SAME id [toInputs] passes through as [SongCompletionInput.id], no rename is needed
+         * once the log is actually persisted.
+         */
+        val recordingLogId: String = UUID.randomUUID().toString(),
+        /** True while this slot's recording is actively being captured. Transient — not carried
+         * into [toInputs]; reset to false whenever a recording starts/stops. */
+        val isRecording: Boolean = false,
+        /** True once a recording has been successfully captured (and not since deleted) for this
+         * slot. Mirrors [com.glissanki.domain.model.PracticeLog.hasRecording]. */
+        val hasRecording: Boolean = false,
+        /** True while this slot's just-captured recording is being previewed. Transient. */
+        val isPlaying: Boolean = false,
     )
 
     data class CompletionFormState(
@@ -106,6 +124,18 @@ class CompletionForm {
     fun setAchievedTempoBpm(songId: String, sectionId: String?, value: Int?) =
         updateSlot(songId, sectionId) { it.copy(achievedTempoBpm = value) }
 
+    /** Marks whether this slot's recording is actively being captured (M40 Step 7). */
+    fun setIsRecording(songId: String, sectionId: String?, value: Boolean) =
+        updateSlot(songId, sectionId) { it.copy(isRecording = value) }
+
+    /** Marks whether a recording has actually been captured for this slot (M40 Step 7). */
+    fun setHasRecording(songId: String, sectionId: String?, value: Boolean) =
+        updateSlot(songId, sectionId) { it.copy(hasRecording = value) }
+
+    /** Marks whether this slot's recording is actively being previewed (M40 Step 7). */
+    fun setIsPlaying(songId: String, sectionId: String?, value: Boolean) =
+        updateSlot(songId, sectionId) { it.copy(isPlaying = value) }
+
     /**
      * NMFP is a song-level flag (there is no per-[Section] counterpart) — a section-split task
      * (M37c) has multiple slots sharing one [songId], and this must update ALL of them so they
@@ -135,11 +165,22 @@ class CompletionForm {
                 needsMoreFrequentPractice = slot.needsMoreFrequentPractice,
                 sectionId = slot.sectionId,
                 achievedTempoBpm = slot.achievedTempoBpm,
+                id = slot.recordingLogId,
+                hasRecording = slot.hasRecording,
             )
         }
 
     /** The task currently open, or null if the form is closed. */
     fun currentTask(): ScheduledTask? = _state.value?.task
+
+    /**
+     * Every slot's [Slot.recordingLogId] paired with whether it actually captured a recording
+     * (M40 Step 7) — used by the caller to clean up an orphaned temp recording file when the
+     * dialog is dismissed WITHOUT confirming (the slot's pre-generated id never became a real
+     * [com.glissanki.domain.model.PracticeLog.id] in that case, so its file would otherwise leak).
+     */
+    fun recordingIdsWithRecordings(): List<String> =
+        _state.value?.slots.orEmpty().filter { it.hasRecording }.map { it.recordingLogId }
 
     fun dismiss() {
         _state.value = null

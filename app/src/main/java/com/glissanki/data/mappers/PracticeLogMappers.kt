@@ -41,6 +41,7 @@ fun PracticeLogEntity.toDomain(): PracticeLog? {
         updatedAt = Instant.ofEpochMilli(updatedAt),
         sectionId = sectionId,
         achievedTempoBpm = achievedTempoBpm,
+        hasRecording = hasRecording,
     )
 }
 
@@ -66,4 +67,5 @@ fun PracticeLog.toEntity(): PracticeLogEntity = PracticeLogEntity(
     updatedAt = updatedAt.toEpochMilli(),
     sectionId = sectionId,
     achievedTempoBpm = achievedTempoBpm,
+    hasRecording = hasRecording,
 )

@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -130,6 +131,7 @@ class BackupRepositoryTest {
         songId: String? = "song-1",
         sectionId: String? = null,
         achievedTempoBpm: Int? = null,
+        hasRecording: Boolean = false,
     ): String {
         db.practiceLogDao().insert(
             PracticeLogEntity(
@@ -149,6 +151,7 @@ class BackupRepositoryTest {
                 updatedAt = now,
                 sectionId = sectionId,
                 achievedTempoBpm = achievedTempoBpm,
+                hasRecording = hasRecording,
             ),
         )
         return id
@@ -764,6 +767,79 @@ class BackupRepositoryTest {
 
         val restoredLog = db.practiceLogDao().getAll().first { it.id == "log-1" }
         assertEquals(96, restoredLog.achievedTempoBpm)
+    }
+
+    @Test
+    fun exportBackup_thenImportBackup_roundTripsPracticeLogHasRecording() = runTest {
+        val songId = insertSong()
+        insertLog(id = "log-1", songId = songId, hasRecording = true)
+        insertLog(id = "log-2", songId = songId, hasRecording = false)
+
+        val backup = repo.exportBackup()
+        assertTrue(backup.practiceLogs.first { it.id == "log-1" }.hasRecording)
+        assertFalse(backup.practiceLogs.first { it.id == "log-2" }.hasRecording)
+
+        // Mutate current state so the post-import assertions prove restoration, not survival.
+        db.practiceLogDao().deleteAll()
+        assertTrue(db.practiceLogDao().getAll().isEmpty())
+
+        repo.importBackup(backup)
+
+        val restoredLogs = db.practiceLogDao().getAll()
+        assertTrue(restoredLogs.first { it.id == "log-1" }.hasRecording)
+        assertFalse(restoredLogs.first { it.id == "log-2" }.hasRecording)
+    }
+
+    @Test
+    fun parse_preM40Step7Backup_defaultsHasRecordingToFalse() = runTest {
+        // A pre-M40-Step-7 backup JSON has no `hasRecording` key on its practice logs at all —
+        // ignoreUnknownKeys/field-default deserialization must fall back to false rather than
+        // failing to parse, mirroring every prior additive-field backup-compat test in this file.
+        val json = """
+            {
+              "version": 11,
+              "exportedAt": "2026-06-23T00:00:00Z",
+              "settings": {
+                "practiceDays": [],
+                "sessionLengthMinutes": 25,
+                "maxSessionsPerDay": 3,
+                "notificationsEnabled": false,
+                "notificationHour": 18,
+                "notificationMinute": 0,
+                "themeMode": "SYSTEM",
+                "paletteId": "default",
+                "vacationModeEnabled": false,
+                "vacationStartDate": null,
+                "vacationEndDate": null,
+                "developerModeEnabled": false
+              },
+              "songs": [],
+              "practiceLogs": [
+                {
+                  "id": "log-1",
+                  "songId": null,
+                  "startedAt": "2026-06-23T00:00:00Z",
+                  "completedAt": "2026-06-23T00:30:00Z",
+                  "practiceDate": "2026-06-23",
+                  "durationMinutes": 30,
+                  "rating": "NORMAL",
+                  "notes": "",
+                  "masteryLevelBefore": "NEW_UNFAMILIAR",
+                  "masteryLevelAfter": "NEW_UNFAMILIAR",
+                  "wasScheduled": false,
+                  "scheduledTaskId": null,
+                  "createdAt": "2026-06-23T00:00:00Z",
+                  "updatedAt": "2026-06-23T00:00:00Z"
+                }
+              ],
+              "masteryHistory": [],
+              "scheduledTasks": []
+            }
+        """.trimIndent()
+
+        val result = repo.parse(json)
+        assertTrue(result.isSuccess)
+        assertFalse(result.getOrThrow().practiceLogs.single().hasRecording)
     }
 
     @Test

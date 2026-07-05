@@ -21,6 +21,7 @@ import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase
 import com.glissanki.domain.usecase.ScheduleRecalculator
+import com.glissanki.media.RecordingManager
 import com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler
 import com.glissanki.ui.screens.timer.MetronomeController
 import com.glissanki.ui.screens.timer.PlayerModeController
@@ -114,8 +115,16 @@ class AppContainer(val context: Context) {
             sectionDao = database.sectionDao(),
             database = database,
             onDataChanged = { scheduleRecalculator.request("log") },
+            deleteRecording = { id -> recordingManager.deleteRecording(id) },
         )
     }
+
+    /**
+     * Wraps MediaRecorder/MediaPlayer for the practice-session recording attachment feature (M40
+     * Step 7). Constructed with [context] directly, mirroring [reminderScheduler]/
+     * [backupScheduler] below.
+     */
+    val recordingManager: RecordingManager by lazy { RecordingManager(context) }
 
     val scheduleRepository: ScheduleRepository by lazy {
         ScheduleRepository(scheduledTaskDao = database.scheduledTaskDao(), database = database)
@@ -204,6 +213,7 @@ class AppContainer(val context: Context) {
             sectionRepository = sectionRepository,
             persistence = timerStatePersistence,
             completionAlarm = timerCompletionAlarmScheduler,
+            recordingManager = recordingManager,
         )
     }
 

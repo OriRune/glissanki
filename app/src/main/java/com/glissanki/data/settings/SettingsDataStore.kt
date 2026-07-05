@@ -57,4 +57,8 @@ internal object PreferenceKeys {
     val AUTO_BACKUP_LAST_STATUS_SUCCEEDED    = booleanPreferencesKey("auto_backup_last_status_succeeded")
     val AUTO_BACKUP_LAST_STATUS_TIMESTAMP    = stringPreferencesKey("auto_backup_last_status_timestamp")
     val AUTO_BACKUP_LAST_STATUS_REASON       = stringPreferencesKey("auto_backup_last_status_reason")
+
+    /** Device-local toggle (M40 Step 7) — whether audio recordings are base64-embedded in the
+     * backup JSON. See [SettingsRepository.includeRecordingsInBackup]'s KDoc. */
+    val INCLUDE_RECORDINGS_IN_BACKUP = booleanPreferencesKey("include_recordings_in_backup")
 }

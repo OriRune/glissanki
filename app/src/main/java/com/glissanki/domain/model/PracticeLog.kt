@@ -35,4 +35,12 @@ data class PracticeLog(
      * mirrors [com.glissanki.domain.model.Song.targetTempoBpm]'s "null = unset, no backfill" pattern.
      */
     val achievedTempoBpm: Int? = null,
+    /**
+     * Whether an audio recording was captured for this session (M40 Step 7). The backing file
+     * lives at `recordings/${id}.m4a` in app-internal storage, named deterministically from [id]
+     * — see [com.glissanki.data.db.entities.PracticeLogEntity.hasRecording]'s KDoc. Callers must
+     * always verify the file actually exists before offering playback (this flag can outlive its
+     * file, e.g. after a merge-mode backup import that carries the flag but not the audio bytes).
+     */
+    val hasRecording: Boolean = false,
 )

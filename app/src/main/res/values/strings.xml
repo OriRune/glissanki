@@ -179,6 +179,7 @@
     <string name="settings_auto_backup_status_none">No auto-backup has run yet</string>
     <string name="settings_auto_backup_status_succeeded">Last backup succeeded at %1$s</string>
     <string name="settings_auto_backup_status_failed">Last backup failed at %1$s: %2$s</string>
+    <string name="settings_include_recordings_in_backup_label">Include recordings in backup</string>
     <string name="settings_import_backup_label">Import backup</string>
     <string name="settings_import_backup_description">Restore or merge data from a backup file</string>
     <string name="settings_import_action">Import</string>
@@ -404,6 +405,13 @@
     <string name="completion_dialog_achieved_tempo_label">Achieved tempo (BPM)</string>
     <string name="completion_dialog_confirm">Complete</string>
     <string name="completion_dialog_cancel">Cancel</string>
+
+    <!-- Recording control cluster (M40 Step 7) — shared by CompletionDialog and EditLogDialog -->
+    <string name="recording_control_record">Record</string>
+    <string name="recording_control_stop">Stop</string>
+    <string name="recording_control_play">Play</string>
+    <string name="recording_control_delete">Delete recording</string>
+    <string name="recording_control_permission_denied">Microphone permission needed to record</string>
 
     <!-- Repertoire screen -->
     <string name="repertoire_title">Repertoire</string>

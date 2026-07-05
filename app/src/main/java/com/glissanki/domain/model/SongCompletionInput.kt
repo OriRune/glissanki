@@ -19,4 +19,15 @@ data class SongCompletionInput(
     /** User-recorded tempo achieved during this session, in BPM (M38). Null means "not recorded".
      * See [com.glissanki.domain.model.PracticeLog.achievedTempoBpm]. */
     val achievedTempoBpm: Int? = null,
+    /**
+     * Caller-supplied id for the [PracticeLog] this input will create, or null to let
+     * [com.glissanki.domain.repository.PracticeLogRepository.createPracticeLog] generate one (the
+     * default). [com.glissanki.ui.components.CompletionForm.Slot] pre-generates one at
+     * dialog-open time (M40 Step 7) so a recording captured *during* completion — before the log
+     * itself exists — can be written straight to its final `recordings/<id>.m4a` path.
+     */
+    val id: String? = null,
+    /** Whether an audio recording was captured for this session (M40 Step 7). See
+     * [com.glissanki.domain.model.PracticeLog.hasRecording]. */
+    val hasRecording: Boolean = false,
 )

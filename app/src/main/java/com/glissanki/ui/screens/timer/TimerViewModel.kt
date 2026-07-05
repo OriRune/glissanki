@@ -112,6 +112,13 @@ class TimerViewModel(
     fun dismissCompletion() = controller.dismissCompletion()
     fun onTempoMilestoneActionPerformed() = controller.onTempoMilestoneActionPerformed()
 
+    // Completion-dialog recording controls (M40 Step 7).
+    fun startRecording(songId: String, sectionId: String?) = controller.startRecording(songId, sectionId)
+    fun stopRecording(songId: String, sectionId: String?) = controller.stopRecording(songId, sectionId)
+    fun playRecording(songId: String, sectionId: String?) = controller.playRecording(songId, sectionId)
+    fun stopRecordingPlayback(songId: String, sectionId: String?) = controller.stopRecordingPlayback(songId, sectionId)
+    fun deleteRecording(songId: String, sectionId: String?) = controller.deleteRecording(songId, sectionId)
+
     /** Starts player mode (M39 step 6b) — see [PlayerModeController.start]. Exposed here (in
      * addition to [com.glissanki.ui.screens.today.TodayViewModel]'s own bridge, which is what
      * "Start today's practice" actually calls, mirroring how that screen already bridges directly

@@ -468,8 +468,8 @@ class BackupDataTest {
     // ─────────────────────────────────────────────────────────────────────────
 
     @Test
-    fun `CURRENT_VERSION is 11`() {
-        assertEquals(11, GlissankiBackup.CURRENT_VERSION)
+    fun `CURRENT_VERSION is 12`() {
+        assertEquals(12, GlissankiBackup.CURRENT_VERSION)
     }
 
     @Test

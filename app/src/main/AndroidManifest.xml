@@ -15,6 +15,12 @@
         so the app never depends on the user granting it.
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!--
+        M40 Step 7: microphone access for the practice-session recording attachment feature
+        (RecordingManager). Requested at point-of-use (tapping "Record" in the completion/edit-log
+        dialogs) via rememberLauncherForActivityResult, never eagerly at app launch.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".GlissankiApplication"

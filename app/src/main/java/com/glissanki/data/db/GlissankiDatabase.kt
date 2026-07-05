@@ -47,7 +47,7 @@ import java.time.LocalDate
         SetlistSongEntity::class,
         SectionEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -440,6 +440,19 @@ abstract class GlissankiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the nullable-but-defaulted `has_recording` column (M40 Step 7 —
+         * [com.glissanki.domain.model.PracticeLog.hasRecording]). Defaults to false/0 for every
+         * existing row — no upgrading user has a recording file on disk for a log written before
+         * this feature shipped, so there is nothing to backfill, mirroring [MIGRATION_2_3]'s plain
+         * boolean-column-add shape.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE practice_logs ADD COLUMN has_recording INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: GlissankiDatabase? = null
 
@@ -452,7 +465,7 @@ abstract class GlissankiDatabase : RoomDatabase() {
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
                 )
                     .build().also { instance = it }
             }

@@ -542,6 +542,7 @@ private fun PracticeLogEntity.toBackup() = BackupPracticeLog(
     updatedAt = Instant.ofEpochMilli(updatedAt).toString(),
     sectionId = sectionId,
     achievedTempoBpm = achievedTempoBpm,
+    hasRecording = hasRecording,
 )
 
 private fun SectionEntity.toBackup() = BackupSection(
@@ -622,6 +623,7 @@ private fun BackupPracticeLog.toEntity() = PracticeLogEntity(
     updatedAt = Instant.parse(updatedAt).toEpochMilli(),
     sectionId = sectionId,
     achievedTempoBpm = achievedTempoBpm,
+    hasRecording = hasRecording,
 )
 
 private fun BackupSection.toEntity() = SectionEntity(

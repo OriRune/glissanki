@@ -18,9 +18,11 @@ import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.TempoMilestoneCrossing
 import com.glissanki.ui.common.ActionSnackbar
 import com.glissanki.ui.common.ActionableSnackbarEvents
+import com.glissanki.media.RecordingManager
 import com.glissanki.ui.common.applyTempoMilestoneCrossing
 import com.glissanki.ui.common.resolveTempoMilestoneLabel
 import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.CompletionRecordingActions
 import com.glissanki.ui.components.UnscheduledLogForm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +110,12 @@ class TimerController(
     internal val clock: () -> Long = { System.currentTimeMillis() },
     /** Coroutine scope for the ticker and init work. Defaults to an app-lifetime scope. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    /**
+     * M40 Step 7 — captures/plays back [completionForm]'s recordings. Null in JVM tests (no
+     * Android MediaRecorder there), matching [sectionRepository]'s nullable-in-tests precedent;
+     * every recording action below is a no-op when null.
+     */
+    private val recordingManager: RecordingManager? = null,
 ) {
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -394,6 +402,8 @@ class TimerController(
     fun completeScheduled() {
         val t = completionForm.currentTask() ?: return
         val completions = completionForm.toInputs()
+        recordingManager?.stopRecording()
+        recordingManager?.stopPlayback()
         scope.launch {
             val crossings = completePracticeSession.completeScheduled(t, completions)
             resetToIdle()
@@ -459,7 +469,39 @@ class TimerController(
 
     /** Dismisses the completion popup without writing a log. Resets to IDLE. */
     fun dismissCompletion() {
+        // Cleans up any recording(s) captured this session BEFORE resetToIdle clears the task
+        // (which asynchronously dismisses [completionForm] via the reactive collector in [init])
+        // — see [CompletionRecordingActions.dismiss]'s kdoc for why this matters (M40 Step 7).
+        recordingManager?.let { rm ->
+            completionForm.recordingIdsWithRecordings().forEach { rm.deleteRecording(it) }
+            rm.stopRecording()
+            rm.stopPlayback()
+        }
         resetToIdle()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Completion-dialog recording controls (M40 Step 7) — see [CompletionRecordingActions]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.start(completionForm, it, songId, sectionId) }
+    }
+
+    fun stopRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.stop(completionForm, it, songId, sectionId) }
+    }
+
+    fun playRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.play(completionForm, it, songId, sectionId) }
+    }
+
+    fun stopRecordingPlayback(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.stopPlayback(completionForm, it, songId, sectionId) }
+    }
+
+    fun deleteRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.delete(completionForm, it, songId, sectionId) }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

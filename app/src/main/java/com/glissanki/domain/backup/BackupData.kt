@@ -41,7 +41,7 @@ data class GlissankiBackup(
 ) {
     companion object {
         /** Current backup format version written by [BackupRepository.exportBackup]. */
-        const val CURRENT_VERSION = 11
+        const val CURRENT_VERSION = 12
     }
 }
 
@@ -142,6 +142,15 @@ data class BackupPracticeLog(
     val sectionId: String? = null,
     /** Defaulted so pre-M38 backups (which lack this field) still deserialize. */
     val achievedTempoBpm: Int? = null,
+    /**
+     * Whether an audio recording was captured for this session (M40 Step 7) — see
+     * [com.glissanki.domain.model.PracticeLog.hasRecording]. Defaulted so pre-M40-Step-7 backups
+     * (which lack this field) still deserialize. The audio bytes themselves are never embedded in
+     * the backup JSON by default (see [BackupRepository]'s M40 Step 7 kdoc); a restored/merged
+     * backup whose referenced recording file isn't actually present on this device just shows "no
+     * recording" (playback-safety, point 5 of the locked decision), it does not error.
+     */
+    val hasRecording: Boolean = false,
 )
 
 @Serializable

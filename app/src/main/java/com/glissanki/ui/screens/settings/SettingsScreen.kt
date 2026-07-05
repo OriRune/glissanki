@@ -407,6 +407,12 @@ fun SettingsScreen(
             onIncrement = { viewModel.incrementAutoBackupKeepLastN(1, min = AUTO_BACKUP_KEEP_MIN, max = AUTO_BACKUP_KEEP_MAX) },
         )
         AutoBackupStatusRow(status = lastAutoBackupStatus)
+        val includeRecordingsInBackup by viewModel.includeRecordingsInBackup.collectAsStateWithLifecycle()
+        SwitchRow(
+            label = stringResource(R.string.settings_include_recordings_in_backup_label),
+            checked = includeRecordingsInBackup,
+            onCheckedChange = { viewModel.setIncludeRecordingsInBackup(it) },
+        )
         DataActionRow(
             label = stringResource(R.string.settings_import_backup_label),
             description = stringResource(R.string.settings_import_backup_description),

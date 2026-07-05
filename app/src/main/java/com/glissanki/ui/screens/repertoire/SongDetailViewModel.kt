@@ -16,10 +16,12 @@ import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Setlist
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.usecase.StatsAggregator
+import com.glissanki.media.RecordingManager
 import com.glissanki.ui.common.ActionSnackbar
 import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.components.EditLogForm
+import com.glissanki.ui.components.EditLogRecordingActions
 import com.glissanki.ui.util.glissankiViewModelFactoryWithSavedState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +52,8 @@ class SongDetailViewModel(
     private val sectionRepository: SectionRepository,
     private val songId: String,
     private val savedStateHandle: SavedStateHandle,
+    /** M40 Step 7 — captures/plays back the edit-log dialog's recordings. */
+    private val recordingManager: RecordingManager,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -149,12 +153,16 @@ class SongDetailViewModel(
     val editLogForm = EditLogForm()
 
     fun requestEditLog(log: PracticeLog) {
-        editLogForm.open(log)
+        // M40 Step 7 playback-safety: seed from an actual file-existence check, not the
+        // (possibly stale) stored flag — see RecordingManager.hasRecordingFile's kdoc.
+        editLogForm.open(log, hasRecording = recordingManager.hasRecordingFile(log.id))
     }
 
     /** Saves the log currently open in [editLogForm], then closes it. */
     fun confirmEditLog() {
         val log = editLogForm.toLog() ?: return
+        recordingManager.stopRecording()
+        recordingManager.stopPlayback()
         editPracticeLog(log)
         editLogForm.dismiss()
     }
@@ -168,8 +176,18 @@ class SongDetailViewModel(
 
     /** Closes [editLogForm] without saving. */
     fun dismissEditLog() {
-        editLogForm.dismiss()
+        EditLogRecordingActions.dismiss(editLogForm, recordingManager)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Edit-log recording controls (M40 Step 7) — see [EditLogRecordingActions]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startEditLogRecording() = EditLogRecordingActions.start(editLogForm, recordingManager)
+    fun stopEditLogRecording() = EditLogRecordingActions.stop(editLogForm, recordingManager)
+    fun playEditLogRecording() = EditLogRecordingActions.play(editLogForm, recordingManager)
+    fun stopEditLogPlayback() = EditLogRecordingActions.stopPlayback(editLogForm, recordingManager)
+    fun deleteEditLogRecording() = EditLogRecordingActions.delete(editLogForm, recordingManager)
 
     /**
      * Saves edits to an existing practice log. Mastery reconciliation (last-word heuristic)
@@ -373,6 +391,7 @@ class SongDetailViewModel(
                     "SongDetailViewModel requires a non-null songId"
                 },
                 savedStateHandle = handle,
+                recordingManager = app.container.recordingManager,
             )
         }
     }

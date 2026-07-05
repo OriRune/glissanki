@@ -48,6 +48,11 @@ internal fun CompletionDialog(
     onMasteryChange: (songId: String, sectionId: String?, MasteryLevel) -> Unit,
     onNeedsMoreFrequentPracticeChange: (songId: String, sectionId: String?, Boolean) -> Unit,
     onAchievedTempoChange: (songId: String, sectionId: String?, Int?) -> Unit,
+    onStartRecording: (songId: String, sectionId: String?) -> Unit,
+    onStopRecording: (songId: String, sectionId: String?) -> Unit,
+    onPlayRecording: (songId: String, sectionId: String?) -> Unit,
+    onStopPlayback: (songId: String, sectionId: String?) -> Unit,
+    onDeleteRecording: (songId: String, sectionId: String?) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -138,6 +143,19 @@ internal fun CompletionDialog(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 colors = glissankiTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            // Record/Stop/Play/Delete cluster (M40 Step 7) — per slot, since two
+                            // sections of the same song can each carry their own recording.
+                            RecordingControlRow(
+                                isRecording = slot.isRecording,
+                                hasRecording = slot.hasRecording,
+                                isPlaying = slot.isPlaying,
+                                onStartRecording = { onStartRecording(slot.songId, slot.sectionId) },
+                                onStopRecording = { onStopRecording(slot.songId, slot.sectionId) },
+                                onPlayRecording = { onPlayRecording(slot.songId, slot.sectionId) },
+                                onStopPlayback = { onStopPlayback(slot.songId, slot.sectionId) },
+                                onDeleteRecording = { onDeleteRecording(slot.songId, slot.sectionId) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

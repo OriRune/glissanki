@@ -34,8 +34,11 @@ import com.glissanki.ui.common.ActionableSnackbarEvents
 import com.glissanki.ui.common.SnackbarEvents
 import com.glissanki.ui.common.applyTempoMilestoneCrossing
 import com.glissanki.ui.common.resolveTempoMilestoneLabel
+import com.glissanki.media.RecordingManager
 import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.CompletionRecordingActions
 import com.glissanki.ui.components.EditLogForm
+import com.glissanki.ui.components.EditLogRecordingActions
 import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.screens.timer.PlayerModeController
 import com.glissanki.ui.screens.timer.TimerController
@@ -90,6 +93,8 @@ class TodayViewModel(
     private val setlistRepository: SetlistRepository,
     private val sectionRepository: SectionRepository,
     private val markPracticedRequestBus: MarkPracticedRequestBus,
+    /** M40 Step 7 — captures/plays back the completion and edit-log dialogs' recordings. */
+    private val recordingManager: RecordingManager,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -337,12 +342,16 @@ class TodayViewModel(
     val editLogForm = EditLogForm()
 
     fun requestEditLog(log: PracticeLog) {
-        editLogForm.open(log)
+        // M40 Step 7 playback-safety: seed from an actual file-existence check, not the
+        // (possibly stale) stored flag — see RecordingManager.hasRecordingFile's kdoc.
+        editLogForm.open(log, hasRecording = recordingManager.hasRecordingFile(log.id))
     }
 
     /** Saves the log currently open in [editLogForm], then closes it. */
     fun confirmEditLog() {
         val log = editLogForm.toLog() ?: return
+        recordingManager.stopRecording()
+        recordingManager.stopPlayback()
         editPracticeLog(log)
         editLogForm.dismiss()
     }
@@ -356,8 +365,18 @@ class TodayViewModel(
 
     /** Closes [editLogForm] without saving. */
     fun dismissEditLog() {
-        editLogForm.dismiss()
+        EditLogRecordingActions.dismiss(editLogForm, recordingManager)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Edit-log recording controls (M40 Step 7) — see [EditLogRecordingActions]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startEditLogRecording() = EditLogRecordingActions.start(editLogForm, recordingManager)
+    fun stopEditLogRecording() = EditLogRecordingActions.stop(editLogForm, recordingManager)
+    fun playEditLogRecording() = EditLogRecordingActions.play(editLogForm, recordingManager)
+    fun stopEditLogPlayback() = EditLogRecordingActions.stopPlayback(editLogForm, recordingManager)
+    fun deleteEditLogRecording() = EditLogRecordingActions.delete(editLogForm, recordingManager)
 
     // ─────────────────────────────────────────────────────────────────────────
     // Timer bridge — delegates to the app-scoped TimerController singleton
@@ -537,6 +556,8 @@ class TodayViewModel(
     fun confirmCompletion() {
         val task = completionForm.currentTask() ?: return
         val completions = completionForm.toInputs()
+        recordingManager.stopRecording()
+        recordingManager.stopPlayback()
         viewModelScope.launch {
             try {
                 val crossings = completePracticeSession.completeScheduled(task, completions)
@@ -588,8 +609,27 @@ class TodayViewModel(
 
     /** Closes [completionForm] without writing anything. */
     fun dismissCompletion() {
-        completionForm.dismiss()
+        CompletionRecordingActions.dismiss(completionForm, recordingManager)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Completion-dialog recording controls (M40 Step 7) — see [CompletionRecordingActions]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startRecording(songId: String, sectionId: String?) =
+        CompletionRecordingActions.start(completionForm, recordingManager, songId, sectionId)
+
+    fun stopRecording(songId: String, sectionId: String?) =
+        CompletionRecordingActions.stop(completionForm, recordingManager, songId, sectionId)
+
+    fun playRecording(songId: String, sectionId: String?) =
+        CompletionRecordingActions.play(completionForm, recordingManager, songId, sectionId)
+
+    fun stopRecordingPlayback(songId: String, sectionId: String?) =
+        CompletionRecordingActions.stopPlayback(completionForm, recordingManager, songId, sectionId)
+
+    fun deleteRecording(songId: String, sectionId: String?) =
+        CompletionRecordingActions.delete(completionForm, recordingManager, songId, sectionId)
 
     /**
      * Saves edits to an existing practice log. Mastery reconciliation (last-word heuristic)
@@ -818,6 +858,7 @@ class TodayViewModel(
                 setlistRepository = app.container.setlistRepository,
                 sectionRepository = app.container.sectionRepository,
                 markPracticedRequestBus = app.container.markPracticedRequestBus,
+                recordingManager = app.container.recordingManager,
             )
         }
     }

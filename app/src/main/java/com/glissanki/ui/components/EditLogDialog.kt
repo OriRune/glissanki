@@ -63,6 +63,11 @@ internal fun EditLogDialog(
     onNotesChange: (String) -> Unit,
     onRequestDelete: () -> Unit,
     onCancelDelete: () -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onPlayRecording: () -> Unit,
+    onStopPlayback: () -> Unit,
+    onDeleteRecording: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -191,6 +196,20 @@ internal fun EditLogDialog(
                     colors = glissankiTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
+                )
+
+                // Record/Stop/Play/Delete cluster (M40 Step 7) — the log already has a real id,
+                // so recording targets `recordings/<log.id>.m4a` directly, no rename needed.
+                RecordingControlRow(
+                    isRecording = state.isRecording,
+                    hasRecording = state.hasRecording,
+                    isPlaying = state.isPlaying,
+                    onStartRecording = onStartRecording,
+                    onStopRecording = onStopRecording,
+                    onPlayRecording = onPlayRecording,
+                    onStopPlayback = onStopPlayback,
+                    onDeleteRecording = onDeleteRecording,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         },

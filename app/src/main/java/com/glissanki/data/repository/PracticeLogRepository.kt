@@ -69,6 +69,15 @@ class PracticeLogRepository(
      * Defaults to a no-op so existing tests continue to compile without change.
      */
     private val onDataChanged: suspend () -> Unit = {},
+    /**
+     * Called by [deletePracticeLog] with the deleted log's id when [PracticeLog.hasRecording] was
+     * true (M40 Step 7, locked decision point 4), so the backing `.m4a` file is cleaned up
+     * alongside the row rather than orphaned in `filesDir`. Defaults to a no-op so existing tests
+     * (and any caller predating this feature) compile unchanged; wired to
+     * [com.glissanki.media.RecordingManager.deleteRecording] by
+     * [com.glissanki.di.AppContainer].
+     */
+    private val deleteRecording: (String) -> Unit = {},
 ) : DomainPracticeLogRepository {
 
     private suspend fun <R> inTransaction(block: suspend () -> R): R =
@@ -117,8 +126,10 @@ class PracticeLogRepository(
         scheduledTaskId: String?,
         sectionId: String?,
         achievedTempoBpm: Int?,
+        id: String?,
+        hasRecording: Boolean,
     ): String {
-        val id = newId()
+        val id = id ?: newId()
         val timestamp = now()
 
         inTransaction {
@@ -140,6 +151,7 @@ class PracticeLogRepository(
                     createdAt = timestamp.toEpochMilli(),
                     updatedAt = timestamp.toEpochMilli(),
                     achievedTempoBpm = achievedTempoBpm,
+                    hasRecording = hasRecording,
                 )
             )
 
@@ -398,6 +410,9 @@ class PracticeLogRepository(
      *   (target.masteryLevel == this log's after-level), the target reverts to this log's
      *   before-level. Out-of-order deletes (log is not the last-word owner) leave the target
      *   level untouched.
+     * - If [PracticeLog.hasRecording] was true, the backing `.m4a` file is deleted via
+     *   [deleteRecording] (M40 Step 7, locked decision point 4) so it doesn't linger orphaned in
+     *   `filesDir` after its owning row is gone.
      */
     suspend fun deletePracticeLog(id: String) {
         val ts = now()
@@ -439,6 +454,7 @@ class PracticeLogRepository(
             }
 
             practiceLogDao.delete(existing)
+            if (existing.hasRecording) deleteRecording(id)
         }
         onDataChanged()
     }

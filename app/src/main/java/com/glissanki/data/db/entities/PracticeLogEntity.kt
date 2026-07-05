@@ -80,4 +80,15 @@ data class PracticeLogEntity(
     /** User-recorded achieved tempo in BPM (M38). Null means "not recorded". See [com.glissanki.domain.model.PracticeLog.achievedTempoBpm]. */
     @ColumnInfo(name = "achieved_tempo_bpm")
     val achievedTempoBpm: Int? = null,
+
+    /**
+     * Whether an audio recording was captured for this session (M40 Step 7). The backing file, if
+     * any, lives at `recordings/${id}.m4a` in app-internal storage — the filename is deterministic
+     * from [id], so no separate path column is needed. See
+     * [com.glissanki.domain.model.PracticeLog.hasRecording]'s KDoc for the playback-safety caveat:
+     * this flag can outlive its file (e.g. after a merge-mode backup import), so callers must
+     * always check actual file existence before offering playback, not just this column.
+     */
+    @ColumnInfo(name = "has_recording")
+    val hasRecording: Boolean = false,
 )

@@ -93,7 +93,7 @@ tasks 1-3 (steps 1-4 below).
 | 4 | Auto-backup WorkManager + keep-last-N pruning + failure surfacing | done | (this commit) |
 | 5 | Verification sweep + commit/push/memory for M40 core | done | (this commit) |
 | 6 | (stretch) Backup merge mode | done | (this commit) |
-| 7 | (stretch) Recording attachments | pending | |
+| 7 | (stretch) Recording attachments | done | (this commit) |
 | — | Final commit/push/memory | pending | |
 
 **M40 CORE COMPLETE (tasks 1-3, steps 1-4).** 337/337 instrumented tests green (up from 334

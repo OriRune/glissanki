@@ -156,6 +156,18 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
         viewModelScope.launch { repo.setAutoBackupFrequency(frequency) }
     }
 
+    /** Persisted include-recordings-in-backup toggle (M40 Step 7). See
+     * [SettingsRepository.includeRecordingsInBackup]. */
+    val includeRecordingsInBackup: StateFlow<Boolean> = repo.includeRecordingsInBackup.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
+    fun setIncludeRecordingsInBackup(enabled: Boolean) {
+        viewModelScope.launch { repo.setIncludeRecordingsInBackup(enabled) }
+    }
+
     /** Persisted auto-backup keep-last-N count (M40 step 4). See [SettingsRepository.autoBackupKeepLastN]. */
     val autoBackupKeepLastN: StateFlow<Int> = repo.autoBackupKeepLastN.stateIn(
         scope = viewModelScope,

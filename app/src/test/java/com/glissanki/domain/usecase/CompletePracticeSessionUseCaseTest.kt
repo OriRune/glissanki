@@ -383,10 +383,12 @@ private class FakePracticeLogRepository : PracticeLogRepository {
         scheduledTaskId: String?,
         sectionId: String?,
         achievedTempoBpm: Int?,
+        id: String?,
+        hasRecording: Boolean,
     ): String {
-        val id = "log-${++idCounter}"
+        val resolvedId = id ?: "log-${++idCounter}"
         created += PracticeLog(
-            id = id,
+            id = resolvedId,
             songId = songId,
             startedAt = startedAt,
             completedAt = completedAt,
@@ -402,8 +404,9 @@ private class FakePracticeLogRepository : PracticeLogRepository {
             updatedAt = completedAt,
             sectionId = sectionId,
             achievedTempoBpm = achievedTempoBpm,
+            hasRecording = hasRecording,
         )
-        return id
+        return resolvedId
     }
 
     override suspend fun getAllLogs(): List<PracticeLog> = created.toList()

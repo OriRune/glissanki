@@ -94,6 +94,11 @@ class CompletionDialogRotationTest {
                         onMasteryChange = hostViewModel.form::setMastery,
                         onNeedsMoreFrequentPracticeChange = hostViewModel.form::setNeedsMoreFrequentPractice,
                         onAchievedTempoChange = hostViewModel.form::setAchievedTempoBpm,
+                        onStartRecording = { _, _ -> },
+                        onStopRecording = { _, _ -> },
+                        onPlayRecording = { _, _ -> },
+                        onStopPlayback = { _, _ -> },
+                        onDeleteRecording = { _, _ -> },
                         onConfirm = {},
                         onDismiss = {},
                     )

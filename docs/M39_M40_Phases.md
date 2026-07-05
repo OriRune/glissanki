@@ -355,6 +355,57 @@ include/exclude-from-backup toggle. Given this is 100% greenfield with no preced
 for a research-then-plan sub-pass (mirroring how M39's widget step works) rather than writing exact
 file-level steps here in advance.
 
+**Locked decision (M40 Step 7, made this session, after research confirmed: current Room version 15
+with `MIGRATION_14_15` most recent → next is `MIGRATION_15_16`; backup `CURRENT_VERSION = 11` →
+next is 12; zero existing local-file-write/`MediaRecorder`/`RECORD_AUDIO` precedent anywhere;
+`CompletionForm`/`EditLogForm` are the existing VM-owned, `SavedStateHandle`-backed §4.1-compliant
+state holders new fields slot into, exactly like M38's `achievedTempoBpm`):**
+
+1. **Permission**: add `RECORD_AUDIO` to `AndroidManifest.xml`. Request it at point-of-use (when the
+   user taps "Record" on a completion/edit-log dialog) via
+   `rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())` — never eagerly at
+   app launch. Denial: show a short inline message near the record button ("Microphone permission
+   needed to record") rather than a crash/silent no-op.
+2. **Capture + storage**: `MediaRecorder` (AAC in an MPEG-4 container) writes to
+   `File(context.filesDir, "recordings/${practiceLogId}.m4a")` — filename is deterministic from the
+   owning `PracticeLog.id`, so no separate path string needs persisting, only a boolean flag.
+3. **Schema**: `PracticeLogEntity`/`PracticeLog` gain `hasRecording: Boolean = false`.
+   `MIGRATION_15_16`: `ALTER TABLE practice_logs ADD COLUMN has_recording INTEGER NOT NULL DEFAULT 0`.
+   Full migration ritual applies (version bump, schema export, migration test) — route through the
+   room-migration-guide persona/ritual, not ad hoc.
+4. **Deletion cleanup**: `PracticeLogRepository`'s existing delete-log path must also delete the
+   backing `.m4a` file when `hasRecording` is true, to avoid orphaned recordings accumulating in
+   `filesDir`.
+5. **Playback-safety**: regardless of the stored `hasRecording` flag, always check the file's actual
+   existence before offering a Play control (a flag can outlive its file — e.g. after a merge-mode
+   import from another device, see point 7 — and the UI must degrade gracefully to "no recording"
+   rather than crash/toast an IO error).
+6. **Backup metadata (v11→v12)**: `BackupPracticeLog` gains `hasRecording: Boolean = false` — the
+   flag travels with every backup/export as normal (mirrors every prior field-addition convention:
+   defaulted, so old backups still deserialize). The audio bytes themselves are, by default, NEVER
+   embedded in the backup JSON (would bloat the existing single-file SAF-JSON convention this app
+   has relied on since M1) — a restored/merged backup that references a recording whose `.m4a` file
+   isn't actually present on this device just shows "no recording" per point 5, it does not error.
+7. **Include/exclude-from-backup toggle (spec-mandated)**: a new device-local `SettingsRepository`
+   field `includeRecordingsInBackup: Boolean` (default **false**, mirrors Step 3/4's device-local
+   field convention — this setting itself is never part of the backup JSON). When **on**,
+   `BackupRepository.exportBackup` additionally base64-encodes each referenced `.m4a` file into a new
+   optional `BackupPracticeLog.audioBase64: String? = null` field; `importBackup`/`mergeBackup` decode
+   and write it back to `filesDir/recordings/<id>.m4a` when present. When **off** (the default), only
+   the `hasRecording` flag travels, never the audio payload — keeping default backups exactly as small
+   as they are today. If this base64 round-trip proves too large a sub-task given remaining
+   time/context, it is an acceptable, explicitly-flagged deferral to ship points 1-6 (capture, storage,
+   schema, cleanup, playback-safety, metadata-only backup) and defer only the toggle's actual
+   payload-embedding behavior — but do not skip the toggle's persisted setting/UI entirely without
+   flagging it.
+8. **UI**: `CompletionDialog.kt`/`EditLogDialog.kt` gain a small Record/Stop/Play/Delete-recording
+   control cluster near the existing notes field, per-slot. State (`hasRecording`, transient
+   `isRecording`) lives in `CompletionForm.Slot`/`EditLogForm`'s existing `SavedStateHandle`-backed
+   state, exactly like `achievedTempoBpm` — not plain `remember`.
+9. **Security**: this touches a new dangerous runtime permission and untrusted local file I/O —
+   route the diff through a security-auditor-persona pass before committing, per the standing process
+   rule, same as any auth/credential/untrusted-input change.
+
 **Final — commit/push/memory**
 If Steps 6-7 are attempted, their own verification sweep + commit + memory update. Either way, update
 `project_glissanki_status.md` to reflect exactly how far M40 got (core complete vs. stretch tasks

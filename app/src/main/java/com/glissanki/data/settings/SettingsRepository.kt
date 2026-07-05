@@ -12,6 +12,7 @@ import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_LAST_STATUS_TIMEST
 import com.glissanki.data.settings.PreferenceKeys.DAILY_TIME_BUDGET_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
+import com.glissanki.data.settings.PreferenceKeys.INCLUDE_RECORDINGS_IN_BACKUP
 import com.glissanki.data.settings.PreferenceKeys.MASTERY_INDICATOR_STYLE
 import com.glissanki.data.settings.PreferenceKeys.MAX_SESSIONS_PER_DAY
 import com.glissanki.data.settings.PreferenceKeys.NOTIFICATIONS_ENABLED
@@ -189,6 +190,28 @@ class SettingsRepository(
 
     suspend fun setAutoBackupFrequency(frequency: AutoBackupFrequency) {
         dataStore.edit { prefs -> prefs[AUTO_BACKUP_FREQUENCY] = frequency.name }
+    }
+
+    /**
+     * Whether [com.glissanki.data.repository.BackupRepository.exportBackup] base64-embeds each
+     * referenced `.m4a` recording file into the backup JSON (M40 Step 7, locked decision point
+     * 7). Defaults to **false**, mirroring [autoBackupFolderUri]'s device-local convention —
+     * deliberately excluded from the backup JSON itself ([applyImportedSettings] never touches
+     * this key) since it configures how THIS device exports, not data to restore.
+     *
+     * NOTE: as of this milestone, only the toggle's persisted setting/UI exists — the actual
+     * base64 payload-embedding behavior in [com.glissanki.data.repository.BackupRepository] is
+     * deferred (explicitly flagged, per the locked decision's own escape hatch). Turning this on
+     * currently has no effect on what [com.glissanki.data.repository.BackupRepository.exportBackup]
+     * writes; only [com.glissanki.domain.model.PracticeLog.hasRecording] ever travels with a
+     * backup today.
+     */
+    val includeRecordingsInBackup: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[INCLUDE_RECORDINGS_IN_BACKUP] ?: false
+    }
+
+    suspend fun setIncludeRecordingsInBackup(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[INCLUDE_RECORDINGS_IN_BACKUP] = enabled }
     }
 
     /** How many of the most recent auto-backup files [com.glissanki.work.AutoBackupWorker] keeps. */

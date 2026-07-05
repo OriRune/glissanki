@@ -47,6 +47,9 @@ import org.junit.runner.RunWith
  *
  * [MIGRATION_14_15] is the M38 migration that adds nullable tempo-tracking columns:
  * `songs.target_tempo_bpm`, `sections.target_tempo_bpm`, and `practice_logs.achieved_tempo_bpm`.
+ *
+ * [MIGRATION_15_16] is the M40 Step 7 migration that adds the `practice_logs.has_recording`
+ * column (defaulting to false/0 — see [com.glissanki.domain.model.PracticeLog.hasRecording]).
  */
 @RunWith(AndroidJUnit4::class)
 class GlissankiDatabaseMigrationTest {
@@ -889,6 +892,58 @@ class GlissankiDatabaseMigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // MIGRATION_15_16 — practice_logs.has_recording column (M40 Step 7)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrate15To16_addsHasRecordingColumnDefaultingFalse() {
+        helper.createDatabase(testDb, 15).apply {
+            execSQL(seedV10Song("s1", 1_000L))
+            execSQL(
+                """
+                INSERT INTO practice_logs (
+                    id, song_id, started_at, completed_at, practice_date, duration_minutes,
+                    rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+                    scheduled_task_id, created_at, updated_at
+                ) VALUES (
+                    'log1', 's1', 1000, 2000, '2026-01-15', 25,
+                    'NORMAL', '', 1, 1, 0,
+                    NULL, 2000, 2000
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 16, true, GlissankiDatabase.MIGRATION_15_16)
+
+        // Existing row preserved, new column defaults to false/0.
+        db.query("SELECT id, has_recording FROM practice_logs WHERE id = 'log1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(cursor.getColumnIndexOrThrow("has_recording")))
+        }
+
+        // A new row can set it to true.
+        db.execSQL(
+            """
+            INSERT INTO practice_logs (
+                id, song_id, started_at, completed_at, practice_date, duration_minutes,
+                rating, notes, mastery_level_before, mastery_level_after, was_scheduled,
+                scheduled_task_id, created_at, updated_at, has_recording
+            ) VALUES (
+                'log2', 's1', 3000, 4000, '2026-01-16', 25,
+                'NORMAL', '', 1, 1, 0,
+                NULL, 4000, 4000, 1
+            )
+            """.trimIndent()
+        )
+        db.query("SELECT has_recording FROM practice_logs WHERE id = 'log2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(cursor.getColumnIndexOrThrow("has_recording")))
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Full chain — 1 through latest (M29 acceptance: "all migration tests pass 1→latest")
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -901,7 +956,7 @@ class GlissankiDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             testDb,
-            15,
+            16,
             true,
             GlissankiDatabase.MIGRATION_1_2,
             GlissankiDatabase.MIGRATION_2_3,
@@ -917,6 +972,7 @@ class GlissankiDatabaseMigrationTest {
             GlissankiDatabase.MIGRATION_12_13,
             GlissankiDatabase.MIGRATION_13_14,
             GlissankiDatabase.MIGRATION_14_15,
+            GlissankiDatabase.MIGRATION_15_16,
         )
     }
 }

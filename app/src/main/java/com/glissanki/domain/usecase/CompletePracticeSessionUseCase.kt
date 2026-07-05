@@ -121,6 +121,8 @@ class CompletePracticeSessionUseCase(
                 scheduledTaskId = task.id,
                 sectionId = slot.sectionId,
                 achievedTempoBpm = input.achievedTempoBpm,
+                id = input.id,
+                hasRecording = input.hasRecording,
             )
             // M38 tempo-milestone nudge: only relevant for slots that just recorded a tempo. The
             // just-created log above is already the newest row, so the "last 4" read below

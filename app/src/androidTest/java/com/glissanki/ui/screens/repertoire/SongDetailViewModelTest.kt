@@ -98,6 +98,9 @@ class SongDetailViewModelTest {
             sectionRepository = sectionRepo,
             songId = songId,
             savedStateHandle = SavedStateHandle(),
+            recordingManager = com.glissanki.media.RecordingManager(
+                ApplicationProvider.getApplicationContext()
+            ),
         ).also { viewModelStore.put("vm-${vmCounter++}", it) }
 
     private suspend fun createSong(title: String = "Test Song") = songRepo.createSong(

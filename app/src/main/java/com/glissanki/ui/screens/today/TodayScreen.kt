@@ -244,6 +244,18 @@ fun TodayScreen(
         }
     }
 
+    // Called by the "Start today's practice" action (M39 step 6b/6c — player mode entry point).
+    // viewModel.startPlayerMode already no-ops gracefully on an empty queue or an already-active
+    // timer, but the caller still gates the one navigation call on a non-empty queue so an empty
+    // day never lands the user on the Timer tab for nothing. Takes SONG ids (one per scheduled
+    // task, M39 step 6c) — see DayPage's call site and TodayViewModel.startPlayerMode kdoc.
+    val onStartPlayerMode: (List<String>) -> Unit = { songIds ->
+        if (songIds.isNotEmpty()) {
+            viewModel.startPlayerMode(songIds)
+            onNavigateToTimerTab()
+        }
+    }
+
     val pagerState = rememberPagerState(initialPage = BASE_PAGE, pageCount = { Int.MAX_VALUE })
     val coroutineScope = rememberCoroutineScope()
     val currentDate = today.plusDays((pagerState.currentPage - BASE_PAGE).toLong())
@@ -315,6 +327,7 @@ fun TodayScreen(
                     sectionsBySong = sectionsBySong,
                     viewModel = viewModel,
                     onRequestTimer = onRequestTimer,
+                    onStartPlayerMode = onStartPlayerMode,
                 )
             }
         }
@@ -391,6 +404,7 @@ private fun DayPage(
     sectionsBySong: Map<String, List<Section>>,
     viewModel: TodayViewModel,
     onRequestTimer: (taskId: String) -> Unit = {},
+    onStartPlayerMode: (songIds: List<String>) -> Unit = {},
 ) {
     if (date > today) {
         // Future: read-only forecast, computed once per page entry
@@ -494,6 +508,7 @@ private fun DayPage(
             onLogUnscheduled = { viewModel.requestLogUnscheduled() },
             onEditLog = { viewModel.requestEditLog(it) },
             onRequestTimer = onRequestTimer,
+            onStartPlayerMode = onStartPlayerMode,
             viewModel = viewModel,
         )
     }
@@ -563,6 +578,7 @@ private fun PastOrTodayContent(
     onLogUnscheduled: () -> Unit,
     onEditLog: (PracticeLog) -> Unit,
     onRequestTimer: (taskId: String) -> Unit = {},
+    onStartPlayerMode: (songIds: List<String>) -> Unit = {},
     viewModel: TodayViewModel,
 ) {
     val isToday = date == today
@@ -703,6 +719,24 @@ private fun PastOrTodayContent(
                         .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s),
                 ) {
+                    // "Start today's practice" (M39 step 6b/6c) — player-mode entry point. Only
+                    // shown when there's actually a queue to walk; onStartPlayerMode is also
+                    // itself a no-op on an empty list (see TodayScreen's own wiring), so this is
+                    // belt-and-suspenders against showing player mode with nothing queued.
+                    //
+                    // Passes each task's FIRST song id, not the task id itself (M39 step 6c fix):
+                    // PlayerModeController re-resolves the current task for each queued song fresh
+                    // immediately before staging it, since a task id is not stable across a
+                    // player-mode run (a recalculation can re-mint one mid-walk). Filters out any
+                    // task that somehow has no songs so a defensive gap here can't crash the walk.
+                    if (scheduledTasks.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                onStartPlayerMode(scheduledTasks.mapNotNull { it.songs.firstOrNull()?.songId })
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.today_action_start_player_mode)) }
+                    }
                     OutlinedButton(
                         onClick = onAddNextRecommended,
                         modifier = Modifier.fillMaxWidth(),

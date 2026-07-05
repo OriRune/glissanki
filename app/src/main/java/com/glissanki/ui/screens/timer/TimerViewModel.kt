@@ -12,16 +12,18 @@ import com.glissanki.ui.components.UnscheduledLogForm
 import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import java.time.LocalDate
 
 /**
- * Thin ViewModel wrapper around [TimerController] and [MetronomeController].
+ * Thin ViewModel wrapper around [TimerController], [MetronomeController], and
+ * [PlayerModeController].
  *
  * All timer state and logic live in the app-scoped [TimerController] singleton. Because the
  * controller owns the countdown ticker coroutine and all StateFlows, recreating this ViewModel
  * on a bottom-bar tab switch is a harmless no-op — the ticker keeps running and the UI
  * immediately re-collects the same live state when the Timer tab is revisited. Same reasoning
- * applies to [metronomeController] (M38 Step 7) — it's also an app-scoped singleton living in
- * `AppContainer`.
+ * applies to [metronomeController] (M38 Step 7) and [playerModeController] (M39 step 6, added
+ * here in step 6b) — both are app-scoped singletons living in `AppContainer`.
  *
  * Property names are kept identical to the pre-refactor monolithic ViewModel so that
  * [TimerScreen] requires no changes.
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 class TimerViewModel(
     private val controller: TimerController,
     private val metronomeController: MetronomeController,
+    private val playerModeController: PlayerModeController,
 ) : ViewModel() {
 
     // Delegated StateFlows — same names, same types, same behaviour as before.
@@ -45,6 +48,10 @@ class TimerViewModel(
 
     /** Metronome tempo/time-signature/playback state (M38 Step 7). */
     val metronomeState: StateFlow<MetronomeState> get() = metronomeController.state
+
+    /** Player-mode queue/progress state (M39 step 6b) — drives the "Song N of M" display and the
+     * IDLE-gap smoothing in [TimerScreen]. */
+    val playerModeState: StateFlow<PlayerModeController.PlayerModeState> get() = playerModeController.state
 
     /** One-shot actionable Snackbar messages (M38 — "move to L4?" tempo-milestone nudge), delegated
      * from [controller] — see [TimerController.tempoMilestoneEvents] kdoc. */
@@ -105,6 +112,14 @@ class TimerViewModel(
     fun dismissCompletion() = controller.dismissCompletion()
     fun onTempoMilestoneActionPerformed() = controller.onTempoMilestoneActionPerformed()
 
+    /** Starts player mode (M39 step 6b) — see [PlayerModeController.start]. Exposed here (in
+     * addition to [com.glissanki.ui.screens.today.TodayViewModel]'s own bridge, which is what
+     * "Start today's practice" actually calls, mirroring how that screen already bridges directly
+     * to [TimerController] for the single-song "Timer" button) so [TimerViewModel] fully wraps
+     * [playerModeController]'s public API, matching this class's existing delegate-everything
+     * pattern for [controller]/[metronomeController]. */
+    fun startPlayerMode(taskIds: List<String>, date: LocalDate) = playerModeController.start(taskIds, date)
+
     // Delegated metronome actions (M38 Step 7).
     fun setMetronomeBpm(bpm: Int) = metronomeController.setBpm(bpm)
     fun setMetronomeBeatsPerMeasure(count: Int) = metronomeController.setBeatsPerMeasure(count)
@@ -114,7 +129,11 @@ class TimerViewModel(
 
     companion object {
         val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
-            TimerViewModel(app.container.timerController, app.container.metronomeController)
+            TimerViewModel(
+                app.container.timerController,
+                app.container.metronomeController,
+                app.container.playerModeController,
+            )
         }
     }
 }

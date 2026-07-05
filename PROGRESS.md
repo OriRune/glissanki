@@ -66,7 +66,7 @@ detail in `docs/M39_M40_Phases.md`.
 | 5b | Widget: real data wiring (queue + streak) | done | (pending commit) |
 | 5c | Widget: tap-through + reboot survival | done | (pending commit) |
 | 6a | Player mode: `PlayerModeController` (queue capture + auto-advance) | done | (pending commit) |
-| 6b | Player mode: UI (entry point + song-N-of-M + suppressed nav) | pending | |
+| 6b | Player mode: UI (entry point + song-N-of-M + suppressed nav) | done | (pending commit) |
 | — | Commit/push/memory | pending | |
 
 ## Milestone 40 — Data Tooling

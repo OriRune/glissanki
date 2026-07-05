@@ -37,6 +37,7 @@ import com.glissanki.ui.common.resolveTempoMilestoneLabel
 import com.glissanki.ui.components.CompletionForm
 import com.glissanki.ui.components.EditLogForm
 import com.glissanki.ui.components.UnscheduledLogForm
+import com.glissanki.ui.screens.timer.PlayerModeController
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.ui.screens.timer.TimerPhase
 import com.glissanki.ui.util.glissankiViewModelFactory
@@ -85,6 +86,7 @@ class TodayViewModel(
     private val practiceScheduler: PracticeScheduler,
     private val completePracticeSession: CompletePracticeSessionUseCase,
     private val timerController: TimerController,
+    private val playerModeController: PlayerModeController,
     private val setlistRepository: SetlistRepository,
     private val sectionRepository: SectionRepository,
     private val markPracticedRequestBus: MarkPracticedRequestBus,
@@ -376,6 +378,31 @@ class TodayViewModel(
 
     /** Cancels the active timer without writing a log. Called before staging a new task. */
     fun cancelActiveTimer() = timerController.cancel()
+
+    /**
+     * Starts player mode (M39 step 6b — "Start today's practice"): captures [songIds] (already
+     * ordered by the caller — [TodayScreen] derives them from the same `scheduledTasks` ordering
+     * it already renders, one song id per task) and hands them to the app-scoped
+     * [playerModeController], mirroring how [stageTimerTask]/[cancelActiveTimer] above already
+     * bridge straight to the app-scoped [timerController] singleton rather than routing through
+     * [com.glissanki.ui.screens.timer.TimerViewModel].
+     *
+     * [songIds] are SONG ids, not task ids (M39 step 6c fix) — a [ScheduledTask.id] is not stable
+     * across a player-mode run ([com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase] can
+     * re-mint a fresh one mid-walk), so [playerModeController] re-resolves each song's current task
+     * fresh immediately before staging it rather than trusting an id captured here.
+     *
+     * No-ops (gracefully — no crash, no player-mode walk with an empty/blocked queue) if [songIds]
+     * is empty (nothing to play) or a timer session is already active ([TimerPhase] != IDLE):
+     * [PlayerModeController.start] would otherwise mark itself active and then silently skip
+     * every queued id in turn (each [TimerController.stageTask] call inside it is itself a no-op
+     * while non-IDLE) until the queue is exhausted, ending player mode having done nothing except
+     * leave the already-running session untouched — better to just not start at all.
+     */
+    fun startPlayerMode(songIds: List<String>) {
+        if (songIds.isEmpty() || timerController.phase.value != TimerPhase.IDLE) return
+        playerModeController.start(songIds, today.value)
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Per-day data
@@ -787,6 +814,7 @@ class TodayViewModel(
                 practiceScheduler = app.container.practiceScheduler,
                 completePracticeSession = app.container.completePracticeSession,
                 timerController = app.container.timerController,
+                playerModeController = app.container.playerModeController,
                 setlistRepository = app.container.setlistRepository,
                 sectionRepository = app.container.sectionRepository,
                 markPracticedRequestBus = app.container.markPracticedRequestBus,

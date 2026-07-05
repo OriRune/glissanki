@@ -1,5 +1,7 @@
 package com.glissanki.ui.screens.timer
 
+import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.domain.model.ScheduledTaskStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,6 +64,12 @@ private const val STAGE_SETTLE_YIELDS = 20
  */
 class PlayerModeController(
     private val timerController: TimerController,
+    /** Same repository [TimerController.stageTask] itself uses internally to resolve a task id
+     * to a [com.glissanki.domain.model.ScheduledTask] — used here to re-resolve the CURRENT
+     * [com.glissanki.domain.model.ScheduledTask] for a queued song id fresh, immediately before
+     * every staging attempt (see [stageAndStart] kdoc for why: a task id captured even a couple
+     * of minutes earlier is not trustworthy). */
+    private val scheduleRepository: ScheduleRepository,
     /** Coroutine scope for the phase-watching collector and staging work. Defaults to an
      * app-lifetime scope, matching [TimerController.scope]/[MetronomeController]'s own default.
      * Overridable for tests (inject the same `backgroundScope` used for the [TimerController]
@@ -71,8 +79,12 @@ class PlayerModeController(
 
     /**
      * @param isActive whether a player-mode walk is currently in progress.
-     * @param queue the ordered task ids captured at [start] — fixed for the lifetime of one walk.
-     * @param currentIndex 0-based position of the task currently staged/running in [queue].
+     * @param queue the ordered [com.glissanki.domain.model.ScheduledTaskSong.songId] values
+     *   captured at [start] — fixed for the lifetime of one walk. Deliberately SONG ids, not
+     *   task ids: a [com.glissanki.domain.model.ScheduledTask.id] is not stable across a player-mode
+     *   run (see [stageAndStart] kdoc), but which song comes next is what the queue needs to be
+     *   stable about.
+     * @param currentIndex 0-based position of the song currently staged/running in [queue].
      */
     data class PlayerModeState(
         val isActive: Boolean,
@@ -119,14 +131,14 @@ class PlayerModeController(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Captures [taskIds] (already ordered by the caller) as today's player-mode queue and starts
+     * Captures [songIds] (already ordered by the caller) as today's player-mode queue and starts
      * the first one. No-op if a walk is already active — see class kdoc "Re-entrancy".
      */
-    fun start(taskIds: List<String>, date: LocalDate) {
+    fun start(songIds: List<String>, date: LocalDate) {
         if (_state.value.isActive) return
         activeDate = date
-        _state.value = PlayerModeState(isActive = true, queue = taskIds, currentIndex = 0)
-        stageAndStart(taskIds, index = 0, date = date)
+        _state.value = PlayerModeState(isActive = true, queue = songIds, currentIndex = 0)
+        stageAndStart(songIds, index = 0, date = date)
     }
 
     /**
@@ -144,7 +156,7 @@ class PlayerModeController(
     // Internal — staging with skip-invalid-task handling
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Advances from a just-finished [snapshot] to the next queued task, or ends player mode if
+    /** Advances from a just-finished [snapshot] to the next queued song, or ends player mode if
      * the queue is exhausted. Only called from the phase-watching collector on a genuine
      * COMPLETED -> IDLE transition. */
     private fun advance(snapshot: PlayerModeState) {
@@ -158,14 +170,28 @@ class PlayerModeController(
     }
 
     /**
-     * Stages [queue]`[index]` and starts it, skipping forward through the queue if a task id
-     * doesn't resolve to a real [com.glissanki.domain.model.ScheduledTask] (e.g. deleted/deferred
-     * between queue capture and now) — bounded by [queue]'s length, so a fully-invalid queue ends
-     * player mode instead of looping forever.
+     * Resolves the CURRENT [com.glissanki.domain.model.ScheduledTask] for [queue]`[index]`'s song
+     * id, stages it, and starts it — skipping forward through the queue if that song no longer has
+     * a live SCHEDULED task (e.g. deleted/deferred/completed-elsewhere between queue capture and
+     * now, or bumped into the optional/over-budget bucket by a real recalculation) — bounded by
+     * [queue]'s length, so a fully-invalid queue ends player mode instead of looping forever.
      *
-     * [TimerController.stageTask] resolves the task asynchronously on its own scope (fire-and-
-     * forget from the caller's perspective) and [TimerController.start] doesn't itself verify that
-     * a task actually got staged — it happily starts a standalone-duration session if
+     * The task is looked up by [scheduleRepository]`.getTasksForDate(date)` freshly on EVERY call
+     * — never cached, never carried over from an earlier resolution — because a
+     * [com.glissanki.domain.model.ScheduledTask.id] is not stable across a player-mode run:
+     * [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase] runs on every practice-session
+     * completion and unconditionally deletes and re-mints fresh ids for every currently-SCHEDULED
+     * task for the day, and by the time a real multi-minute session has elapsed between one queued
+     * song and the next, a recalculation has essentially always already re-minted a different id
+     * for whatever comes next. Resolving fresh by songId, right here, immediately before staging,
+     * makes that churn a non-issue — this is the fix for a real production bug (found in M39 step
+     * 6b's manual walkthrough) where a task id captured once at [start] time had already gone stale
+     * by the time the 2nd/3rd song's turn came up, so the old "invalid id -> skip" handling below
+     * kicked in and prematurely ended player mode instead of advancing.
+     *
+     * [TimerController.stageTask] itself ALSO resolves the task asynchronously on its own scope
+     * (fire-and-forget from the caller's perspective) and [TimerController.start] doesn't itself
+     * verify that a task actually got staged — it happily starts a standalone-duration session if
      * [TimerController.task] is still null. [TimerController]'s own kdoc for [TimerController.stageTask]
      * assumes real user think-time between staging and pressing Start, which player mode's
      * back-to-back calls don't have. [STAGE_SETTLE_YIELDS] rounds of [yield] give that async
@@ -179,13 +205,19 @@ class PlayerModeController(
             _state.update { it.copy(isActive = false) }
             return
         }
-        _state.update { it.copy(currentIndex = index) }
-        val taskId = queue[index]
-        timerController.stageTask(taskId, date)
         scope.launch {
+            val songId = queue[index]
+            val task = scheduleRepository.getTasksForDate(date)
+                .firstOrNull { it.status == ScheduledTaskStatus.SCHEDULED && it.songs.any { s -> s.songId == songId } }
+            if (task == null) {
+                stageAndStart(queue, index + 1, date) // song has no live scheduled task -- skip it
+                return@launch
+            }
+            _state.update { it.copy(currentIndex = index) }
+            timerController.stageTask(task.id, date)
             repeat(STAGE_SETTLE_YIELDS) { yield() }
             if (!_state.value.isActive) return@launch // stop() (or a race) happened meanwhile
-            if (timerController.task.value?.id == taskId) {
+            if (timerController.task.value?.id == task.id) {
                 timerController.start()
             } else {
                 stageAndStart(queue, index + 1, date)

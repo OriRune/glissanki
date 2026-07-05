@@ -83,6 +83,7 @@ fun TimerScreen(
     val completionState by viewModel.completionForm.state.collectAsStateWithLifecycle()
     val unscheduledLogState by viewModel.unscheduledLogForm.state.collectAsStateWithLifecycle()
     val metronomeState by viewModel.metronomeState.collectAsStateWithLifecycle()
+    val playerModeState by viewModel.playerModeState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Tempo-milestone nudge (M38) — "move to L4?" actionable snackbar. Timer-tab completions
@@ -183,15 +184,34 @@ fun TimerScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 when (phase) {
-                    TimerPhase.IDLE -> IdleContent(
-                        task = task,
-                        activeSongs = activeSongs,
-                        selectedSongId = selectedSongId,
-                        selectedDurationMinutes = selectedDurationMinutes,
-                        onSelectSong = { viewModel.selectSong(it) },
-                        onSetDuration = { viewModel.setDuration(it) },
-                        onStart = { viewModel.start() },
-                    )
+                    TimerPhase.IDLE -> if (playerModeState.isActive) {
+                        // M39 step 6b — smooths over the brief IDLE gap between
+                        // PlayerModeController auto-advancing to the next queued task (see its
+                        // kdoc: TimerController.resetToIdle() clears `task` to null and flips
+                        // `phase` back to IDLE *before* the next task is re-staged+started) and
+                        // that next task's PREP countdown actually beginning. Without this branch
+                        // the standalone IdleContent song-picker would flash on-screen for that
+                        // gap, which would read as "player mode dropped back to manual picking."
+                        // Investigation (see PR/commit notes): the gap is not provably
+                        // sub-frame — stageTask does a real (async) Room lookup and the
+                        // settle-check adds ~20 dispatcher round-trips before start() fires, both
+                        // of which can straddle a Compose recomposition — so this is rendered
+                        // unconditionally while player mode is active rather than assumed away.
+                        PlayerModeTransitionContent(
+                            currentIndex = playerModeState.currentIndex,
+                            totalCount = playerModeState.queue.size,
+                        )
+                    } else {
+                        IdleContent(
+                            task = task,
+                            activeSongs = activeSongs,
+                            selectedSongId = selectedSongId,
+                            selectedDurationMinutes = selectedDurationMinutes,
+                            onSelectSong = { viewModel.selectSong(it) },
+                            onSetDuration = { viewModel.setDuration(it) },
+                            onStart = { viewModel.start() },
+                        )
+                    }
                     TimerPhase.PREP -> CountdownContent(
                         label = stringResource(R.string.timer_get_ready),
                         displayText = remainingSeconds.toString(),
@@ -200,6 +220,7 @@ fun TimerScreen(
                         onPause = {},
                         onResume = {},
                         onCancel = { viewModel.cancel() },
+                        playerModeLabel = playerModeSongProgressLabel(playerModeState),
                     )
                     TimerPhase.RUNNING -> CountdownContent(
                         label = stringResource(R.string.timer_practicing),
@@ -216,6 +237,7 @@ fun TimerScreen(
                             if (metronomeState.isPlaying) viewModel.stopMetronome() else viewModel.startMetronome()
                         },
                         onMetronomeBeatsPerMeasureChange = { viewModel.setMetronomeBeatsPerMeasure(it) },
+                        playerModeLabel = playerModeSongProgressLabel(playerModeState),
                     )
                     TimerPhase.PAUSED -> CountdownContent(
                         label = stringResource(R.string.timer_paused_label),
@@ -232,6 +254,7 @@ fun TimerScreen(
                             if (metronomeState.isPlaying) viewModel.stopMetronome() else viewModel.startMetronome()
                         },
                         onMetronomeBeatsPerMeasureChange = { viewModel.setMetronomeBeatsPerMeasure(it) },
+                        playerModeLabel = playerModeSongProgressLabel(playerModeState),
                     )
                     TimerPhase.COMPLETED -> CompletedContent()
                 }
@@ -377,6 +400,8 @@ private fun CountdownContent(
     onMetronomeTap: () -> Unit = {},
     onMetronomeToggle: () -> Unit = {},
     onMetronomeBeatsPerMeasureChange: (Int) -> Unit = {},
+    /** "Song N of M" (M39 step 6b) — null outside player mode, hiding the row entirely. */
+    playerModeLabel: String? = null,
 ) {
     val glissanki = MaterialTheme.glissanki
     // Warm elevated focus card — music-stand view during active practice.
@@ -393,6 +418,13 @@ private fun CountdownContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
+            if (playerModeLabel != null) {
+                Text(
+                    text = playerModeLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium,
@@ -430,6 +462,50 @@ private fun CountdownContent(
                     onBeatsPerMeasureChange = onMetronomeBeatsPerMeasureChange,
                 )
             }
+        }
+    }
+}
+
+/**
+ * "Song N of M" (M39 step 6b), 1-indexed from [PlayerModeController.PlayerModeState.currentIndex].
+ * Null (hides the row) when player mode isn't active — standalone/single-scheduled-task sessions
+ * are unaffected.
+ */
+@Composable
+private fun playerModeSongProgressLabel(playerModeState: PlayerModeController.PlayerModeState): String? {
+    if (!playerModeState.isActive) return null
+    return stringResource(
+        R.string.timer_player_mode_song_progress,
+        playerModeState.currentIndex + 1,
+        playerModeState.queue.size,
+    )
+}
+
+/**
+ * Rendered instead of [IdleContent] while [phase][TimerPhase.IDLE] and player mode is active (M39
+ * step 6b) — see the call site's kdoc for why this brief gap exists and why it's smoothed over
+ * rather than left to fall through to the standalone song-picker UI.
+ */
+@Composable
+private fun PlayerModeTransitionContent(currentIndex: Int, totalCount: Int) {
+    GlissankiCard(
+        emphasis = GlissankiCardEmphasis.Standard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Text(
+                text = stringResource(R.string.timer_player_mode_starting, currentIndex + 1, totalCount),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

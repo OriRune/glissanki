@@ -207,12 +207,18 @@ class AppContainer(val context: Context) {
     }
 
     /**
-     * Drives [timerController] through a whole day's queue of scheduled tasks — "Start today's
-     * practice" (M39 step 6a: queue capture + auto-advance only, no UI wired to it yet — that's
-     * step 6b). Depends on [timerController] (drives it purely through its existing public API),
-     * hence declared right after it.
+     * Drives [timerController] through a whole day's queue of scheduled songs — "Start today's
+     * practice" (M39 step 6a/6b). Depends on [timerController] (drives it purely through its
+     * existing public API), hence declared right after it. Also depends on [scheduleRepository] —
+     * the SAME instance [timerController] itself resolves tasks through — so it can re-resolve
+     * each queued song's CURRENT scheduled task fresh, immediately before staging it, rather than
+     * trusting a task id that may have been re-minted by a recalculation since queue capture (a
+     * real bug found in the M39 step 6b manual walkthrough; see [PlayerModeController.stageAndStart]
+     * kdoc).
      */
-    val playerModeController: PlayerModeController by lazy { PlayerModeController(timerController) }
+    val playerModeController: PlayerModeController by lazy {
+        PlayerModeController(timerController = timerController, scheduleRepository = scheduleRepository)
+    }
 
     /**
      * Timer-screen-only metronome (M38 step 6) — logic + click playback, not yet wired into

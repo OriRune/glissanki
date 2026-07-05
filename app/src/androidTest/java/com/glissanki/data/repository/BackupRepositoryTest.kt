@@ -35,13 +35,14 @@ import java.time.DayOfWeek
 /**
  * Instrumented tests for [BackupRepository] destructive data-tool methods:
  * [BackupRepository.resetSchedule], [BackupRepository.deletePracticeHistory],
- * and [BackupRepository.deleteAllData].
+ * and [BackupRepository.deleteAllData]; and (M40 Step 6) the additive
+ * [BackupRepository.mergeBackup].
  *
  * Uses an in-memory Room database. The [onRecalculate] lambda is replaced with a
  * flag so tests can assert it was invoked without touching the real scheduler.
  *
  * Export / import paths are covered by the JVM-level [BackupDataTest]; this file
- * focuses on the three destructive operations and their FK-safety.
+ * focuses on the three destructive operations, mergeBackup, and their FK-safety.
  */
 @RunWith(AndroidJUnit4::class)
 class BackupRepositoryTest {
@@ -795,6 +796,124 @@ class BackupRepositoryTest {
             1,
             recalcCount,
         )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M40 Step 6: mergeBackup — additive union, existing on-device data always wins
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun mergeBackup_addsNewRowsButLeavesCollidingIdsAndSettingsCompletelyUntouched() = runTest {
+        // Seed a full on-device dataset across every backup-covered table.
+        val songId1 = insertSong(id = "song-1", tags = listOf("recital"))
+        insertLog(id = "log-1", songId = songId1)
+        insertHistory(id = "hist-1", songId = songId1)
+        insertTask(id = "task-1", songId = songId1)
+        db.setlistDao().insertSetlist(SetlistEntity(id = "sl-1", name = "Recital", createdAt = now, updatedAt = now))
+        db.setlistDao().insertSetlistSong(SetlistSongEntity(setlistId = "sl-1", songId = songId1, displayOrder = 0))
+        db.sectionDao().insert(
+            SectionEntity(
+                id = "sec-1", songId = songId1, name = "Intro",
+                masteryLevel = 2, displayOrder = 0, createdAt = now, updatedAt = now,
+            )
+        )
+        db.songSchedulingStateDao().upsert(
+            SongSchedulingStateEntity(
+                songId = songId1, stabilityDays = 5.0, hardRatingStreak = 0,
+                easyRatingStreak = 1, lastUpdatedDate = "2026-06-01",
+            )
+        )
+        settingsRepository.setSessionLength(45)
+
+        // Snapshot the current (pre-mutation) state as the "incoming" backup file.
+        val originalBackup = repo.exportBackup()
+
+        // Diverge the on-device copies of every colliding-id row *after* the snapshot was taken,
+        // so a merge that (incorrectly) let the backup's stale values win would be caught below.
+        db.songDao().update(db.songDao().getById(songId1)!!.copy(title = "On-Device Edited Title"))
+        db.songSchedulingStateDao().upsert(
+            db.songSchedulingStateDao().getBySong(songId1)!!.copy(stabilityDays = 12.0)
+        )
+        settingsRepository.setSessionLength(99)
+
+        // Build the incoming merge backup: the stale song-1 unit (colliding id — must be skipped
+        // in full, including its tags/log/history/task/setlist/section/scheduling-state) plus a
+        // parallel song-2 unit with fresh ids everywhere (must be inserted in full).
+        val incoming = originalBackup.copy(
+            songs = originalBackup.songs + originalBackup.songs.first().copy(id = "song-2", title = "New Song"),
+            practiceLogs = originalBackup.practiceLogs +
+                originalBackup.practiceLogs.first().copy(id = "log-2", songId = "song-2"),
+            masteryHistory = originalBackup.masteryHistory +
+                originalBackup.masteryHistory.first().copy(id = "hist-2", songId = "song-2"),
+            scheduledTasks = originalBackup.scheduledTasks +
+                originalBackup.scheduledTasks.first().let { t ->
+                    t.copy(id = "task-2", songs = t.songs.map { s -> s.copy(taskId = "task-2", songId = "song-2") })
+                },
+            setlists = originalBackup.setlists +
+                originalBackup.setlists.first().let { s ->
+                    s.copy(id = "sl-2", songs = s.songs.map { row -> row.copy(setlistId = "sl-2", songId = "song-2") })
+                },
+            sections = originalBackup.sections + originalBackup.sections.first().copy(id = "sec-2", songId = "song-2"),
+            schedulingStates = originalBackup.schedulingStates +
+                originalBackup.schedulingStates.first().copy(songId = "song-2"),
+        )
+
+        repo.mergeBackup(incoming)
+
+        // Colliding song-1 unit: completely untouched by the merge.
+        val songs = db.songDao().getAll().associateBy { it.id }
+        assertEquals(2, songs.size)
+        assertEquals("On-Device Edited Title", songs["song-1"]?.title)
+        assertEquals(setOf("recital"), db.songTagDao().getAll().filter { it.songId == "song-1" }.map { it.tag }.toSet())
+        assertEquals(1, db.practiceLogDao().getAll().count { it.songId == "song-1" })
+        assertEquals(1, db.masteryHistoryDao().getAll().count { it.songId == "song-1" })
+        assertEquals(1, db.scheduledTaskDao().getAll().count { it.id == "task-1" })
+        assertEquals(1, db.setlistDao().getAll().count { it.id == "sl-1" })
+        assertEquals(1, db.sectionDao().getAll().count { it.id == "sec-1" })
+        assertEquals(12.0, db.songSchedulingStateDao().getBySong("song-1")?.stabilityDays ?: 0.0, 0.0001)
+        assertEquals(99, settingsRepository.settings.first().sessionLengthMinutes)
+
+        // New song-2 unit: fully inserted.
+        assertEquals("New Song", songs["song-2"]?.title)
+        assertEquals(setOf("recital"), db.songTagDao().getAll().filter { it.songId == "song-2" }.map { it.tag }.toSet())
+        assertEquals(1, db.practiceLogDao().getAll().count { it.songId == "song-2" })
+        assertEquals(1, db.masteryHistoryDao().getAll().count { it.songId == "song-2" })
+        val task2Songs = db.scheduledTaskDao().getSongsForTask("task-2")
+        assertEquals(1, task2Songs.size)
+        assertEquals("song-2", task2Songs.first().songId)
+        val sl2Songs = db.setlistDao().getAllSetlistSongs().filter { it.setlistId == "sl-2" }
+        assertEquals(1, sl2Songs.size)
+        assertEquals("song-2", sl2Songs.first().songId)
+        assertEquals(1, db.sectionDao().getAll().count { it.id == "sec-2" && it.songId == "song-2" })
+        assertEquals(5.0, db.songSchedulingStateDao().getBySong("song-2")?.stabilityDays ?: 0.0, 0.0001)
+
+        // Nothing was ever deleted.
+        assertEquals(2, db.practiceLogDao().getAll().size)
+        assertEquals(2, db.masteryHistoryDao().getAll().size)
+        assertEquals(2, db.scheduledTaskDao().getAll().size)
+        assertEquals(2, db.setlistDao().getAll().size)
+        assertEquals(2, db.sectionDao().getAll().size)
+
+        assertTrue("mergeBackup must trigger a recalculation like importBackup does", recalcInvoked)
+    }
+
+    @Test
+    fun mergeBackup_fullyDuplicateBackup_doesNotCrashOrDuplicateRows() = runTest {
+        val songId = insertSong()
+        insertLog(id = "log-1", songId = songId)
+        insertHistory(id = "hist-1", songId = songId)
+        insertTask(id = "task-1", songId = songId)
+
+        val backup = repo.exportBackup()
+
+        // Merging the exact same backup back in must be a no-op — every id already exists, so
+        // ABORT-strategy inserts would crash if the dedup filtering were broken.
+        repo.mergeBackup(backup)
+
+        assertEquals(1, db.songDao().getAll().size)
+        assertEquals(1, db.practiceLogDao().getAll().size)
+        assertEquals(1, db.masteryHistoryDao().getAll().size)
+        assertEquals(1, db.scheduledTaskDao().getAll().size)
     }
 
     @Test

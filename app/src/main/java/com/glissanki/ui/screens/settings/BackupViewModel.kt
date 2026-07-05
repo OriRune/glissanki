@@ -33,7 +33,9 @@ import java.time.Instant
  * 1. User taps Import → system file picker opens.
  * 2. User picks a file → [prepareImport] reads and validates it.
  * 3. State transitions to [State.AwaitingConfirmation] so the UI can show a dialog.
- * 4. User confirms → [confirmImport] performs the atomic database replacement.
+ * 4. User picks a mode: [confirmImport] performs the atomic destructive replacement, or
+ *    [confirmMerge] (M40 Step 6) additively unions in only what's new, touching nothing already
+ *    on-device — see [BackupRepository.mergeBackup] for the exact algorithm.
  * 5. State transitions to Success (or Error on failure).
  *
  * Flow for **destructive data tools** (Reset schedule / Delete history / Delete all):
@@ -181,6 +183,26 @@ class BackupViewModel(
                 backupRepository.importBackup(pending.backup)
             }.onSuccess {
                 _state.value = State.Success(getString(R.string.backup_import_success))
+            }.onFailure { e ->
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
+            }
+        }
+    }
+
+    /**
+     * Additive-union merge (M40 Step 6) — alongside [confirmImport]'s destructive replace, this
+     * adds only what's new from the already-parsed [State.AwaitingConfirmation.backup] without
+     * touching anything already on-device. See [BackupRepository.mergeBackup] for the locked
+     * merge algorithm.
+     */
+    fun confirmMerge() {
+        val pending = _state.value as? State.AwaitingConfirmation ?: return
+        viewModelScope.launch {
+            _state.value = State.Loading
+            runCatching {
+                backupRepository.mergeBackup(pending.backup)
+            }.onSuccess {
+                _state.value = State.Success(getString(R.string.backup_merge_success))
             }.onFailure { e ->
                 _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
             }

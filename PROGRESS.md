@@ -92,7 +92,7 @@ tasks 1-3 (steps 1-4 below).
 | 3 | SAF folder picker + persisted tree URI | done | (this commit) |
 | 4 | Auto-backup WorkManager + keep-last-N pruning + failure surfacing | done | (this commit) |
 | 5 | Verification sweep + commit/push/memory for M40 core | done | (this commit) |
-| 6 | (stretch) Backup merge mode | pending | |
+| 6 | (stretch) Backup merge mode | done | (this commit) |
 | 7 | (stretch) Recording attachments | pending | |
 | — | Final commit/push/memory | pending | |
 

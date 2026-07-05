@@ -339,6 +339,86 @@ class BackupRepository(
     }
 
     /**
+     * Additive-union merge (M40 Step 6; see the locked decision in `docs/M39_M40_Phases.md`).
+     *
+     * Unlike [importBackup], nothing on-device is ever deleted or overwritten: for every
+     * entity table, an incoming row whose id already exists on-device is skipped entirely (no
+     * per-field "newest wins" reconciliation — ids are stable, so a collision means "this exact
+     * record," not a conflicting edit to reconcile); an incoming row with a new id is inserted
+     * as-is. Insertion follows the same FK-safe table order [importBackup] uses (songs/sections
+     * before logs/scheduled-task-songs that reference them) so that by the time a referencing
+     * row is inserted, the song/task/setlist it points at is already present on-device — either
+     * because it was already there, or because it was just inserted a step earlier in this same
+     * merge.
+     *
+     * A join-table row with no independent identity of its own (`scheduled_task_songs`,
+     * `setlist_songs`, a song's tags) rides along with its owning parent row: if the parent's id
+     * collides, the whole parent+children unit is skipped; if the parent's id is new, the whole
+     * unit is inserted. [Settings][BackupSettings] are deliberately left untouched — merge mode's
+     * use case is "add data from an old/other-device backup without losing current progress," and
+     * the user's current-device settings are part of that progress, not a per-id table to union.
+     */
+    suspend fun mergeBackup(backup: GlissankiBackup) {
+        database.withTransaction {
+            val existingSongIds = songDao.getAll().map { it.id }.toSet()
+            backup.songs.filter { it.id !in existingSongIds }.forEach { bs ->
+                songDao.insert(bs.toEntity())
+                // Tags have no top-level backup entity of their own — they ride along with their
+                // song, same as importBackup's per-song tag insertion.
+                songTagDao?.let { dao ->
+                    normalizeTags(bs.tags).forEach { tag -> dao.insert(SongTagEntity(songId = bs.id, tag = tag)) }
+                }
+            }
+
+            // Sections reference songs, so they're merged after songs above — same FK-safe
+            // ordering importBackup uses.
+            sectionDao?.let { dao ->
+                val existingSectionIds = dao.getAll().map { it.id }.toSet()
+                backup.sections.filter { it.id !in existingSectionIds }
+                    .forEach { bsec -> dao.insert(bsec.toEntity()) }
+            }
+
+            val existingLogIds = practiceLogDao.getAll().map { it.id }.toSet()
+            backup.practiceLogs.filter { it.id !in existingLogIds }
+                .forEach { bl -> practiceLogDao.insert(bl.toEntity()) }
+
+            val existingHistoryIds = masteryHistoryDao.getAll().map { it.id }.toSet()
+            backup.masteryHistory.filter { it.id !in existingHistoryIds }
+                .forEach { bh -> masteryHistoryDao.insert(bh.toEntity()) }
+
+            // A scheduled task has no independent existence apart from its own song rows, so a
+            // task-id collision skips the task AND its nested songs together; a new task id
+            // brings its nested songs along with it.
+            val existingTaskIds = scheduledTaskDao.getAll().map { it.id }.toSet()
+            backup.scheduledTasks.filter { it.id !in existingTaskIds }.forEach { bt ->
+                scheduledTaskDao.insertTask(bt.toTaskEntity())
+                bt.songs.forEach { bs -> scheduledTaskDao.insertTaskSong(bs.toEntity()) }
+            }
+
+            // Setlists reference songs, so they're merged after songs above, same ordering as
+            // scheduled tasks — a setlist-id collision skips the setlist and its nested songs.
+            setlistDao?.let { dao ->
+                val existingSetlistIds = dao.getAll().map { it.id }.toSet()
+                backup.setlists.filter { it.id !in existingSetlistIds }.forEach { bs ->
+                    dao.insertSetlist(bs.toEntity())
+                    bs.songs.forEach { row -> dao.insertSetlistSong(row.toEntity()) }
+                }
+            }
+
+            // Scheduling state is keyed by songId (one row per song). An on-device state for that
+            // songId, if any, is left untouched; no replay backfill is attempted here (unlike
+            // importBackup's v1/v2 fallback) — that's a destructive-import-only concern for
+            // backups with no schedulingStates at all, outside this locked merge decision's scope.
+            songSchedulingStateDao?.let { dao ->
+                val existingStateSongIds = dao.getAll().map { it.songId }.toSet()
+                backup.schedulingStates.filter { it.songId !in existingStateSongIds }
+                    .forEach { bs -> dao.upsert(bs.toEntity()) }
+            }
+        }
+        onRecalculate()
+    }
+
+    /**
      * Deterministically rebuilds every imported song's [com.glissanki.domain.model.SongSchedulingState]
      * by replaying its just-imported log history (M33) — used when [GlissankiBackup.schedulingStates]
      * is empty (a v1/v2 backup import).

@@ -169,6 +169,8 @@ fun SettingsScreen(
                 ),
                 confirmLabel = stringResource(R.string.settings_import_action),
                 destructive = true,
+                secondaryLabel = stringResource(R.string.settings_merge_data_action),
+                onSecondary = { backupViewModel.confirmMerge() },
                 onConfirm = { backupViewModel.confirmImport() },
                 onDismiss = { backupViewModel.dismiss() },
             )

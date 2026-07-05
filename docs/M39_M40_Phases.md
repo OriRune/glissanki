@@ -327,6 +327,25 @@ infra) — do NOT improvise a merge algorithm silently; if reached, treat the me
 a decision requiring a brief locked-decision note in this file before implementing, same as any other
 architecturally significant choice.
 
+**Locked decision (M40 Step 6, made this session):** Merge = additive union, deduped by entity id,
+existing on-device data always wins on an id collision (nothing is ever overwritten or deleted in
+merge mode — that's what distinguishes it from the existing destructive "replace" import). Concretely,
+for every backup-entity table (songs, sections, practice logs, scheduled tasks/scheduled_task_songs,
+setlists, etc.): an incoming row whose id already exists on-device is skipped entirely (no field-level
+reconciliation, no "newest wins" comparison — ids are stable UUIDs assigned once at creation per this
+codebase's existing convention, so an id collision means "this exact record," not "a conflicting edit
+to attempt to reconcile"); an incoming row with a new id is inserted as-is, including any FK-style
+references (a song referenced by a new practice-log row must itself either already exist or be part of
+the same inserted batch — insert in FK-safe order: songs/sections before logs/scheduled-task-songs
+that reference them, same table order `BackupRepository.importBackup` already uses for replace-mode).
+This deliberately does NOT attempt cross-device edit reconciliation (e.g. the same song edited
+differently on two devices under the same id) — that is a real CRDT-shaped problem explicitly out of
+scope; merge mode's use case is "add data from an old/other-device backup without losing current
+progress," not "sync two live devices." UI: `BackupViewModel.confirmImport` gains a second entry point
+(`confirmMerge`) alongside the existing destructive `confirmImport`; the `ConfirmDialog` gets a second
+action button ("Merge" next to "Replace"/"Cancel") so the user explicitly picks which behavior they
+want at import time — do not silently change what the existing "Import" button does today.
+
 **Step 7 (stretch, task 5) — Recording attachments**
 Only attempt if time/context remains. Needs `RECORD_AUDIO` permission handling (a genuinely new
 permission this app has never requested — treat as security-sensitive, route through a

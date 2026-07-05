@@ -67,7 +67,17 @@ detail in `docs/M39_M40_Phases.md`.
 | 5c | Widget: tap-through + reboot survival | done | (pending commit) |
 | 6a | Player mode: `PlayerModeController` (queue capture + auto-advance) | done | (pending commit) |
 | 6b | Player mode: UI (entry point + song-N-of-M + suppressed nav) | done | (pending commit) |
-| — | Commit/push/memory | pending | |
+| — | Commit/push/memory | done | (this commit) |
+
+**M39 COMPLETE.** 334/334 instrumented tests green throughout. All 5 spec acceptance surfaces manually
+verified end-to-end on-device: practice heatmap renders real intensity-varied cells; rest token
+correctly forgives exactly one current-week gap (confirmed immune to both the initial
+self-reversal bug and a later unbounded-backlog-cascade bug, both found and fixed this session);
+both notification actions fire from a real WorkManager-triggered notification with no M25 regression;
+the home-screen widget shows live data, survives a real `adb reboot`, and tap-through opens the
+correct dialog; player mode completes a genuine 3-song day end-to-end via auto-advance, including
+across a real mid-walk task-id re-mint from the scheduler's own recalculation (the exact production
+bug this session found and fixed, not just a hypothetical).
 
 ## Milestone 40 — Data Tooling
 

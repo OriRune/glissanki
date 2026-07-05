@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -465,18 +466,32 @@ class TodayViewModel(
 
     /**
      * Finds today's first pending (SCHEDULED) task and opens [completionForm] for it — the
-     * "Mark practiced" notification action (M39 step 4). "Pending" matches [TodayScreen]'s own
-     * `scheduledTasks` bucketing (status == SCHEDULED; COMPLETED/DEFERRED/MISSED/CANCELLED are all
-     * already resolved). No-ops gracefully if there is none, mirroring [buildSchedulerInput]'s
-     * `runCatching` idiom so a transient DB read failure can't crash the app from a
-     * notification-triggered background call.
+     * "Mark practiced" notification action (M39 step 4) and widget tap-through (M39 step 5c).
+     * "Pending" matches [TodayScreen]'s own `scheduledTasks` bucketing (status == SCHEDULED;
+     * COMPLETED/DEFERRED/MISSED/CANCELLED are all already resolved). No-ops gracefully if there
+     * is none, mirroring [buildSchedulerInput]'s `runCatching` idiom so a transient DB read
+     * failure can't crash the app from a notification/widget-triggered background call.
+     *
+     * On a cold start (app process not yet running when the notification/widget tap arrives),
+     * this collector — started from [ViewModel] construction — can run before [songsById] (a
+     * `WhileSubscribed` `StateFlow`) has picked up its first subscriber-driven emission from
+     * Room, so `songsById.value` may still be its empty initial snapshot. [CompletionForm.open]
+     * already documents the contract for this: it refuses to open and "the caller should keep
+     * the dialog closed and retry once song data has loaded" — the `withTimeoutOrNull` below is
+     * that retry, bounded so a task referencing a song that can never resolve (e.g. deleted
+     * after scheduling) can't suspend this coroutine forever; [requestCompletion] still no-ops
+     * exactly as before if the timeout elapses.
      */
     private fun onMarkPracticedRequested() {
         viewModelScope.launch {
             val pending = runCatching { scheduleRepository.getTasksForDate(today.value) }
                 .getOrNull()
                 ?.firstOrNull { it.status == ScheduledTaskStatus.SCHEDULED }
-            if (pending != null) requestCompletion(pending)
+                ?: return@launch
+            withTimeoutOrNull(5_000) {
+                songsById.first { loaded -> pending.songs.all { it.songId in loaded } }
+            }
+            requestCompletion(pending)
         }
     }
 

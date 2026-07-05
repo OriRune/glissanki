@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glissanki.R
 import com.glissanki.data.repository.BackupRepository
+import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.backup.GlissankiBackup
 import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 /**
  * ViewModel for the backup export / import actions and destructive data tools on the Settings screen.
@@ -45,6 +48,8 @@ enum class DataAction { RESET_SCHEDULE, DELETE_HISTORY, DELETE_ALL }
 class BackupViewModel(
     application: Application,
     private val backupRepository: BackupRepository,
+    private val songRepository: SongRepository,
+    private val practiceLogRepository: PracticeLogRepository,
 ) : AndroidViewModel(application) {
 
     sealed interface State {
@@ -54,6 +59,11 @@ class BackupViewModel(
             val backup: GlissankiBackup,
             val songCount: Int,
             val logCount: Int,
+            /** When the incoming file was exported (parsed from [GlissankiBackup.exportedAt]). */
+            val exportedAt: Instant,
+            /** Current on-device counts, queried fresh in [prepareImport], to contrast against. */
+            val currentSongCount: Int,
+            val currentLogCount: Int,
         ) : State
         /** A destructive data-tool action awaiting the user's final confirmation. */
         data class ConfirmDestructive(
@@ -104,19 +114,23 @@ class BackupViewModel(
         viewModelScope.launch {
             _state.value = State.Loading
             runCatching {
-                withContext(Dispatchers.IO) {
+                val backup = withContext(Dispatchers.IO) {
                     val cr = getApplication<Application>().contentResolver
                     val jsonText = cr.openInputStream(uri)?.use { inp ->
                         inp.readBytes().toString(Charsets.UTF_8)
                     } ?: error("Cannot open file for URI: $uri")
                     backupRepository.parse(jsonText).getOrThrow()
                 }
-            }.onSuccess { backup ->
-                _state.value = State.AwaitingConfirmation(
+                State.AwaitingConfirmation(
                     backup = backup,
                     songCount = backup.songs.size,
                     logCount = backup.practiceLogs.size,
+                    exportedAt = Instant.parse(backup.exportedAt),
+                    currentSongCount = songRepository.totalCount(),
+                    currentLogCount = practiceLogRepository.totalCount(),
                 )
+            }.onSuccess { awaitingConfirmation ->
+                _state.value = awaitingConfirmation
             }.onFailure { e ->
                 _state.value = State.Error(e.message ?: getString(R.string.backup_import_invalid_default))
             }
@@ -209,6 +223,8 @@ class BackupViewModel(
             BackupViewModel(
                 application = app,
                 backupRepository = app.container.backupRepository,
+                songRepository = app.container.songRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
             )
         }
     }

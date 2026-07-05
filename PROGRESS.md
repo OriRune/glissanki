@@ -81,13 +81,13 @@ bug this session found and fixed, not just a hypothetical).
 
 ## Milestone 40 — Data Tooling
 
-Branch: `feat/m40-data-tooling` (off M39 tip, TBD). Full step detail in `docs/M39_M40_Phases.md`.
+Branch: `feat/m40-data-tooling` (off `feat/m39-engagement-glanceability` @ `0c0c0b8`). Full step detail in `docs/M39_M40_Phases.md`.
 Tasks 4 (merge mode) and 5 (recording attachments) are spec-marked stretch/deferred — core is
 tasks 1-3 (steps 1-4 below).
 
 | Step | Description | Status | Commit |
 |---|---|---|---|
-| 1 | Import preview upgrade (exportedAt + current on-device counts) | pending | |
+| 1 | Import preview upgrade (exportedAt + current on-device counts) | done | (this commit) |
 | 2 | CSV export | pending | |
 | 3 | SAF folder picker + persisted tree URI | pending | |
 | 4 | Auto-backup WorkManager + keep-last-N pruning + failure surfacing | pending | |

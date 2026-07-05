@@ -60,6 +60,9 @@ class SongRepository(
     private val onDataChanged: suspend () -> Unit = {},
 ) : DomainSongRepository {
 
+    /** Total number of songs on device (active + retired), for M40 import-preview counts. */
+    suspend fun totalCount(): Int = songDao.count()
+
     private suspend fun <R> inTransaction(block: suspend () -> R): R =
         database?.withTransaction { block() } ?: block()
 

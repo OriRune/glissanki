@@ -181,7 +181,7 @@
     <string name="settings_ok">OK</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_replace_data_title">Replace all data?</string>
-    <string name="settings_replace_data_body">This will permanently delete all current data and replace it with %1$d song(s) and %2$d practice log(s) from the backup file. This cannot be undone.</string>
+    <string name="settings_replace_data_body">This file: %1$d song(s), %2$d practice log(s), exported %3$s. Importing will permanently delete your current %4$d song(s) and %5$d practice log(s) and replace them with the file\'s data. This cannot be undone.</string>
     <string name="settings_backup_done_title">Done</string>
     <string name="settings_backup_error_title">Error</string>
 

@@ -67,6 +67,7 @@ import com.glissanki.ui.theme.GlissankiPalettes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Settings screen — displays and edits all app settings backed by DataStore.
@@ -124,7 +125,14 @@ fun SettingsScreen(
         is BackupViewModel.State.AwaitingConfirmation -> {
             ConfirmDialog(
                 title = stringResource(R.string.settings_replace_data_title),
-                body = stringResource(R.string.settings_replace_data_body, state.songCount, state.logCount),
+                body = stringResource(
+                    R.string.settings_replace_data_body,
+                    state.songCount,
+                    state.logCount,
+                    formatExportedAt(state.exportedAt),
+                    state.currentSongCount,
+                    state.currentLogCount,
+                ),
                 confirmLabel = stringResource(R.string.settings_import_action),
                 destructive = true,
                 onConfirm = { backupViewModel.confirmImport() },
@@ -510,6 +518,15 @@ private fun epochMillisToLocalDate(millis: Long?): LocalDate? =
 
 private fun localDateToEpochMillis(date: LocalDate?): Long? =
     date?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Import-preview date formatting (M40 step 1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+private val exportedAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+
+private fun formatExportedAt(instant: Instant): String =
+    instant.atZone(ZoneId.systemDefault()).toLocalDate().format(exportedAtFormatter)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

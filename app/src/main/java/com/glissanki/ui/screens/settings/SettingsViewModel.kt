@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.AutoBackupFrequency
+import com.glissanki.domain.model.AutoBackupStatus
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.domain.usecase.VacationWindowValidation
@@ -142,6 +144,36 @@ class SettingsViewModel(private val repo: SettingsRepository) : ViewModel() {
     fun setAutoBackupFolderUri(uri: String?) {
         viewModelScope.launch { repo.setAutoBackupFolderUri(uri) }
     }
+
+    /** Persisted auto-backup frequency (M40 step 4). See [SettingsRepository.autoBackupFrequency]. */
+    val autoBackupFrequency: StateFlow<AutoBackupFrequency> = repo.autoBackupFrequency.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AutoBackupFrequency.DAILY,
+    )
+
+    fun setAutoBackupFrequency(frequency: AutoBackupFrequency) {
+        viewModelScope.launch { repo.setAutoBackupFrequency(frequency) }
+    }
+
+    /** Persisted auto-backup keep-last-N count (M40 step 4). See [SettingsRepository.autoBackupKeepLastN]. */
+    val autoBackupKeepLastN: StateFlow<Int> = repo.autoBackupKeepLastN.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SettingsRepository.DEFAULT_AUTO_BACKUP_KEEP_LAST_N,
+    )
+
+    /** See [incrementSessionLength] / [SettingsRepository.incrementAutoBackupKeepLastN]. */
+    fun incrementAutoBackupKeepLastN(delta: Int, min: Int, max: Int) {
+        viewModelScope.launch { repo.incrementAutoBackupKeepLastN(delta, min, max) }
+    }
+
+    /** Outcome of the most recent auto-backup run (M40 step 4). See [SettingsRepository.lastAutoBackupStatus]. */
+    val lastAutoBackupStatus: StateFlow<AutoBackupStatus?> = repo.lastAutoBackupStatus.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
 
     // -------------------------------------------------------------------------
     // Factory

@@ -26,6 +26,7 @@ import com.glissanki.ui.screens.timer.MetronomeController
 import com.glissanki.ui.screens.timer.PlayerModeController
 import com.glissanki.ui.screens.timer.TimerController
 import com.glissanki.widget.GlissankiWidget
+import com.glissanki.work.BackupScheduler
 import com.glissanki.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -244,6 +245,21 @@ class AppContainer(val context: Context) {
      * "Mark practiced" action; see [MarkPracticedRequestBus].
      */
     val markPracticedRequestBus: MarkPracticedRequestBus by lazy { MarkPracticedRequestBus() }
+
+    /**
+     * Observes the auto-backup folder + frequency settings; keeps the WorkManager auto-backup
+     * periodic job in sync (M40 step 4). [com.glissanki.work.AutoBackupWorker] (the work it
+     * schedules) reaches [backupRepository] via [GlissankiApplication.container] at run time, not
+     * through this container directly, so declaration order relative to [backupRepository] below
+     * doesn't matter — same lazy-property, no-circular-init reasoning as this class's kdoc above.
+     */
+    val backupScheduler: BackupScheduler by lazy {
+        BackupScheduler(
+            context = context,
+            settingsRepository = settingsRepository,
+            scope = applicationScope,
+        )
+    }
 
     // -------------------------------------------------------------------------
     // Backup (M16)

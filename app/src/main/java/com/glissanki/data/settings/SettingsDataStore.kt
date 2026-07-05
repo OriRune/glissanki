@@ -50,4 +50,11 @@ internal object PreferenceKeys {
     val POST_EVENT_RESOLVED_SETLIST_IDS = stringSetPreferencesKey("post_event_resolved_setlist_ids")
     val REST_TOKEN_FORGIVEN_DATES = stringPreferencesKey("rest_token_forgiven_dates")
     val AUTO_BACKUP_FOLDER_URI    = stringPreferencesKey("auto_backup_folder_uri")
+
+    // Auto-backup scheduling + last-run status (M40 step 4).
+    val AUTO_BACKUP_FREQUENCY               = stringPreferencesKey("auto_backup_frequency")
+    val AUTO_BACKUP_KEEP_LAST_N              = intPreferencesKey("auto_backup_keep_last_n")
+    val AUTO_BACKUP_LAST_STATUS_SUCCEEDED    = booleanPreferencesKey("auto_backup_last_status_succeeded")
+    val AUTO_BACKUP_LAST_STATUS_TIMESTAMP    = stringPreferencesKey("auto_backup_last_status_timestamp")
+    val AUTO_BACKUP_LAST_STATUS_REASON       = stringPreferencesKey("auto_backup_last_status_reason")
 }

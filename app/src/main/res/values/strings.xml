@@ -170,6 +170,14 @@
     <string name="settings_auto_backup_folder_description">Currently: %1$s</string>
     <string name="settings_auto_backup_folder_none">None chosen</string>
     <string name="settings_choose_button">Choose</string>
+    <string name="settings_auto_backup_frequency_label">Backup frequency</string>
+    <string name="settings_auto_backup_frequency_daily">Daily</string>
+    <string name="settings_auto_backup_frequency_weekly">Weekly</string>
+    <string name="settings_auto_backup_keep_label">Keep last</string>
+    <string name="settings_unit_backups">backups</string>
+    <string name="settings_auto_backup_status_none">No auto-backup has run yet</string>
+    <string name="settings_auto_backup_status_succeeded">Last backup succeeded at %1$s</string>
+    <string name="settings_auto_backup_status_failed">Last backup failed at %1$s: %2$s</string>
     <string name="settings_import_backup_label">Import backup</string>
     <string name="settings_import_backup_description">Restore from a backup file (replaces all current data)</string>
     <string name="settings_import_action">Import</string>

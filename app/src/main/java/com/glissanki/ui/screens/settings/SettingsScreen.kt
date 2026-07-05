@@ -33,6 +33,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -56,6 +59,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.glissanki.R
+import com.glissanki.domain.model.AutoBackupFrequency
+import com.glissanki.domain.model.AutoBackupStatus
 import com.glissanki.domain.model.Settings
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.theme.Spacing
@@ -382,6 +387,24 @@ fun SettingsScreen(
             enabled = !isBackupBusy,
             onClick = { folderPickerLauncher.launch(null) },
         )
+        val autoBackupFrequency by viewModel.autoBackupFrequency.collectAsStateWithLifecycle()
+        val autoBackupKeepLastN by viewModel.autoBackupKeepLastN.collectAsStateWithLifecycle()
+        val lastAutoBackupStatus by viewModel.lastAutoBackupStatus.collectAsStateWithLifecycle()
+        AutoBackupFrequencyRow(
+            current = autoBackupFrequency,
+            onSelect = { viewModel.setAutoBackupFrequency(it) },
+        )
+        StepperRow(
+            label = stringResource(R.string.settings_auto_backup_keep_label),
+            value = autoBackupKeepLastN,
+            unit = stringResource(R.string.settings_unit_backups),
+            min = AUTO_BACKUP_KEEP_MIN,
+            max = AUTO_BACKUP_KEEP_MAX,
+            step = 1,
+            onDecrement = { viewModel.incrementAutoBackupKeepLastN(-1, min = AUTO_BACKUP_KEEP_MIN, max = AUTO_BACKUP_KEEP_MAX) },
+            onIncrement = { viewModel.incrementAutoBackupKeepLastN(1, min = AUTO_BACKUP_KEEP_MIN, max = AUTO_BACKUP_KEEP_MAX) },
+        )
+        AutoBackupStatusRow(status = lastAutoBackupStatus)
         DataActionRow(
             label = stringResource(R.string.settings_import_backup_label),
             description = stringResource(R.string.settings_import_backup_description),
@@ -483,6 +506,86 @@ private fun DataActionRow(
         TextButton(onClick = onClick, enabled = enabled) { Text(buttonText) }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Auto-backup subsection (M40 step 4)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Keep-last-N stepper bounds — generous enough to cover daily-for-a-month or weekly-for-a-year. */
+private const val AUTO_BACKUP_KEEP_MIN = 1
+private const val AUTO_BACKUP_KEEP_MAX = 60
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AutoBackupFrequencyRow(
+    current: AutoBackupFrequency,
+    onSelect: (AutoBackupFrequency) -> Unit,
+) {
+    val options = AutoBackupFrequency.entries
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_auto_backup_frequency_label),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        SingleChoiceSegmentedButtonRow {
+            options.forEachIndexed { index, frequency ->
+                SegmentedButton(
+                    selected = frequency == current,
+                    onClick = { onSelect(frequency) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    label = {
+                        Text(
+                            when (frequency) {
+                                AutoBackupFrequency.DAILY -> stringResource(R.string.settings_auto_backup_frequency_daily)
+                                AutoBackupFrequency.WEEKLY -> stringResource(R.string.settings_auto_backup_frequency_weekly)
+                            },
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** "Last backup succeeded/failed at <time>[: <reason>]", or a placeholder if it has never run. */
+@Composable
+private fun AutoBackupStatusRow(status: AutoBackupStatus?) {
+    val text = when {
+        status == null -> stringResource(R.string.settings_auto_backup_status_none)
+        status.succeeded -> stringResource(
+            R.string.settings_auto_backup_status_succeeded,
+            formatStatusTimestamp(status.timestamp),
+        )
+        else -> stringResource(
+            R.string.settings_auto_backup_status_failed,
+            formatStatusTimestamp(status.timestamp),
+            status.reason.orEmpty(),
+        )
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (status?.succeeded == false) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+    )
+}
+
+private val statusTimestampFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm")
+
+private fun formatStatusTimestamp(instant: Instant): String =
+    instant.atZone(ZoneId.systemDefault()).format(statusTimestampFormatter)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Palette picker

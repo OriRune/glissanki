@@ -4,6 +4,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_FOLDER_URI
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_FREQUENCY
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_KEEP_LAST_N
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_LAST_STATUS_REASON
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_LAST_STATUS_SUCCEEDED
+import com.glissanki.data.settings.PreferenceKeys.AUTO_BACKUP_LAST_STATUS_TIMESTAMP
 import com.glissanki.data.settings.PreferenceKeys.DAILY_TIME_BUDGET_MINUTES
 import com.glissanki.data.settings.PreferenceKeys.DEBUG_LOGGING_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.DEVELOPER_MODE_ENABLED
@@ -28,6 +33,8 @@ import com.glissanki.data.settings.PreferenceKeys.USER_INSTRUMENTS
 import com.glissanki.data.settings.PreferenceKeys.VACATION_END_DATE
 import com.glissanki.data.settings.PreferenceKeys.VACATION_MODE_ENABLED
 import com.glissanki.data.settings.PreferenceKeys.VACATION_START_DATE
+import com.glissanki.domain.model.AutoBackupFrequency
+import com.glissanki.domain.model.AutoBackupStatus
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.RepertoireSortMode
 import com.glissanki.domain.model.SchedulerEngine
@@ -40,6 +47,7 @@ import com.glissanki.ui.theme.DEFAULT_PALETTE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -166,6 +174,64 @@ class SettingsRepository(
         dataStore.edit { prefs ->
             if (uri != null) prefs[AUTO_BACKUP_FOLDER_URI] = uri
             else prefs.remove(AUTO_BACKUP_FOLDER_URI)
+        }
+    }
+
+    /**
+     * How often [com.glissanki.work.AutoBackupWorker] runs, once [autoBackupFolderUri] is set
+     * (M40 step 4). Device-local like [autoBackupFolderUri] — deliberately excluded from
+     * backup import/export for the same reason: it configures a device-specific SAF folder grant
+     * that isn't itself portable, so there is nothing meaningful to restore this alongside.
+     */
+    val autoBackupFrequency: Flow<AutoBackupFrequency> = dataStore.data.map { prefs ->
+        AutoBackupFrequency.fromName(prefs[AUTO_BACKUP_FREQUENCY])
+    }
+
+    suspend fun setAutoBackupFrequency(frequency: AutoBackupFrequency) {
+        dataStore.edit { prefs -> prefs[AUTO_BACKUP_FREQUENCY] = frequency.name }
+    }
+
+    /** How many of the most recent auto-backup files [com.glissanki.work.AutoBackupWorker] keeps. */
+    val autoBackupKeepLastN: Flow<Int> = dataStore.data.map { prefs ->
+        prefs[AUTO_BACKUP_KEEP_LAST_N] ?: DEFAULT_AUTO_BACKUP_KEEP_LAST_N
+    }
+
+    suspend fun setAutoBackupKeepLastN(count: Int) {
+        dataStore.edit { prefs -> prefs[AUTO_BACKUP_KEEP_LAST_N] = count }
+    }
+
+    /** See [incrementSessionLength] — same atomic read-modify-write pattern, for the keep-N stepper. */
+    suspend fun incrementAutoBackupKeepLastN(delta: Int, min: Int, max: Int) {
+        dataStore.edit { prefs ->
+            val current = prefs[AUTO_BACKUP_KEEP_LAST_N] ?: DEFAULT_AUTO_BACKUP_KEEP_LAST_N
+            prefs[AUTO_BACKUP_KEEP_LAST_N] = (current + delta).coerceIn(min, max)
+        }
+    }
+
+    /**
+     * Outcome of the most recent [com.glissanki.work.AutoBackupWorker] run, or null if it has
+     * never run (no folder chosen yet, or the app was just installed). Surfaced directly in the
+     * Settings "Auto-backup" subsection — see [AutoBackupStatus]'s kdoc for why this isn't a
+     * transient notification instead.
+     */
+    val lastAutoBackupStatus: Flow<AutoBackupStatus?> = dataStore.data.map { prefs ->
+        val succeeded = prefs[AUTO_BACKUP_LAST_STATUS_SUCCEEDED]
+        val timestamp = prefs[AUTO_BACKUP_LAST_STATUS_TIMESTAMP]
+            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        if (succeeded == null || timestamp == null) null
+        else AutoBackupStatus(succeeded = succeeded, timestamp = timestamp, reason = prefs[AUTO_BACKUP_LAST_STATUS_REASON])
+    }
+
+    /**
+     * Records the outcome of an [com.glissanki.work.AutoBackupWorker] run. Called by the worker
+     * itself on both success and failure — never left unset so a failure is silent.
+     */
+    suspend fun setLastAutoBackupStatus(succeeded: Boolean, timestamp: Instant, reason: String? = null) {
+        dataStore.edit { prefs ->
+            prefs[AUTO_BACKUP_LAST_STATUS_SUCCEEDED] = succeeded
+            prefs[AUTO_BACKUP_LAST_STATUS_TIMESTAMP] = timestamp.toString()
+            if (reason != null) prefs[AUTO_BACKUP_LAST_STATUS_REASON] = reason
+            else prefs.remove(AUTO_BACKUP_LAST_STATUS_REASON)
         }
     }
 
@@ -490,5 +556,10 @@ class SettingsRepository(
         }
         // Deliberately no onDataChanged() call — the caller (BackupRepository.importBackup)
         // triggers exactly one recalculation itself after all data + settings are restored.
+    }
+
+    companion object {
+        /** Default keep-last-N count for auto-backup pruning (M40 step 4) until the user changes it. */
+        const val DEFAULT_AUTO_BACKUP_KEEP_LAST_N = 5
     }
 }

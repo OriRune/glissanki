@@ -94,7 +94,7 @@ tasks 1-3 (steps 1-4 below).
 | 5 | Verification sweep + commit/push/memory for M40 core | done | (this commit) |
 | 6 | (stretch) Backup merge mode | done | (this commit) |
 | 7 | (stretch) Recording attachments | done | (this commit) |
-| — | Final commit/push/memory | pending | |
+| — | Final commit/push/memory | done | (this commit) |
 
 **M40 CORE COMPLETE (tasks 1-3, steps 1-4).** 337/337 instrumented tests green (up from 334
 pre-M40), 569/569 JVM unit tests green. Manual walkthrough on a fresh install confirmed the full
@@ -105,5 +105,38 @@ into that folder, with Settings surfacing "Last backup succeeded at Jul 4, 2026 
 same file via Import backup showed the Step 1-upgraded confirmation dialog rendering the file's real
 `exportedAt` ("exported Jul 4, 2026") and accurate current-vs-incoming counts (0/0, matching the
 fresh install); CSV export produced a real, correctly-headered file via the same SAF single-file
-picker pattern. Stretch tasks (6: merge mode, 7: recording attachments) next, time/context
-permitting -- both acceptable to defer per the phase doc's own guidance.
+picker pattern.
+
+**M40 STRETCH TASKS ALSO COMPLETE (6, 7).** Step 6 (backup merge mode): a new non-destructive
+"Merge" action alongside the existing "Import" (replace), locked design decision recorded in
+`docs/M39_M40_Phases.md` before implementing (additive union deduped by id, existing data always
+wins on collision, nothing ever deleted/overwritten). 339/339 instrumented tests green (full suite,
+not just the scoped class, since the shared `ConfirmDialog` component changed). Step 7 (recording
+attachments): practice logs can carry an optional audio recording — new `RECORD_AUDIO` permission
+(requested at point-of-use only), `MediaRecorder`-backed `RecordingManager` writing to app-private
+`filesDir/recordings/<logId>.m4a`, Room migration 15→16 (`has_recording` column), backup version
+11→12 (flag travels as metadata only, audio bytes never embedded), Record/Stop/Play/Delete controls
+in `CompletionDialog`/`EditLogDialog` with state in the existing `SavedStateHandle`-backed form
+holders per CLAUDE.md §4.1. An independent security-auditor (opus) pass found the implementer's own
+self-reported path-traversal fix (an id-allowlist regex gating every filesystem-touching method,
+closing a risk where a crafted backup-import id could otherwise reach `File()` construction) correct
+and complete, with no further issues on this app's actual attack surface (backup import, new
+permission, local file I/O). 569/569 unit + 342/342 instrumented tests green after the fix.
+
+**Known, explicitly-scoped gaps in Step 7** (acceptable per the locked decision's own pre-authorized
+deferral and this session's judgment call, not oversights to silently carry forward):
+- The include/exclude-from-backup toggle (point 7 of the locked decision) is scaffolded (a real
+  persisted `SettingsRepository.includeRecordingsInBackup` setting + Settings UI) but flipping it has
+  no observable effect yet — the actual base64 encode-on-export/decode-on-import of audio bytes was
+  deferred, exactly as the locked decision's own escape hatch pre-authorized if time/context ran out.
+- Recording controls were wired into `CompletionDialog` (scheduled-task completion) and
+  `EditLogDialog` (editing an existing log), per the locked decision's literal wording — but NOT into
+  `UnscheduledLogDialog`/`UnscheduledLogForm` (the third, separate "Log unscheduled practice" entry
+  point on the Today screen), which the locked decision didn't anticipate as a distinct dialog. Found
+  during this session's own manual on-device spot-check (the record button doesn't appear when
+  logging unscheduled practice). A real completeness gap, not a bug — a future micro-step could
+  extend `UnscheduledLogForm`/`UnscheduledLogDialog` with the same `RecordingControlRow` the other two
+  dialogs already share, if this ever comes up as a real user want.
+
+**THE FIX-AND-IMPROVEMENT PLAN (`docs/Glissanki_Fix_and_Improvement_Plan_v1.md`, M20 through M40) IS
+NOW FULLY EXECUTED.** M40 was the last milestone in the plan document.

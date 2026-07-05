@@ -10,6 +10,7 @@ import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.di.MarkPracticedRequestBus
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
@@ -85,6 +86,7 @@ class TodayViewModel(
     private val timerController: TimerController,
     private val setlistRepository: SetlistRepository,
     private val sectionRepository: SectionRepository,
+    private val markPracticedRequestBus: MarkPracticedRequestBus,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -130,6 +132,18 @@ class TodayViewModel(
                 delay(ChronoUnit.MILLIS.between(now, nextMidnight))
                 _today.value = LocalDate.now()
             }
+        }
+    }
+
+    /**
+     * Consumes the "Mark practiced" notification action (M39 step 4): on each
+     * [MarkPracticedRequestBus] event, opens [completionForm] for today's first pending
+     * (SCHEDULED) task. Does nothing if there is none (everything already completed, or nothing
+     * scheduled today) — see [onMarkPracticedRequested].
+     */
+    init {
+        viewModelScope.launch {
+            markPracticedRequestBus.events.collect { onMarkPracticedRequested() }
         }
     }
 
@@ -450,6 +464,23 @@ class TodayViewModel(
     }
 
     /**
+     * Finds today's first pending (SCHEDULED) task and opens [completionForm] for it — the
+     * "Mark practiced" notification action (M39 step 4). "Pending" matches [TodayScreen]'s own
+     * `scheduledTasks` bucketing (status == SCHEDULED; COMPLETED/DEFERRED/MISSED/CANCELLED are all
+     * already resolved). No-ops gracefully if there is none, mirroring [buildSchedulerInput]'s
+     * `runCatching` idiom so a transient DB read failure can't crash the app from a
+     * notification-triggered background call.
+     */
+    private fun onMarkPracticedRequested() {
+        viewModelScope.launch {
+            val pending = runCatching { scheduleRepository.getTasksForDate(today.value) }
+                .getOrNull()
+                ?.firstOrNull { it.status == ScheduledTaskStatus.SCHEDULED }
+            if (pending != null) requestCompletion(pending)
+        }
+    }
+
+    /**
      * Completes the scheduled session currently open in [completionForm]: creates one
      * [PracticeLog] per song slot, updates mastery when changed (via [createPracticeLog]'s
      * side-effect which inserts a [MasteryHistoryEntry] with source PRACTICE_COMPLETION), updates
@@ -743,6 +774,7 @@ class TodayViewModel(
                 timerController = app.container.timerController,
                 setlistRepository = app.container.setlistRepository,
                 sectionRepository = app.container.sectionRepository,
+                markPracticedRequestBus = app.container.markPracticedRequestBus,
             )
         }
     }

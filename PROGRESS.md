@@ -61,7 +61,7 @@ detail in `docs/M39_M40_Phases.md`.
 | 1 | Heatmap: day-level aggregation + Stats screen section | done | (pending commit) |
 | 2 | Streak forgiveness: rest token | done | (pending commit) |
 | 3 | Notification actions: "Open timer" | done | (pending commit) |
-| 4 | Notification actions: "Mark practiced" + shared deep-link plumbing | pending | |
+| 4 | Notification actions: "Mark practiced" + shared deep-link plumbing | done | (pending commit) |
 | 5 | Home-screen widget (Glance) | pending | |
 | 6 | Practice-session player mode | pending | |
 | — | Commit/push/memory | pending | |

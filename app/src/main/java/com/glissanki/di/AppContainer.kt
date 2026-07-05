@@ -27,6 +27,9 @@ import com.glissanki.work.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 /**
  * Manual dependency injection container.
@@ -219,6 +222,12 @@ class AppContainer(val context: Context) {
         )
     }
 
+    /**
+     * One-shot app-scoped signal (M39 step 4) for the daily reminder notification's
+     * "Mark practiced" action; see [MarkPracticedRequestBus].
+     */
+    val markPracticedRequestBus: MarkPracticedRequestBus by lazy { MarkPracticedRequestBus() }
+
     // -------------------------------------------------------------------------
     // Backup (M16)
     // -------------------------------------------------------------------------
@@ -287,5 +296,29 @@ class AppContainer(val context: Context) {
             scope = applicationScope,
             recalculate = { recalculateTodaySchedule() },
         )
+    }
+}
+
+/**
+ * One-shot signal (M39 step 4) requesting that the app open the completion dialog for today's
+ * first pending task — sent when the user taps "Mark practiced" on the daily reminder
+ * notification (see [com.glissanki.notifications.buildReminderNotification]).
+ *
+ * Mirrors [com.glissanki.ui.common.ActionableSnackbarEvents]'s Channel-backed one-shot shape,
+ * this codebase's established idiom for app/VM-scoped one-shot events. [MainActivity] calls
+ * [request] when [MainActivity.NAV_TARGET_MARK_PRACTICED] is consumed;
+ * [com.glissanki.ui.screens.today.TodayViewModel] collects [events] and, on each one, opens
+ * [com.glissanki.ui.screens.today.TodayViewModel.completionForm] for today's first pending
+ * (SCHEDULED) task, if any.
+ */
+class MarkPracticedRequestBus {
+    private val _channel = Channel<Unit>(Channel.BUFFERED)
+
+    /** Stream of one-shot "open completion dialog for today's first pending task" requests. */
+    val events: Flow<Unit> = _channel.receiveAsFlow()
+
+    /** Emits a request without suspending. Safe to call from any coroutine. */
+    fun request() {
+        _channel.trySend(Unit)
     }
 }

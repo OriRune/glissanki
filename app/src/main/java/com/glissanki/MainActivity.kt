@@ -50,6 +50,13 @@ class MainActivity : ComponentActivity() {
 
         /** Value for [EXTRA_NAV_TARGET] that opens the Timer tab. */
         const val NAV_TARGET_TIMER = "timer"
+
+        /**
+         * Value for [EXTRA_NAV_TARGET] that opens the Today tab and requests the completion
+         * dialog for today's first pending task (M39 step 4 — "Mark practiced" notification
+         * action). See [com.glissanki.di.MarkPracticedRequestBus].
+         */
+        const val NAV_TARGET_MARK_PRACTICED = "mark_practiced"
     }
 
     /**
@@ -141,6 +148,16 @@ fun GlissankiApp(
                             launchSingleTop = true
                             restoreState = true
                         }
+                        onNavTargetConsumed()
+                    } else if (pendingNavTarget == MainActivity.NAV_TARGET_MARK_PRACTICED) {
+                        // Open Today and ask TodayViewModel (via the app-scoped one-shot bus) to
+                        // open the completion dialog for today's first pending task (M39 step 4).
+                        navController.navigate(Destinations.TODAY) {
+                            popUpTo(navController.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        app.container.markPracticedRequestBus.request()
                         onNavTargetConsumed()
                     }
                 }

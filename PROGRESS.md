@@ -91,7 +91,19 @@ tasks 1-3 (steps 1-4 below).
 | 2 | CSV export | done | (this commit) |
 | 3 | SAF folder picker + persisted tree URI | done | (this commit) |
 | 4 | Auto-backup WorkManager + keep-last-N pruning + failure surfacing | done | (this commit) |
-| 5 | Verification sweep + commit/push/memory for M40 core | pending | |
+| 5 | Verification sweep + commit/push/memory for M40 core | done | (this commit) |
 | 6 | (stretch) Backup merge mode | pending | |
 | 7 | (stretch) Recording attachments | pending | |
 | — | Final commit/push/memory | pending | |
+
+**M40 CORE COMPLETE (tasks 1-3, steps 1-4).** 337/337 instrumented tests green (up from 334
+pre-M40), 569/569 JVM unit tests green. Manual walkthrough on a fresh install confirmed the full
+chain end-to-end: chose "Documents" as the auto-backup folder via a real `ACTION_OPEN_DOCUMENT_TREE`
+picker (persisted across a force-stop/relaunch); the auto-backup `PeriodicWorkRequest` fired
+essentially immediately on enqueue and wrote `glissanki-autobackup-2026-07-05T04-04-51-071.json`
+into that folder, with Settings surfacing "Last backup succeeded at Jul 4, 2026 21:04"; picking that
+same file via Import backup showed the Step 1-upgraded confirmation dialog rendering the file's real
+`exportedAt` ("exported Jul 4, 2026") and accurate current-vs-incoming counts (0/0, matching the
+fresh install); CSV export produced a real, correctly-headered file via the same SAF single-file
+picker pattern. Stretch tasks (6: merge mode, 7: recording attachments) next, time/context
+permitting -- both acceptable to defer per the phase doc's own guidance.

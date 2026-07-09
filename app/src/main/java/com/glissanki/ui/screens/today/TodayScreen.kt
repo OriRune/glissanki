@@ -3,6 +3,7 @@ package com.glissanki.ui.screens.today
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,15 +21,15 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -830,16 +831,15 @@ private fun ScheduledTaskRow(
         else -> GlissankiCardEmphasis.Standard
     }
 
-    GlissankiCard(
-        emphasis = emphasis,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.screenHorizontal),
-    ) {
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = Spacing.screenHorizontal)
+
+    val cardContent: @Composable ColumnScope.() -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Spacing.m, end = Spacing.xs, top = Spacing.m, bottom = Spacing.m),
+                .padding(start = Spacing.m, end = Spacing.m, top = Spacing.m, bottom = Spacing.m),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -873,46 +873,63 @@ private fun ScheduledTaskRow(
                 }
             }
 
-            if (isToday) {
-                IconButton(onClick = onExplain) {
+            if (isToday && task.isOptionalReview) {
+                TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
+            }
+        }
+
+        // Action row (M41 step 4) — timer/complete are the prominent filled actions; defer is a
+        // small icon alongside them. Optional reviews only ever get the header row's "Skip"
+        // above, not this row (skipping IS their whole action).
+        if (isToday && !task.isOptionalReview) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Spacing.m, end = Spacing.m, bottom = Spacing.m),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDefer) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.today_action_explain_description),
+                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = stringResource(R.string.today_action_defer_description),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (task.isOptionalReview) {
-                    TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
-                } else {
-                    IconButton(onClick = onDefer) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = stringResource(R.string.today_action_defer_description),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = onStartTimer) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = stringResource(R.string.today_action_timer_description),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Button(
-                        onClick = onComplete,
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
-                        )
-                        Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(stringResource(R.string.today_action_complete))
-                    }
+                FilledTonalButton(
+                    onClick = onStartTimer,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.today_action_timer))
+                }
+                Button(
+                    onClick = onComplete,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.today_action_complete))
                 }
             }
         }
+    }
+
+    if (isToday) {
+        GlissankiCard(onClick = onExplain, emphasis = emphasis, modifier = cardModifier, content = cardContent)
+    } else {
+        GlissankiCard(emphasis = emphasis, modifier = cardModifier, content = cardContent)
     }
 }
 

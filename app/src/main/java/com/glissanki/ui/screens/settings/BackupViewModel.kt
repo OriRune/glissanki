@@ -4,17 +4,22 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
+import com.glissanki.R
 import com.glissanki.data.repository.BackupRepository
+import com.glissanki.data.repository.PracticeLogRepository
+import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.backup.GlissankiBackup
+import com.glissanki.domain.usecase.CsvExporter
+import com.glissanki.ui.util.glissankiViewModelFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
 
 /**
  * ViewModel for the backup export / import actions and destructive data tools on the Settings screen.
@@ -28,7 +33,9 @@ import kotlinx.coroutines.launch
  * 1. User taps Import → system file picker opens.
  * 2. User picks a file → [prepareImport] reads and validates it.
  * 3. State transitions to [State.AwaitingConfirmation] so the UI can show a dialog.
- * 4. User confirms → [confirmImport] performs the atomic database replacement.
+ * 4. User picks a mode: [confirmImport] performs the atomic destructive replacement, or
+ *    [confirmMerge] (M40 Step 6) additively unions in only what's new, touching nothing already
+ *    on-device — see [BackupRepository.mergeBackup] for the exact algorithm.
  * 5. State transitions to Success (or Error on failure).
  *
  * Flow for **destructive data tools** (Reset schedule / Delete history / Delete all):
@@ -45,6 +52,8 @@ enum class DataAction { RESET_SCHEDULE, DELETE_HISTORY, DELETE_ALL }
 class BackupViewModel(
     application: Application,
     private val backupRepository: BackupRepository,
+    private val songRepository: SongRepository,
+    private val practiceLogRepository: PracticeLogRepository,
 ) : AndroidViewModel(application) {
 
     sealed interface State {
@@ -54,6 +63,11 @@ class BackupViewModel(
             val backup: GlissankiBackup,
             val songCount: Int,
             val logCount: Int,
+            /** When the incoming file was exported (parsed from [GlissankiBackup.exportedAt]). */
+            val exportedAt: Instant,
+            /** Current on-device counts, queried fresh in [prepareImport], to contrast against. */
+            val currentSongCount: Int,
+            val currentLogCount: Int,
         ) : State
         /** A destructive data-tool action awaiting the user's final confirmation. */
         data class ConfirmDestructive(
@@ -69,6 +83,9 @@ class BackupViewModel(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    private fun getString(@androidx.annotation.StringRes resId: Int): String =
+        getApplication<Application>().getString(resId)
+
     // ─────────────────────────────────────────────────────────────────────────
     // Export
     // ─────────────────────────────────────────────────────────────────────────
@@ -78,15 +95,51 @@ class BackupViewModel(
             _state.value = State.Loading
             runCatching {
                 val backup = backupRepository.exportBackup()
-                val json = backupRepository.serialize(backup)
-                val cr = getApplication<Application>().contentResolver
-                cr.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                } ?: error("Cannot open output stream for URI: $uri")
+                withContext(Dispatchers.IO) {
+                    val json = backupRepository.serialize(backup)
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
             }.onSuccess {
-                _state.value = State.Success("Backup exported successfully.")
+                _state.value = State.Success(getString(R.string.backup_export_success))
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Export failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_export_failed_default))
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CSV export (M40 step 2)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Exports the current repertoire + practice log as a CSV file at [uri].
+     *
+     * Reuses the same busy/success/error [State] shape as [exportBackup] rather than inventing a
+     * parallel one — from the UI's perspective this is just another one-shot "pick a location,
+     * write bytes" export. Loads all songs (active + retired, so logs against retired songs still
+     * resolve a title) via [SongRepository.observeAllSongs]'s first emission, and all logs via
+     * [PracticeLogRepository.getAllLogs], then hands them to the pure [CsvExporter].
+     */
+    fun exportCsv(uri: Uri) {
+        viewModelScope.launch {
+            _state.value = State.Loading
+            runCatching {
+                val songs = songRepository.observeAllSongs.first()
+                val logs = practiceLogRepository.getAllLogs()
+                val csv = CsvExporter.export(songs, logs)
+                withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
+            }.onSuccess {
+                _state.value = State.Success(getString(R.string.backup_export_csv_success))
+            }.onFailure { e ->
+                _state.value = State.Error(e.message ?: getString(R.string.backup_export_csv_failed_default))
             }
         }
     }
@@ -99,19 +152,25 @@ class BackupViewModel(
         viewModelScope.launch {
             _state.value = State.Loading
             runCatching {
-                val cr = getApplication<Application>().contentResolver
-                val jsonText = cr.openInputStream(uri)?.use { inp ->
-                    inp.readBytes().toString(Charsets.UTF_8)
-                } ?: error("Cannot open file for URI: $uri")
-                backupRepository.parse(jsonText).getOrThrow()
-            }.onSuccess { backup ->
-                _state.value = State.AwaitingConfirmation(
+                val backup = withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    val jsonText = cr.openInputStream(uri)?.use { inp ->
+                        inp.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("Cannot open file for URI: $uri")
+                    backupRepository.parse(jsonText).getOrThrow()
+                }
+                State.AwaitingConfirmation(
                     backup = backup,
                     songCount = backup.songs.size,
                     logCount = backup.practiceLogs.size,
+                    exportedAt = Instant.parse(backup.exportedAt),
+                    currentSongCount = songRepository.totalCount(),
+                    currentLogCount = practiceLogRepository.totalCount(),
                 )
+            }.onSuccess { awaitingConfirmation ->
+                _state.value = awaitingConfirmation
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Invalid backup file.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_import_invalid_default))
             }
         }
     }
@@ -123,9 +182,29 @@ class BackupViewModel(
             runCatching {
                 backupRepository.importBackup(pending.backup)
             }.onSuccess {
-                _state.value = State.Success("Backup imported successfully.")
+                _state.value = State.Success(getString(R.string.backup_import_success))
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Import failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
+            }
+        }
+    }
+
+    /**
+     * Additive-union merge (M40 Step 6) — alongside [confirmImport]'s destructive replace, this
+     * adds only what's new from the already-parsed [State.AwaitingConfirmation.backup] without
+     * touching anything already on-device. See [BackupRepository.mergeBackup] for the locked
+     * merge algorithm.
+     */
+    fun confirmMerge() {
+        val pending = _state.value as? State.AwaitingConfirmation ?: return
+        viewModelScope.launch {
+            _state.value = State.Loading
+            runCatching {
+                backupRepository.mergeBackup(pending.backup)
+            }.onSuccess {
+                _state.value = State.Success(getString(R.string.backup_merge_success))
+            }.onFailure { e ->
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
             }
         }
     }
@@ -134,7 +213,7 @@ class BackupViewModel(
     // Destructive data tools
     // ─────────────────────────────────────────────────────────────────────────
 
-    private val exportNudge = " Export a backup first if you want to keep this data."
+    private val exportNudge get() = getString(R.string.backup_export_nudge)
 
     /**
      * Moves to [State.ConfirmDestructive] so the UI can display a warning dialog.
@@ -144,26 +223,21 @@ class BackupViewModel(
         _state.value = when (action) {
             DataAction.RESET_SCHEDULE -> State.ConfirmDestructive(
                 action = action,
-                title = "Reset today's schedule?",
-                message = "The current pending schedule will be cleared and regenerated " +
-                    "from your repertoire and settings. Completed and missed tasks are unaffected.",
-                confirmLabel = "Reset",
+                title = getString(R.string.backup_reset_schedule_title),
+                message = getString(R.string.backup_reset_schedule_message),
+                confirmLabel = getString(R.string.backup_reset_schedule_confirm),
             )
             DataAction.DELETE_HISTORY -> State.ConfirmDestructive(
                 action = action,
-                title = "Delete practice history?",
-                message = "All practice logs and mastery-history entries will be permanently " +
-                    "deleted. Your songs and their current mastery levels are preserved." +
-                    exportNudge,
-                confirmLabel = "Delete",
+                title = getString(R.string.backup_delete_history_title),
+                message = getString(R.string.backup_delete_history_message) + exportNudge,
+                confirmLabel = getString(R.string.backup_delete_confirm),
             )
             DataAction.DELETE_ALL -> State.ConfirmDestructive(
                 action = action,
-                title = "Delete all data?",
-                message = "All songs, practice logs, mastery history, and scheduled tasks " +
-                    "will be permanently deleted. Settings are kept." +
-                    exportNudge,
-                confirmLabel = "Delete",
+                title = getString(R.string.backup_delete_all_title),
+                message = getString(R.string.backup_delete_all_message) + exportNudge,
+                confirmLabel = getString(R.string.backup_delete_confirm),
             )
         }
     }
@@ -184,12 +258,12 @@ class BackupViewModel(
                 }
             }.onSuccess {
                 _state.value = when (pending.action) {
-                    DataAction.RESET_SCHEDULE -> State.Success("Schedule regenerated.")
-                    DataAction.DELETE_HISTORY -> State.Success("Practice history deleted.")
-                    DataAction.DELETE_ALL -> State.Success("All data deleted.")
+                    DataAction.RESET_SCHEDULE -> State.Success(getString(R.string.backup_reset_schedule_success))
+                    DataAction.DELETE_HISTORY -> State.Success(getString(R.string.backup_delete_history_success))
+                    DataAction.DELETE_ALL -> State.Success(getString(R.string.backup_delete_all_success))
                 }
             }.onFailure { e ->
-                _state.value = State.Error(e.message ?: "Operation failed.")
+                _state.value = State.Error(e.message ?: getString(R.string.backup_operation_failed_default))
             }
         }
     }
@@ -203,14 +277,13 @@ class BackupViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                BackupViewModel(
-                    application = app,
-                    backupRepository = app.container.backupRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            BackupViewModel(
+                application = app,
+                backupRepository = app.container.backupRepository,
+                songRepository = app.container.songRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+            )
         }
     }
 }

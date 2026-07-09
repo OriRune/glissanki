@@ -29,6 +29,16 @@ import java.util.concurrent.TimeUnit
  * first reminder fires the following day at 09:00.
  *
  * Created and started in [GlissankiApplication.onCreate].
+ *
+ * **Precision (M28, report §5):** this uses `PeriodicWorkRequest`, which is inherently
+ * inexact — Doze/App Standby can slide a 09:00 reminder by up to roughly an hour. If a
+ * user ever needs guaranteed exact-time reminders, the fix is an `AlarmManager` path
+ * mirroring [com.glissanki.service.AlarmManagerTimerCompletionAlarmScheduler]: schedule via
+ * `setExactAndAllowWhileIdle(RTC_WAKEUP, ...)` guarded by `canScheduleExactAlarms()` (API 31+,
+ * `SCHEDULE_EXACT_ALARM` is already declared in the manifest) with a fallback to the current
+ * inexact `PeriodicWorkRequest` path when the exact-alarm permission isn't granted. Not
+ * implemented here — daily-reminder precision to the hour is an acceptable tradeoff against
+ * the added receiver/permission-request surface.
  */
 class ReminderScheduler(
     private val context: Context,
@@ -61,6 +71,13 @@ class ReminderScheduler(
     // Private helpers
     // ─────────────────────────────────────────────────────────────────────────
 
+    /**
+     * Uses [ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE] rather than `UPDATE`: `UPDATE`
+     * preserves the existing periodic work's original schedule anchor, so a freshly computed
+     * [millisUntilNext] initial delay (relative to *now*) would be discarded — a time change
+     * could fire immediately (anchored to the old time) instead of at the new time. Cancelling
+     * and re-enqueuing forces the new initial delay to actually take effect.
+     */
     private fun scheduleReminder(hour: Int, minute: Int) {
         val initialDelayMs = millisUntilNext(hour, minute)
         val request = PeriodicWorkRequestBuilder<DailyReminderWorker>(24, TimeUnit.HOURS)
@@ -68,7 +85,7 @@ class ReminderScheduler(
             .build()
         workManager.enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
             request,
         )
     }

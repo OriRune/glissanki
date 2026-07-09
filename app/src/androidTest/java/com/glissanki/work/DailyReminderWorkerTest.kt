@@ -84,8 +84,8 @@ class DailyReminderWorkerTest {
             notificationsEnabled = true,
             practiceDays = DayOfWeek.entries.toSet(),
             vacationModeEnabled = true,
-            vacationStartDate = "2026-06-20",
-            vacationEndDate = "2026-06-25",
+            vacationStartDate = LocalDate.of(2026, 6, 20),
+            vacationEndDate = LocalDate.of(2026, 6, 25),
         )
         assertFalse(shouldRemind(today, settings))
     }
@@ -108,8 +108,8 @@ class DailyReminderWorkerTest {
             notificationsEnabled = true,
             practiceDays = DayOfWeek.entries.toSet(),
             vacationModeEnabled = false,
-            vacationStartDate = "2026-06-20",
-            vacationEndDate = "2026-06-25",
+            vacationStartDate = LocalDate.of(2026, 6, 20),
+            vacationEndDate = LocalDate.of(2026, 6, 25),
         )
         // Vacation mode off — dates ignored.
         assertTrue(shouldRemind(monday, settings))

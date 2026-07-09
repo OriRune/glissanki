@@ -22,15 +22,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.glissanki.R
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.scheduler.ForecastDay
+import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.domain.scheduler.ScheduledSessionDraft
+import com.glissanki.domain.scheduler.SessionSongAllocation
 import com.glissanki.ui.components.LoadingState
+import com.glissanki.ui.components.RecitalChip
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.util.formatMinutes
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 // ─────────────────────────────────────────────────────────────────────────────
 // File-level helpers (private)
@@ -39,16 +47,25 @@ import java.time.format.DateTimeFormatter
 private val dayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d")
 private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d")
 
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
+/**
+ * Resolves [allocations] to one display string per song (M37b: a section-split slot has multiple
+ * allocations sharing a songId, one per named section — these collapse into a single
+ * "Title (Section A, Section B)" entry rather than repeating the song title). A song with no
+ * resolvable title is silently dropped, matching the pre-M37b behavior of just skipping it.
+ */
+private fun allocationTitles(
+    allocations: List<SessionSongAllocation>,
+    songsById: Map<String, Song>,
+    sectionsBySong: Map<String, List<Section>>,
+): List<String> = allocations
+    .groupBy { it.songId }
+    .mapNotNull { (songId, allocsForSong) ->
+        val title = songsById[songId]?.title ?: return@mapNotNull null
+        val sectionNames = allocsForSong.mapNotNull { alloc ->
+            alloc.sectionId?.let { id -> sectionsBySong[songId]?.firstOrNull { it.id == id }?.name }
+        }
+        if (sectionNames.isEmpty()) title else "$title (${sectionNames.joinToString(", ")})"
     }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen
@@ -75,9 +92,11 @@ fun SchedulingScreen(
 ) {
     val forecast by viewModel.forecast.collectAsStateWithLifecycle()
     val songsById by viewModel.songsById.collectAsStateWithLifecycle()
+    val performanceDatesBySong by viewModel.performanceDatesBySong.collectAsStateWithLifecycle()
+    val sectionsBySong by viewModel.sectionsBySong.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Schedule") }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.scheduling_title)) }) },
     ) { innerPadding ->
         // Phase B — null = loading (true tri-state; no false-empty flash)
         // Phase F — Crossfade between loading and content
@@ -99,7 +118,13 @@ fun SchedulingScreen(
                             WeekHeader(startDate = week.first().date)
                         }
                         items(items = week, key = { it.date.toString() }) { day ->
-                            ForecastDayRow(day = day, songsById = songsById, today = viewModel.today)
+                            ForecastDayRow(
+                                day = day,
+                                songsById = songsById,
+                                today = viewModel.today,
+                                performanceDatesBySong = performanceDatesBySong,
+                                sectionsBySong = sectionsBySong,
+                            )
                             HorizontalDivider()
                         }
                     }
@@ -117,7 +142,7 @@ fun SchedulingScreen(
 @Composable
 private fun WeekHeader(startDate: LocalDate) {
     Text(
-        text = "Week of ${startDate.format(weekHeaderFormatter)}",
+        text = stringResource(R.string.scheduling_week_of, startDate.format(weekHeaderFormatter)),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -136,6 +161,8 @@ private fun ForecastDayRow(
     day: ForecastDay,
     songsById: Map<String, Song>,
     today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
 ) {
     Column(
         modifier = Modifier
@@ -143,9 +170,11 @@ private fun ForecastDayRow(
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.m - Spacing.xs),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        val dayLabel = buildString {
-            append(day.date.format(dayFormatter))
-            if (day.date == today) append(" · Today")
+        val formattedDay = day.date.format(dayFormatter)
+        val dayLabel = if (day.date == today) {
+            stringResource(R.string.scheduling_day_today_format, formattedDay)
+        } else {
+            formattedDay
         }
         Text(
             text = dayLabel,
@@ -160,22 +189,28 @@ private fun ForecastDayRow(
             // Vacation days are labelled regardless of isPracticeDay — a vacation day that falls
             // on a practice weekday has isPracticeDay=true, isVacationDay=true, sessions=[].
             day.isVacationDay -> Text(
-                text = "Vacation",
+                text = stringResource(R.string.scheduling_vacation),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             !day.isPracticeDay -> Text(
-                text = "Rest day",
+                text = stringResource(R.string.scheduling_rest_day),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             day.sessions.isEmpty() -> Text(
-                text = "No sessions forecast",
+                text = stringResource(R.string.scheduling_no_sessions_forecast),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> day.sessions.forEach { draft ->
-                ForecastSessionRow(draft = draft, songsById = songsById)
+                ForecastSessionRow(
+                    draft = draft,
+                    songsById = songsById,
+                    today = today,
+                    performanceDatesBySong = performanceDatesBySong,
+                    sectionsBySong = sectionsBySong,
+                )
             }
         }
     }
@@ -189,11 +224,20 @@ private fun ForecastDayRow(
 private fun ForecastSessionRow(
     draft: ScheduledSessionDraft,
     songsById: Map<String, Song>,
+    today: LocalDate,
+    performanceDatesBySong: Map<String, LocalDate>,
+    sectionsBySong: Map<String, List<Section>>,
 ) {
-    val titles = draft.songs
-        .mapNotNull { s -> songsById[s.songId]?.title }
-        .joinToString(" + ")
-        .ifBlank { "Unknown song" }
+    val titles = allocationTitles(draft.songs, songsById, sectionsBySong)
+        .joinToString(stringResource(R.string.scheduling_song_separator))
+        .ifBlank { stringResource(R.string.scheduling_unknown_song) }
+
+    // Nearest in-window recital across this row's songs (a grouped row can hold two songs).
+    val daysUntilRecital = draft.songs
+        .mapNotNull { s -> performanceDatesBySong[s.songId] }
+        .map { date -> ChronoUnit.DAYS.between(today, date) }
+        .filter { it in 0..PerformanceRamp.RAMP_WINDOW_DAYS }
+        .minOrNull()
 
     Column(
         modifier = Modifier
@@ -210,10 +254,13 @@ private fun ForecastSessionRow(
             )
             if (draft.isOptionalReview) {
                 Text(
-                    text = "Review",
+                    text = stringResource(R.string.scheduling_review_tag),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (daysUntilRecital != null) {
+                RecitalChip(daysUntil = daysUntilRecital)
             }
         }
     }

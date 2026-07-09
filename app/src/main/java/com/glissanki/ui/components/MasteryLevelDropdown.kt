@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 
 /**
@@ -42,7 +44,7 @@ internal fun MasteryLevelDropdown(
             value = selected.label,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Mastery level") },
+            label = { Text(stringResource(R.string.mastery_level_dropdown_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             colors = glissankiTextFieldColors(),
             modifier = Modifier

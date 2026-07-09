@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 
 /**
@@ -42,4 +43,22 @@ internal object PreferenceKeys {
     val MASTERY_INDICATOR_STYLE  = stringPreferencesKey("mastery_indicator_style")
     val OPTIONAL_REVIEWS_ENABLED = booleanPreferencesKey("optional_reviews_enabled")
     val USER_INSTRUMENTS         = stringPreferencesKey("user_instruments")
+    val SCHEDULER_ENGINE         = stringPreferencesKey("scheduler_engine")
+    val DAILY_TIME_BUDGET_MINUTES = intPreferencesKey("daily_time_budget_minutes")
+    val RUNNING_SHORT_DATE        = stringPreferencesKey("running_short_date")
+    val RUNNING_SHORT_BUDGET_MINUTES = intPreferencesKey("running_short_budget_minutes")
+    val POST_EVENT_RESOLVED_SETLIST_IDS = stringSetPreferencesKey("post_event_resolved_setlist_ids")
+    val REST_TOKEN_FORGIVEN_DATES = stringPreferencesKey("rest_token_forgiven_dates")
+    val AUTO_BACKUP_FOLDER_URI    = stringPreferencesKey("auto_backup_folder_uri")
+
+    // Auto-backup scheduling + last-run status (M40 step 4).
+    val AUTO_BACKUP_FREQUENCY               = stringPreferencesKey("auto_backup_frequency")
+    val AUTO_BACKUP_KEEP_LAST_N              = intPreferencesKey("auto_backup_keep_last_n")
+    val AUTO_BACKUP_LAST_STATUS_SUCCEEDED    = booleanPreferencesKey("auto_backup_last_status_succeeded")
+    val AUTO_BACKUP_LAST_STATUS_TIMESTAMP    = stringPreferencesKey("auto_backup_last_status_timestamp")
+    val AUTO_BACKUP_LAST_STATUS_REASON       = stringPreferencesKey("auto_backup_last_status_reason")
+
+    /** Device-local toggle (M40 Step 7) — whether audio recordings are base64-embedded in the
+     * backup JSON. See [SettingsRepository.includeRecordingsInBackup]'s KDoc. */
+    val INCLUDE_RECORDINGS_IN_BACKUP = booleanPreferencesKey("include_recordings_in_backup")
 }

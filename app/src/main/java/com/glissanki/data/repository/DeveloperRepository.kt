@@ -28,6 +28,13 @@ import java.time.format.DateTimeFormatter
  * All generated rows carry the ID prefix [GENERATED_PREFIX] so [clearGeneratedTestData]
  * can remove them without touching real user data. No schema migration is required —
  * the prefix is a pure naming convention enforced in code.
+ *
+ * **Known limitation (M29, report §3.3):** a backup export taken while generated sample rows
+ * are present includes them under their `sample-` IDs; if a user later edits one of those rows
+ * into real data and then re-imports that backup, "Clear generated test data" will delete it
+ * (it has no way to distinguish an edited-real row from a still-generated one — both carry the
+ * prefix). This is dev-tools-only and considered an accepted limitation rather than fixed with a
+ * dedicated marker column this milestone.
  */
 class DeveloperRepository(
     private val database: GlissankiDatabase,
@@ -40,6 +47,8 @@ class DeveloperRepository(
     private val scheduleRepository: ScheduleRepository,
     private val settingsRepository: SettingsRepository,
     private val scheduler: PracticeScheduler,
+    /** M33 — null in tests predating the adaptive engine; empty map falls back safely. */
+    private val songSchedulingStateRepository: SongSchedulingStateRepository? = null,
     private val onRecalculate: suspend () -> Unit = {},
     private val today: () -> LocalDate = LocalDate::now,
     private val nowMillis: () -> Long = { Instant.now().toEpochMilli() },
@@ -47,6 +56,9 @@ class DeveloperRepository(
 
     companion object {
         const val GENERATED_PREFIX = "sample-"
+
+        /** Sub-prefix for [simulateMissedDays]'s rows — lets it clear only its own rows on repeat calls. */
+        private const val MISSED_DAYS_PREFIX = "sample-missed-"
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -73,9 +85,12 @@ class DeveloperRepository(
         val now = nowMillis()
         val todayDate = today()
 
+        // M29 (report §3.3): systemDefault(), not UTC, so these timestamps agree with the plain
+        // local `practice_date` string below — pinning to UTC made generated logs straddle
+        // calendar days for users east of UTC.
         fun daysAgoMillis(days: Long): Long =
-            todayDate.minusDays(days).atStartOfDay()
-                .toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+            todayDate.minusDays(days).atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
 
         data class SampleSong(
             val id: String,
@@ -184,6 +199,10 @@ class DeveloperRepository(
      * Inserts [n] MISSED scheduled tasks dated for the last [n] configured practice days.
      * Each task references one active song (round-robin). IDs carry [GENERATED_PREFIX] so
      * [clearGeneratedTestData] removes them.
+     *
+     * Idempotent (M29, report §3.3): repeat calls first delete any previously-generated
+     * `sample-missed-` rows, so tapping this twice replaces rather than throws
+     * `SQLiteConstraintException` on the deterministic date-derived IDs.
      */
     suspend fun simulateMissedDays(n: Int) {
         val settings = settingsRepository.settings.first()
@@ -200,9 +219,11 @@ class DeveloperRepository(
             .toList()
 
         database.withTransaction {
+            scheduledTaskDao.deleteTaskSongsByTaskIdPrefix(MISSED_DAYS_PREFIX)
+            scheduledTaskDao.deleteTasksByIdPrefix(MISSED_DAYS_PREFIX)
             practiceDates.forEachIndexed { index, date ->
                 val song = activeSongs[index % activeSongs.size]
-                val taskId = "sample-missed-${date.format(fmt)}"
+                val taskId = "$MISSED_DAYS_PREFIX${date.format(fmt)}"
                 scheduledTaskDao.insertTask(
                     ScheduledTaskEntity(
                         id = taskId,
@@ -244,8 +265,7 @@ class DeveloperRepository(
         } else {
             val start = today()
             val end = start.plusDays(6)
-            val fmt = DateTimeFormatter.ISO_LOCAL_DATE
-            settingsRepository.setVacationDates(start.format(fmt), end.format(fmt))
+            settingsRepository.setVacationDates(start, end)
             settingsRepository.setVacationMode(true)
         }
     }
@@ -278,6 +298,7 @@ class DeveloperRepository(
             existingTasks = scheduleRepository.getAllTasks(),
             settings = settingsRepository.settings.first(),
             today = today(),
+            schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
         )
         return scheduler.calculatePriorityScores(input, today())
     }

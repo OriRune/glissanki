@@ -18,6 +18,8 @@ datastore = "1.1.4"             # M3 — settings persistence
 workmanager = "2.10.1"          # M13 — background scheduler/notifications
 vico = "3.2.3"                  # M15 — charts on Stats screen
 serialization = "1.8.1"         # M16 — JSON backup/export
+glance = "1.1.1"                # M39 — home-screen widget
+documentfile = "1.1.0"          # M40 — SAF tree-URI folder access (auto-backup)
 
 [libraries]
 # Core
@@ -74,6 +76,13 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 # Serialization (M16)
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
+
+# Glance — home-screen widget (M39)
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
+
+# DocumentFile — SAF tree-URI folder access (M40, auto-backup)
+androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

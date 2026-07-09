@@ -18,6 +18,8 @@ import com.glissanki.ui.screens.repertoire.SongEditScreen
 import com.glissanki.ui.screens.scheduling.SchedulingScreen
 import com.glissanki.ui.screens.developer.DeveloperToolsScreen
 import com.glissanki.ui.screens.settings.SettingsScreen
+import com.glissanki.ui.screens.setlists.SetlistDetailScreen
+import com.glissanki.ui.screens.setlists.SetlistListScreen
 import com.glissanki.ui.screens.stats.StatsScreen
 import com.glissanki.ui.screens.timer.TimerScreen
 import com.glissanki.ui.screens.today.TodayScreen
@@ -70,8 +72,10 @@ fun GlissankiNavHost(
         // ── Repertoire tab + secondary screens ────────────────────────────────
         composable(Destinations.REPERTOIRE) {
             RepertoireScreen(
+                snackbarHostState = snackbarHostState,
                 onAddSong = { navController.navigate(Destinations.songEditRoute()) },
                 onSongClick = { id -> navController.navigate(Destinations.songDetailRoute(id)) },
+                onOpenSetlists = { navController.navigate(Destinations.SETLISTS) },
             )
         }
         composable(
@@ -103,9 +107,29 @@ fun GlissankiNavHost(
             )
         }
 
+        // ── Setlists (M35d) ───────────────────────────────────────────────────
+        composable(Destinations.SETLISTS) {
+            SetlistListScreen(
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() },
+                onSetlistClick = { id -> navController.navigate(Destinations.setlistDetailRoute(id)) },
+            )
+        }
+        composable(
+            route = Destinations.SETLIST_DETAIL_ROUTE,
+            arguments = listOf(
+                navArgument(Destinations.SETLIST_DETAIL_ARG) { type = NavType.StringType },
+            ),
+        ) {
+            SetlistDetailScreen(
+                snackbarHostState = snackbarHostState,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
         composable(Destinations.SCHEDULING) { SchedulingScreen() }
         composable(Destinations.STATS) { StatsScreen() }
-        composable(Destinations.TIMER) { TimerScreen() }
+        composable(Destinations.TIMER) { TimerScreen(snackbarHostState = snackbarHostState) }
         composable(Destinations.SETTINGS) {
             SettingsScreen(
                 onOpenDeveloperTools = {

@@ -2,22 +2,21 @@ package com.glissanki.ui.screens.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
+import com.glissanki.domain.usecase.DayBucket
 import com.glissanki.domain.usecase.InstrumentTotal
 import com.glissanki.domain.usecase.MasterySparkline
+import com.glissanki.domain.usecase.RestTokenLogic
 import com.glissanki.domain.usecase.SongTotal
 import com.glissanki.domain.usecase.StatsAggregator
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.domain.usecase.WeeklyBucket
+import com.glissanki.ui.util.glissankiViewModelFactory
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -33,15 +32,19 @@ import java.time.LocalDate
  *
  * [hasLogs] drives the empty-state gate — false until at least one practice log exists.
  * [weekly] is always exactly 12 entries (zero-filled weeks included) once data arrives.
+ * [daily] is always exactly 90 entries (zero-filled days included) once data arrives.
  */
 data class StatsUiState(
     val totalMinutes: Int,
     val totalSessions: Int,
     val currentStreak: Int,
     val longestStreak: Int,
+    /** Rest tokens available this week (M39 step 2) — 0 or 1, see [RestTokenLogic]. */
+    val restTokensAvailable: Int,
     val activeCount: Int,
     val retiredCount: Int,
     val weekly: List<WeeklyBucket>,
+    val daily: List<DayBucket>,
     val bySong: List<SongTotal>,
     val byInstrument: List<InstrumentTotal>,
     val mastery: List<MasterySparkline>,
@@ -57,9 +60,11 @@ data class StatsUiState(
             totalSessions = 0,
             currentStreak = 0,
             longestStreak = 0,
+            restTokensAvailable = 0,
             activeCount = 0,
             retiredCount = 0,
             weekly = emptyList(),
+            daily = emptyList(),
             bySong = emptyList(),
             byInstrument = emptyList(),
             mastery = emptyList(),
@@ -108,33 +113,52 @@ class StatsViewModel(
     ) { logs, songs, masteryHistory, settings ->
         val songsById = songs.associateBy { it.id }
         val practicedDates = logs.map { it.practiceDate }.toSet()
-        val vacationStart = settings.vacationStartDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val vacationEnd = settings.vacationEndDate
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+        // M39 step 2 (redesigned) — same "displayed streak reads forgivenGapDates straight from
+        // settings; separately detect + grant any newly-forgivable gap" pattern as
+        // TodayViewModel.streak/restTokensAvailable; see those properties' kdocs for the full
+        // rationale (RestTokenLogic's kdoc explains why this must be a durable per-date fact
+        // rather than a decaying weekly flag, and why the grant is bounded to the CURRENT week's
+        // gap only). The detect-and-grant sequence itself lives in
+        // SettingsRepository.grantRestTokenIfEligible — shared with TodayViewModel.streak rather
+        // than duplicated here.
+        val currentStreak = StreakCalculator.currentStreak(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            forgivenGapDates = settings.restTokenForgivenDates,
+        )
+        val grantedGap = settingsRepository.grantRestTokenIfEligible(
+            practicedDates = practicedDates,
+            practiceDays = settings.practiceDays,
+            today = today,
+            vacationEnabled = settings.vacationModeEnabled,
+            vacationStart = settings.vacationStartDate,
+            vacationEnd = settings.vacationEndDate,
+            existingForgivenDates = settings.restTokenForgivenDates,
+        )
+        val tokenAvailableForGap = grantedGap != null
 
         StatsUiState(
             totalMinutes = logs.sumOf { it.durationMinutes },
             totalSessions = logs.size,
-            currentStreak = StreakCalculator.currentStreak(
-                practicedDates = practicedDates,
-                practiceDays = settings.practiceDays,
-                today = today,
-                vacationEnabled = settings.vacationModeEnabled,
-                vacationStart = vacationStart,
-                vacationEnd = vacationEnd,
-            ),
+            currentStreak = currentStreak,
+            restTokensAvailable = if (tokenAvailableForGap) 1 else 0,
             longestStreak = StreakCalculator.longestStreak(
                 practicedDates = practicedDates,
                 practiceDays = settings.practiceDays,
                 today = today,
                 vacationEnabled = settings.vacationModeEnabled,
-                vacationStart = vacationStart,
-                vacationEnd = vacationEnd,
+                vacationStart = settings.vacationStartDate,
+                vacationEnd = settings.vacationEndDate,
             ),
             activeCount = songs.count { it.status == SongStatus.ACTIVE },
             retiredCount = songs.count { it.status == SongStatus.RETIRED },
             weekly = StatsAggregator.weeklyBuckets(logs, today),
+            daily = StatsAggregator.dailyPracticeMinutes(logs, today),
             bySong = StatsAggregator.bySong(logs, songsById),
             byInstrument = StatsAggregator.byInstrument(logs, songsById),
             mastery = StatsAggregator.masterySparklines(masteryHistory, songs),
@@ -149,15 +173,12 @@ class StatsViewModel(
     )
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                StatsViewModel(
-                    songRepository = app.container.songRepository,
-                    practiceLogRepository = app.container.practiceLogRepository,
-                    settingsRepository = app.container.settingsRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            StatsViewModel(
+                songRepository = app.container.songRepository,
+                practiceLogRepository = app.container.practiceLogRepository,
+                settingsRepository = app.container.settingsRepository,
+            )
         }
     }
 }

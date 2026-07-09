@@ -39,6 +39,7 @@ class StreakCalculatorTest {
         vacationEnabled: Boolean = false,
         vacationStart: LocalDate? = null,
         vacationEnd: LocalDate? = null,
+        forgivenGapDates: Set<LocalDate> = emptySet(),
     ): Int = StreakCalculator.currentStreak(
         practicedDates = practiced,
         practiceDays = practiceDays,
@@ -46,6 +47,7 @@ class StreakCalculatorTest {
         vacationEnabled = vacationEnabled,
         vacationStart = vacationStart,
         vacationEnd = vacationEnd,
+        forgivenGapDates = forgivenGapDates,
     )
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -337,5 +339,81 @@ class StreakCalculatorTest {
         val weeks = 150
         val practiced = (0 until weeks).map { TODAY.minusDays(it.toLong() * 7) }.toSet()
         assertEquals(weeks, streak(practiced = practiced, practiceDays = mondaysOnly))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // M39 step 2 (redesigned): rest-token streak forgiveness (forgivenGapDates)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `single gap is forgiven when its date is in forgivenGapDates`() {
+        // Today + two days ago practiced, yesterday missed — with no forgiven dates this is the
+        // existing "gap one day back breaks streak" case (streak = 1). With yesterday's date
+        // forgiven, the gap is neutral and the walk continues through to the earlier practiced
+        // day (streak = 2).
+        val practiced = setOf(TODAY, TODAY.minusDays(2))
+        val yesterday = TODAY.minusDays(1)
+        assertEquals(2, streak(practiced = practiced, forgivenGapDates = setOf(yesterday)))
+    }
+
+    @Test
+    fun `gap is not forgiven when forgivenGapDates is empty — regression guard`() {
+        // Same setup as above but forgivenGapDates is empty (the default) — must reproduce
+        // today's exact existing behavior unchanged.
+        val practiced = setOf(TODAY, TODAY.minusDays(2))
+        assertEquals(1, streak(practiced = practiced, forgivenGapDates = emptySet()))
+        assertEquals(1, streak(practiced = practiced)) // default param, same result
+    }
+
+    @Test
+    fun `only the forgiven gap of two consecutive gaps is bridged`() {
+        // Today practiced; yesterday AND the day before both missed (two consecutive gaps);
+        // three days ago practiced. Only yesterday's date is forgiven — the earlier gap (two
+        // days ago) is NOT forgiven, so it still breaks the streak before reaching the
+        // three-days-ago log, and the streak stays at 1.
+        val practiced = setOf(TODAY, TODAY.minusDays(3))
+        val yesterday = TODAY.minusDays(1)
+        assertEquals(1, streak(practiced = practiced, forgivenGapDates = setOf(yesterday)))
+    }
+
+    @Test
+    fun `vacation day and a forgiven gap compose correctly in the same walk`() {
+        // Today practiced (streak=1). Yesterday is a vacation day with no log — neutral (SKIP)
+        // regardless of forgivenGapDates. Two days ago is a genuine missed scheduled day (GAP),
+        // forgiven because its date is in forgivenGapDates. Three days ago practiced (streak=2).
+        // Neither the vacation skip nor the forgiven gap interferes with the other's
+        // classification/counting.
+        val practiced = setOf(TODAY, TODAY.minusDays(3))
+        val vacationDay = TODAY.minusDays(1)
+        val forgivenGap = TODAY.minusDays(2)
+        assertEquals(
+            2,
+            streak(
+                practiced = practiced,
+                vacationEnabled = true,
+                vacationStart = vacationDay,
+                vacationEnd = vacationDay,
+                forgivenGapDates = setOf(forgivenGap),
+            ),
+        )
+    }
+
+    @Test
+    fun `re-walking with the same forgivenGapDates twice produces the same result both times — no reversion`() {
+        // The exact bug this redesign fixes: the old Int-token-count design self-defeatingly
+        // decayed to 0 tokens the instant a spend was persisted, so recomputing the streak
+        // immediately afterward (with the same historical data) reverted to the shorter,
+        // un-forgiven length. A durable per-date fact must not do that: computing currentStreak
+        // twice in a row with the identical forgivenGapDates set must yield the identical
+        // (longer, forgiven) result both times.
+        val practiced = setOf(TODAY, TODAY.minusDays(2))
+        val yesterday = TODAY.minusDays(1)
+        val forgiven = setOf(yesterday)
+
+        val first = streak(practiced = practiced, forgivenGapDates = forgiven)
+        val second = streak(practiced = practiced, forgivenGapDates = forgiven)
+
+        assertEquals(2, first)
+        assertEquals(first, second)
     }
 }

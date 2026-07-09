@@ -23,21 +23,24 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.glissanki.domain.model.PracticeLog
+import androidx.compose.ui.res.stringResource
+import com.glissanki.R
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
+import com.glissanki.ui.util.formatMinutes
 import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import java.time.format.DateTimeFormatter
 
 /**
- * Dialog for editing an existing [PracticeLog].
+ * Dialog for editing an existing [com.glissanki.domain.model.PracticeLog].
  *
- * **Editable fields:** Song (dropdown), Rating (segmented), Mastery level after (dropdown), Notes.
+ * Stateless: all field state (including the nested delete-confirmation) lives in the caller's
+ * [EditLogForm], which is what makes this dialog rotation-safe (report §4.1).
+ *
+ * **Editable fields:** Song (dropdown, including a "no song" option), Rating (segmented), Mastery
+ * level after (dropdown, hidden when no song is selected), Notes.
  * **Read-only (shown for context):** Practice date, Duration.
  * **Not shown:** Date/time of session, scheduled flag — not meaningful to edit.
  *
@@ -45,51 +48,64 @@ import java.time.format.DateTimeFormatter
  * [com.glissanki.data.repository.PracticeLogRepository.updatePracticeLog] handles mastery-history
  * reconciliation using the last-word heuristic.
  *
- * A Delete button triggers an in-dialog confirmation before calling [onDelete].
- *
  * [songs] must include the log's current song even if it's retired — the caller is responsible
  * for ensuring the current song appears in the list (e.g. prepend it if absent from activeSongs).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditLogDialog(
-    log: PracticeLog,
+    state: EditLogForm.EditLogFormState,
     songs: List<Song>,
-    onSave: (PracticeLog) -> Unit,
-    onDelete: (String) -> Unit,
+    onSelectSong: (songId: String?) -> Unit,
+    onSongDropdownExpandedChange: (Boolean) -> Unit,
+    onRatingChange: (SessionRating) -> Unit,
+    onMasteryChange: (MasteryLevel) -> Unit,
+    onNotesChange: (String) -> Unit,
+    onRequestDelete: () -> Unit,
+    onCancelDelete: () -> Unit,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onPlayRecording: () -> Unit,
+    onStopPlayback: () -> Unit,
+    onDeleteRecording: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedSongId by remember { mutableStateOf(log.songId) }
-    var rating by remember { mutableStateOf(log.rating) }
-    var masteryAfter by remember { mutableStateOf(log.masteryLevelAfter) }
-    var notes by remember { mutableStateOf(log.notes) }
-    var songDropdownExpanded by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val log = state.log
+    val noSongLabel = stringResource(R.string.edit_log_dialog_no_song_label)
+    val deleteLabel = stringResource(R.string.edit_log_dialog_delete)
+    val cancelLabel = stringResource(R.string.edit_log_dialog_cancel)
 
-    if (showDeleteConfirm) {
+    if (state.showDeleteConfirm) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete this log?") },
-            text = { Text("This permanently removes the practice record.") },
+            onDismissRequest = onCancelDelete,
+            title = { Text(stringResource(R.string.edit_log_dialog_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.edit_log_dialog_delete_confirm_text)) },
             confirmButton = {
                 TextButton(
-                    onClick = { onDelete(log.id) },
+                    onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
-                ) { Text("Delete") }
+                ) { Text(deleteLabel) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = onCancelDelete) { Text(cancelLabel) }
             },
         )
     }
 
-    val selectedSongTitle = songs.firstOrNull { it.id == selectedSongId }?.title ?: "Unknown song"
+    val selectedSongTitle = if (state.songId == null) {
+        noSongLabel
+    } else {
+        songs.firstOrNull { it.id == state.songId }?.title
+            ?: stringResource(R.string.edit_log_dialog_unknown_song)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit log") },
+        title = { Text(stringResource(R.string.edit_log_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -97,23 +113,27 @@ internal fun EditLogDialog(
             ) {
                 // Date + duration — read-only context line
                 Text(
-                    text = "${formatDate(log)} · ${formatMinutes(log.durationMinutes)}",
+                    text = stringResource(
+                        R.string.edit_log_dialog_date_duration_format,
+                        formatDate(log),
+                        formatMinutes(log.durationMinutes),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                // Song dropdown (allows re-assigning the log to a different active song)
+                // Song dropdown (allows re-assigning the log to a different song, or to none)
                 ExposedDropdownMenuBox(
-                    expanded = songDropdownExpanded,
-                    onExpandedChange = { songDropdownExpanded = it },
+                    expanded = state.songDropdownExpanded,
+                    onExpandedChange = onSongDropdownExpandedChange,
                 ) {
                     OutlinedTextField(
                         value = selectedSongTitle,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Song") },
+                        label = { Text(stringResource(R.string.edit_log_dialog_song_label)) },
                         trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = songDropdownExpanded)
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = state.songDropdownExpanded)
                         },
                         colors = glissankiTextFieldColors(),
                         modifier = Modifier
@@ -121,16 +141,18 @@ internal fun EditLogDialog(
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     )
                     ExposedDropdownMenu(
-                        expanded = songDropdownExpanded,
-                        onDismissRequest = { songDropdownExpanded = false },
+                        expanded = state.songDropdownExpanded,
+                        onDismissRequest = { onSongDropdownExpandedChange(false) },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(noSongLabel) },
+                            onClick = { onSelectSong(null) },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                        )
                         songs.forEach { song ->
                             DropdownMenuItem(
                                 text = { Text(song.title) },
-                                onClick = {
-                                    selectedSongId = song.id
-                                    songDropdownExpanded = false
-                                },
+                                onClick = { onSelectSong(song.id) },
                                 contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                             )
                         }
@@ -138,12 +160,15 @@ internal fun EditLogDialog(
                 }
 
                 // Rating
-                Text(text = "Rating", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = stringResource(R.string.edit_log_dialog_rating_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SessionRating.entries.forEachIndexed { index, r ->
                         SegmentedButton(
-                            selected = rating == r,
-                            onClick = { rating = r },
+                            selected = state.rating == r,
+                            onClick = { onRatingChange(r) },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
                                 count = SessionRating.entries.size,
@@ -153,50 +178,56 @@ internal fun EditLogDialog(
                     }
                 }
 
-                // Mastery level after (before is read-only, preserved in the log)
-                MasteryLevelDropdown(
-                    selected = masteryAfter,
-                    onSelect = { masteryAfter = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Mastery level after (before is read-only, preserved in the log) — only
+                // meaningful for a log attached to a real song.
+                if (state.songId != null) {
+                    MasteryLevelDropdown(
+                        selected = state.mastery,
+                        onSelect = onMasteryChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 // Notes
                 OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
+                    value = state.notes,
+                    onValueChange = onNotesChange,
+                    label = { Text(stringResource(R.string.edit_log_dialog_notes_label)) },
                     colors = glissankiTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
                 )
+
+                // Record/Stop/Play/Delete cluster (M40 Step 7) — the log already has a real id,
+                // so recording targets `recordings/<log.id>.m4a` directly, no rename needed.
+                RecordingControlRow(
+                    isRecording = state.isRecording,
+                    hasRecording = state.hasRecording,
+                    isPlaying = state.isPlaying,
+                    onStartRecording = onStartRecording,
+                    onStopRecording = onStopRecording,
+                    onPlayRecording = onPlayRecording,
+                    onStopPlayback = onStopPlayback,
+                    onDeleteRecording = onDeleteRecording,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(
-                        log.copy(
-                            songId = selectedSongId,
-                            rating = rating,
-                            masteryLevelAfter = masteryAfter,
-                            notes = notes,
-                        )
-                    )
-                }
-            ) { Text("Save") }
+            TextButton(onClick = onSave) { Text(stringResource(R.string.edit_log_dialog_save)) }
         },
         dismissButton = {
             Row {
                 TextButton(
-                    onClick = { showDeleteConfirm = true },
+                    onClick = onRequestDelete,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.glissanki.warningMuted,
                     ),
-                ) { Text("Delete") }
+                ) { Text(deleteLabel) }
                 TextButton(
                     modifier = Modifier.padding(start = Spacing.xs),
                     onClick = onDismiss,
-                ) { Text("Cancel") }
+                ) { Text(cancelLabel) }
             }
         },
     )
@@ -208,16 +239,5 @@ internal fun EditLogDialog(
 
 private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
-private fun formatDate(log: PracticeLog): String =
+private fun formatDate(log: com.glissanki.domain.model.PracticeLog): String =
     runCatching { log.practiceDate.format(dateFormatter) }.getOrDefault(log.practiceDate.toString())
-
-private fun formatMinutes(total: Int): String {
-    if (total == 0) return "0m"
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}m"
-        m == 0 -> "${h}h"
-        else -> "${h}h ${m}m"
-    }
-}

@@ -1,5 +1,6 @@
 package com.glissanki.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -20,12 +21,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.glissanki.R
 
 private data class BottomNavItem(
     val route: String,
-    val label: String,
+    @StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 )
@@ -33,37 +36,37 @@ private data class BottomNavItem(
 private val bottomNavItems = listOf(
     BottomNavItem(
         route = Destinations.TODAY,
-        label = "Today",
+        labelRes = R.string.nav_today,
         selectedIcon = Icons.Filled.Home,
         unselectedIcon = Icons.Outlined.Home,
     ),
     BottomNavItem(
         route = Destinations.REPERTOIRE,
-        label = "Repertoire",
+        labelRes = R.string.nav_repertoire,
         selectedIcon = Icons.Filled.MusicNote,
         unselectedIcon = Icons.Outlined.MusicNote,
     ),
     BottomNavItem(
         route = Destinations.SCHEDULING,
-        label = "Schedule",
+        labelRes = R.string.nav_schedule,
         selectedIcon = Icons.Filled.DateRange,
         unselectedIcon = Icons.Outlined.DateRange,
     ),
     BottomNavItem(
         route = Destinations.STATS,
-        label = "Stats",
+        labelRes = R.string.nav_stats,
         selectedIcon = Icons.AutoMirrored.Filled.ShowChart,
         unselectedIcon = Icons.AutoMirrored.Outlined.ShowChart,
     ),
     BottomNavItem(
         route = Destinations.TIMER,
-        label = "Timer",
+        labelRes = R.string.nav_timer,
         selectedIcon = Icons.Filled.Timer,
         unselectedIcon = Icons.Outlined.Timer,
     ),
     BottomNavItem(
         route = Destinations.SETTINGS,
-        label = "Settings",
+        labelRes = R.string.nav_settings,
         selectedIcon = Icons.Filled.Settings,
         unselectedIcon = Icons.Outlined.Settings,
     ),
@@ -89,6 +92,7 @@ fun GlissankiBottomBar(navController: NavHostController) {
     NavigationBar {
         bottomNavItems.forEach { item ->
             val selected = currentRoute == item.route
+            val label = stringResource(item.labelRes)
             NavigationBarItem(
                 selected = selected,
                 onClick = {
@@ -104,10 +108,12 @@ fun GlissankiBottomBar(navController: NavHostController) {
                 icon = {
                     Icon(
                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.label,
+                        // Null: the label Text below already supplies the accessible name —
+                        // a non-null description here caused TalkBack to announce it twice.
+                        contentDescription = null,
                     )
                 },
-                label = { Text(item.label) },
+                label = { Text(label) },
             )
         }
     }

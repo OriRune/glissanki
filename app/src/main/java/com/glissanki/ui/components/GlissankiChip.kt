@@ -11,8 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.glissanki.R
 import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.scheduler.PerformanceRamp
 import com.glissanki.ui.theme.glissanki
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -84,7 +88,7 @@ internal fun InfoChip(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun DifficultyChip(difficulty: Int, modifier: Modifier = Modifier) {
     GlissankiChip(
-        text     = "Difficulty $difficulty/5",
+        text     = stringResource(R.string.chip_difficulty, difficulty),
         modifier = modifier,
     )
 }
@@ -152,5 +156,30 @@ internal fun StatusChip(
         modifier       = modifier,
         containerColor = container,
         contentColor   = content,
+    )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RecitalChip — performance-date countdown badge (M36b)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * "Recital in N days" countdown badge for a song with an upcoming performance date.
+ *
+ * Only meaningful within [PerformanceRamp.RAMP_WINDOW_DAYS] of the date — callers should not
+ * render this chip for a [daysUntil] outside that window. Turns [StatusChipTone.Warning] in the
+ * final week ([daysUntil] <= 7) to signal rising urgency, [StatusChipTone.Accent] otherwise.
+ */
+@Composable
+internal fun RecitalChip(daysUntil: Long, modifier: Modifier = Modifier) {
+    val text = if (daysUntil <= 0L) {
+        stringResource(R.string.recital_today)
+    } else {
+        pluralStringResource(R.plurals.recital_in_days, daysUntil.toInt(), daysUntil.toInt())
+    }
+    StatusChip(
+        text     = text,
+        modifier = modifier,
+        tone     = if (daysUntil <= 7L) StatusChipTone.Warning else StatusChipTone.Accent,
     )
 }

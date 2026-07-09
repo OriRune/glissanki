@@ -3,6 +3,7 @@ package com.glissanki.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,173 +18,168 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.ui.theme.Spacing
 import com.glissanki.domain.model.SessionRating
-import com.glissanki.domain.model.Song
 
 /**
  * Log unscheduled practice dialog.
  *
- * Fields: song (dropdown over [songs], default = first or pre-selected), duration ([StepperRow],
- * default = [defaultDurationMinutes]), rating (segmented button, default = Normal), mastery level
- * (dropdown, default = current), NMFP toggle (default = current), notes (optional text field).
- *
- * When [initialSongId] is non-null the matching song is pre-selected; otherwise defaults to the
- * first song in [songs]. Mastery and NMFP reset to the selected song's current values whenever
- * the song changes.
+ * Stateless: all field state lives in the caller's [UnscheduledLogForm], which is what makes
+ * this dialog rotation-safe (report §4.1). Fields: song (dropdown, with a "no song" label
+ * option — report §4.3 item 7, a session with no song attached is a valid, loggable outcome),
+ * duration ([StepperRow]), rating (segmented button), mastery level + NMFP (hidden when no song
+ * is selected — a song-less log has nothing to attribute them to), notes, achieved tempo
+ * (optional, M38 parity with [CompletionDialog]'s field — also hidden when no song is selected,
+ * since there is no song to attribute the tempo to).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UnscheduledLogDialog(
-    songs: List<Song>,
-    defaultDurationMinutes: Int,
-    onConfirm: (songId: String, durationMinutes: Int, rating: SessionRating, notes: String, masteryLevelAfter: MasteryLevel, needsMoreFrequentPractice: Boolean) -> Unit,
+    state: UnscheduledLogForm.UnscheduledLogFormState,
+    onSelectSong: (songId: String?) -> Unit,
+    onDropdownExpandedChange: (Boolean) -> Unit,
+    onDurationChange: (Int) -> Unit,
+    onRatingChange: (SessionRating) -> Unit,
+    onMasteryChange: (MasteryLevel) -> Unit,
+    onNeedsMoreFrequentPracticeChange: (Boolean) -> Unit,
+    onNotesChange: (String) -> Unit,
+    onAchievedTempoChange: (Int?) -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    initialSongId: String? = null,
 ) {
-    val initialSong = if (initialSongId != null) {
-        songs.firstOrNull { it.id == initialSongId } ?: songs.firstOrNull()
-    } else {
-        songs.firstOrNull()
-    }
-    var selectedSong by remember { mutableStateOf(initialSong) }
-    var duration by remember { mutableIntStateOf(defaultDurationMinutes) }
-    var rating by remember { mutableStateOf(SessionRating.NORMAL) }
-    var notes by remember { mutableStateOf("") }
-    var mastery by remember { mutableStateOf(initialSong?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR) }
-    var nmfp by remember { mutableStateOf(initialSong?.needsMoreFrequentPractice ?: false) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
-
-    // Reset mastery and NMFP to the newly selected song's current values.
-    LaunchedEffect(selectedSong?.id) {
-        selectedSong?.let {
-            mastery = it.masteryLevel
-            nmfp = it.needsMoreFrequentPractice
-        }
-    }
+    val noSongLabel = stringResource(R.string.unscheduled_log_dialog_no_song_label)
+    val achievedTempoLabel = stringResource(R.string.unscheduled_log_dialog_achieved_tempo_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log practice") },
+        title = { Text(stringResource(R.string.unscheduled_log_dialog_title)) },
         text = {
-            if (songs.isEmpty()) {
-                Text(
-                    text = "No active songs available.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
 
-                    // Song dropdown
-                    ExposedDropdownMenuBox(
-                        expanded = dropdownExpanded,
-                        onExpandedChange = { dropdownExpanded = it },
+                // Song dropdown — always includes a "log time only" option.
+                ExposedDropdownMenuBox(
+                    expanded = state.dropdownExpanded,
+                    onExpandedChange = onDropdownExpandedChange,
+                ) {
+                    OutlinedTextField(
+                        value = state.selectedSong?.title ?: noSongLabel,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.unscheduled_log_dialog_song_label)) },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = state.dropdownExpanded)
+                        },
+                        colors = glissankiTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = state.dropdownExpanded,
+                        onDismissRequest = { onDropdownExpandedChange(false) },
                     ) {
-                        OutlinedTextField(
-                            value = selectedSong?.title ?: "Select song",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Song") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
-                            },
-                            colors = glissankiTextFieldColors(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                        DropdownMenuItem(
+                            text = { Text(noSongLabel) },
+                            onClick = { onSelectSong(null) },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                         )
-                        ExposedDropdownMenu(
-                            expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false },
-                        ) {
-                            songs.forEach { song ->
-                                DropdownMenuItem(
-                                    text = { Text(song.title) },
-                                    onClick = {
-                                        selectedSong = song
-                                        dropdownExpanded = false
-                                    },
-                                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                                )
-                            }
-                        }
-                    }
-
-                    // Duration stepper (5-min steps, 5–180 min)
-                    StepperRow(
-                        label = "Duration",
-                        value = duration,
-                        unit = "min",
-                        min = 5,
-                        max = 180,
-                        step = 5,
-                        onDecrement = { duration -= 5 },
-                        onIncrement = { duration += 5 },
-                    )
-
-                    // Mastery level
-                    MasteryLevelDropdown(
-                        selected = mastery,
-                        onSelect = { mastery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    // NMFP toggle
-                    SwitchRow(
-                        label = "Needs more frequent practice",
-                        checked = nmfp,
-                        onCheckedChange = { nmfp = it },
-                    )
-
-                    // Rating
-                    Text(text = "Rating", style = MaterialTheme.typography.bodyMedium)
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SessionRating.entries.forEachIndexed { index, r ->
-                            SegmentedButton(
-                                selected = rating == r,
-                                onClick = { rating = r },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = SessionRating.entries.size,
-                                ),
-                                label = { Text(r.label()) },
+                        state.songs.forEach { song ->
+                            DropdownMenuItem(
+                                text = { Text(song.title) },
+                                onClick = { onSelectSong(song.id) },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                             )
                         }
                     }
+                }
 
-                    // Notes
+                // Duration stepper (5-min steps, 5–180 min)
+                StepperRow(
+                    label = stringResource(R.string.unscheduled_log_dialog_duration_label),
+                    value = state.durationMinutes,
+                    unit = stringResource(R.string.unscheduled_log_dialog_duration_unit),
+                    min = 5,
+                    max = 180,
+                    step = 5,
+                    onDecrement = { onDurationChange(state.durationMinutes - 5) },
+                    onIncrement = { onDurationChange(state.durationMinutes + 5) },
+                )
+
+                // Mastery + NMFP only apply to a real song.
+                if (state.selectedSong != null) {
+                    MasteryLevelDropdown(
+                        selected = state.mastery,
+                        onSelect = onMasteryChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SwitchRow(
+                        label = stringResource(
+                            R.string.unscheduled_log_dialog_needs_more_frequent_practice,
+                        ),
+                        checked = state.needsMoreFrequentPractice,
+                        onCheckedChange = onNeedsMoreFrequentPracticeChange,
+                    )
+                }
+
+                // Rating
+                Text(
+                    text = stringResource(R.string.unscheduled_log_dialog_rating_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SessionRating.entries.forEachIndexed { index, r ->
+                        SegmentedButton(
+                            selected = state.rating == r,
+                            onClick = { onRatingChange(r) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = SessionRating.entries.size,
+                            ),
+                            label = { Text(r.label()) },
+                        )
+                    }
+                }
+
+                // Notes
+                OutlinedTextField(
+                    value = state.notes,
+                    onValueChange = onNotesChange,
+                    label = { Text(stringResource(R.string.unscheduled_log_dialog_notes_label)) },
+                    colors = glissankiTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3,
+                )
+
+                // Achieved tempo — optional (M38 parity with CompletionDialog's field); only
+                // applies to a real song, same rationale as the mastery/NMFP fields above. Blank
+                // input means "not recorded" (null); non-digit characters are filtered out rather
+                // than rejecting the whole edit — matches CompletionDialog's validation exactly.
+                if (state.selectedSong != null) {
                     OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("Notes") },
+                        value = state.achievedTempoBpm?.toString() ?: "",
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            onAchievedTempoChange(if (digits.isBlank()) null else digits.toIntOrNull())
+                        },
+                        label = { Text(achievedTempoLabel) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         colors = glissankiTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    selectedSong?.let { onConfirm(it.id, duration, rating, notes, mastery, nmfp) }
-                },
-                enabled = selectedSong != null && songs.isNotEmpty(),
-            ) {
-                Text("Log")
-            }
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.unscheduled_log_dialog_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.unscheduled_log_dialog_cancel)) }
         },
     )
 }

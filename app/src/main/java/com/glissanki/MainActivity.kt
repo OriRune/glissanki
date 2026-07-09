@@ -1,9 +1,6 @@
 package com.glissanki
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,11 +8,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.Settings
@@ -34,6 +36,7 @@ import com.glissanki.ui.components.LocalMasteryIndicatorStyle
 import com.glissanki.ui.navigation.Destinations
 import com.glissanki.ui.navigation.GlissankiBottomBar
 import com.glissanki.ui.navigation.GlissankiNavHost
+import com.glissanki.ui.screens.app.PostEventPromptViewModel
 import com.glissanki.ui.screens.onboarding.OnboardingScreen
 import com.glissanki.ui.theme.GlissankiTheme
 import com.glissanki.ui.theme.paletteById
@@ -47,6 +50,13 @@ class MainActivity : ComponentActivity() {
 
         /** Value for [EXTRA_NAV_TARGET] that opens the Timer tab. */
         const val NAV_TARGET_TIMER = "timer"
+
+        /**
+         * Value for [EXTRA_NAV_TARGET] that opens the Today tab and requests the completion
+         * dialog for today's first pending task (M39 step 4 — "Mark practiced" notification
+         * action). See [com.glissanki.di.MarkPracticedRequestBus].
+         */
+        const val NAV_TARGET_MARK_PRACTICED = "mark_practiced"
     }
 
     /**
@@ -60,15 +70,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Request POST_NOTIFICATIONS permission on API 33+. If denied, the app still works
-        // — NotificationManagerCompat.notify() silently no-ops without the permission.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-            }
-        }
+        // POST_NOTIFICATIONS is requested in context from the onboarding notifications step
+        // (report §4.3 item 8, M28) — not here on cold start. See OnboardingScreen.kt.
 
         pendingNavTarget = intent?.getStringExtra(EXTRA_NAV_TARGET)
+        intent?.removeExtra(EXTRA_NAV_TARGET)
 
         setContent {
             GlissankiApp(
@@ -82,6 +88,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingNavTarget = intent.getStringExtra(EXTRA_NAV_TARGET)
+        intent.removeExtra(EXTRA_NAV_TARGET)
     }
 }
 
@@ -142,7 +149,40 @@ fun GlissankiApp(
                             restoreState = true
                         }
                         onNavTargetConsumed()
+                    } else if (pendingNavTarget == MainActivity.NAV_TARGET_MARK_PRACTICED) {
+                        // Open Today and ask TodayViewModel (via the app-scoped one-shot bus) to
+                        // open the completion dialog for today's first pending task (M39 step 4).
+                        navController.navigate(Destinations.TODAY) {
+                            popUpTo(navController.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        app.container.markPracticedRequestBus.request()
+                        onNavTargetConsumed()
                     }
+                }
+
+                // Post-event prompt (M36b) — a passed, unresolved recital date surfaces here on
+                // any app open. Reactively dismisses once resolved; see PostEventPromptViewModel.
+                val postEventPromptViewModel: PostEventPromptViewModel =
+                    viewModel(factory = PostEventPromptViewModel.Factory)
+                val promptTarget by postEventPromptViewModel.promptTarget.collectAsStateWithLifecycle()
+                promptTarget?.let { setlist ->
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text(stringResource(R.string.post_event_title)) },
+                        text = { Text(stringResource(R.string.post_event_body, setlist.name)) },
+                        confirmButton = {
+                            TextButton(onClick = { postEventPromptViewModel.onRelax(setlist.id) }) {
+                                Text(stringResource(R.string.post_event_relax))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { postEventPromptViewModel.onKeep(setlist.id) }) {
+                                Text(stringResource(R.string.post_event_keep))
+                            }
+                        },
+                    )
                 }
 
                 Scaffold(

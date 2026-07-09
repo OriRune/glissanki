@@ -1,12 +1,15 @@
 package com.glissanki.domain.usecase
 
-import com.glissanki.data.repository.PracticeLogRepository
-import com.glissanki.data.repository.ScheduleRepository
-import com.glissanki.data.repository.SongRepository
-import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.data.repository.SectionRepository
+import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
+import com.glissanki.domain.repository.PracticeLogRepository
+import com.glissanki.domain.repository.ScheduleRepository
+import com.glissanki.domain.repository.SettingsRepository
+import com.glissanki.domain.repository.SongRepository
+import com.glissanki.domain.repository.SongSchedulingStateRepository
 import com.glissanki.domain.scheduler.PracticeScheduler
 import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.util.DebugLog
@@ -37,6 +40,12 @@ class RecalculateTodayScheduleUseCase(
     private val practiceLogRepository: PracticeLogRepository,
     private val scheduleRepository: ScheduleRepository,
     private val settingsRepository: SettingsRepository,
+    /** M33 — null in tests/callers that predate the adaptive engine; empty map falls back safely. */
+    private val songSchedulingStateRepository: SongSchedulingStateRepository? = null,
+    /** M36a — null in tests/callers that predate performance dates; empty map falls back safely. */
+    private val setlistRepository: SetlistRepository? = null,
+    /** M37b — null in tests/callers that predate sections; empty map falls back safely. */
+    private val sectionRepository: SectionRepository? = null,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val today: () -> LocalDate = LocalDate::now,
@@ -52,44 +61,56 @@ class RecalculateTodayScheduleUseCase(
         val todayDate = today()
 
         // ── 1. Assemble input snapshot ────────────────────────────────────────
+        // A "Running short today" shrink (M34) only overrides dailyTimeBudgetMinutes for the
+        // date it was set on — comparing against the injected `today()` here (not inside the
+        // repository) keeps this decision deterministic/test-seamed like the rest of the class.
+        val baseSettings = settingsRepository.settings.first()
+        val runningShort = settingsRepository.runningShortBudget.first()
+        val effectiveSettings = if (runningShort != null && runningShort.date == todayDate) {
+            baseSettings.copy(dailyTimeBudgetMinutes = runningShort.minutes)
+        } else {
+            baseSettings
+        }
         val input = SchedulerInput(
             activeSongs = songRepository.getActiveSongs(),
             practiceLogs = practiceLogRepository.getAllLogs(),
             existingTasks = scheduleRepository.getAllTasks(),
-            settings = settingsRepository.settings.first(),
+            settings = effectiveSettings,
             today = todayDate,
+            schedulingStates = songSchedulingStateRepository?.getAll() ?: emptyMap(),
+            performanceDates = setlistRepository?.getUpcomingPerformanceDatesBySong(todayDate) ?: emptyMap(),
+            sectionsBySong = sectionRepository?.getActiveSectionsBySong() ?: emptyMap(),
         )
 
         // ── 2. Generate today's draft sessions ────────────────────────────────
         val drafts = scheduler.generateTodaySchedule(input)
         DebugLog.d("Scheduler", "RecalculateTodaySchedule: ${drafts.size} draft(s) for $todayDate")
 
-        // ── 3. Replace pending tasks (preserve completed / deferred / missed) ─
-        scheduleRepository.deletePendingForDate(todayDate)
-
-        // ── 4. Persist each draft as a real ScheduledTask aggregate ───────────
-        for (draft in drafts) {
+        // ── 3. Replace pending tasks with the fresh drafts, atomically ────────
+        // (preserves completed / deferred / missed tasks; a failure mid-replace leaves today
+        // untouched rather than half-deleted — see ScheduleRepository.replaceScheduledForDate)
+        val tasks = drafts.map { draft ->
             val taskId = newId()
             val timestamp = now()
-            scheduleRepository.insertTask(
-                ScheduledTask(
-                    id = taskId,
-                    scheduledDate = todayDate,
-                    status = ScheduledTaskStatus.SCHEDULED,
-                    isOptionalReview = draft.isOptionalReview,
-                    isGrouped = draft.isGrouped,
-                    createdAt = timestamp,
-                    updatedAt = timestamp,
-                    songs = draft.songs.map { alloc ->
-                        ScheduledTaskSong(
-                            taskId = taskId,
-                            songId = alloc.songId,
-                            allocatedMinutes = alloc.allocatedMinutes,
-                            displayOrder = alloc.displayOrder,
-                        )
-                    },
-                )
+            ScheduledTask(
+                id = taskId,
+                scheduledDate = todayDate,
+                status = ScheduledTaskStatus.SCHEDULED,
+                isOptionalReview = draft.isOptionalReview,
+                isGrouped = draft.isGrouped,
+                createdAt = timestamp,
+                updatedAt = timestamp,
+                songs = draft.songs.map { alloc ->
+                    ScheduledTaskSong(
+                        taskId = taskId,
+                        songId = alloc.songId,
+                        allocatedMinutes = alloc.allocatedMinutes,
+                        displayOrder = alloc.displayOrder,
+                        sectionId = alloc.sectionId,
+                    )
+                },
             )
         }
+        scheduleRepository.replaceScheduledForDate(todayDate, tasks)
     }
 }

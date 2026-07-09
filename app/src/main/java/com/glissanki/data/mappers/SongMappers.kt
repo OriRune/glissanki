@@ -36,6 +36,10 @@ fun SongEntity.toDomain(): Song = Song(
     // local date of createdAt rather than crashing every Flow that maps this table.
     dateAdded = runCatching { LocalDate.parse(dateAdded) }
         .getOrDefault(Instant.ofEpochMilli(createdAt).atZone(java.time.ZoneOffset.UTC).toLocalDate()),
+    estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks,
+    targetTempoBpm = targetTempoBpm,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -58,4 +62,8 @@ fun Song.toEntity(): SongEntity = SongEntity(
     updatedAt = updatedAt.toEpochMilli(),
     retiredAt = retiredAt?.toEpochMilli(),
     dateAdded = dateAdded.toString(),
+    estimatedDurationMinutes = estimatedDurationMinutes,
+    notes = notes,
+    referenceLinks = referenceLinks,
+    targetTempoBpm = targetTempoBpm,
 )

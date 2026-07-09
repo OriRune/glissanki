@@ -2,6 +2,7 @@ package com.glissanki.data.mappers
 
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
+import com.glissanki.data.db.relations.ScheduledTaskWithSongs
 import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.ScheduledTaskSong
 import com.glissanki.domain.model.ScheduledTaskStatus
@@ -18,6 +19,7 @@ fun ScheduledTaskSongEntity.toDomain(): ScheduledTaskSong = ScheduledTaskSong(
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+    sectionId = sectionId,
 )
 
 /** Maps a [ScheduledTaskSong] domain model back to a [ScheduledTaskSongEntity] for Room persistence. */
@@ -26,6 +28,7 @@ fun ScheduledTaskSong.toEntity(): ScheduledTaskSongEntity = ScheduledTaskSongEnt
     songId = songId,
     allocatedMinutes = allocatedMinutes,
     displayOrder = displayOrder,
+    sectionId = sectionId,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34,14 +37,16 @@ fun ScheduledTaskSong.toEntity(): ScheduledTaskSongEntity = ScheduledTaskSongEnt
 
 /**
  * Maps a [ScheduledTaskEntity] + its [songRows] join rows to the [ScheduledTask] aggregate
- * domain model. The caller is responsible for supplying the correct song rows for this task.
+ * domain model, or `null` if [scheduledDate] is unparseable (a corrupt row is skipped rather
+ * than defaulted — a wrong date could make the scheduler treat the row as wildly overdue).
  *
  * Status conversion is guarded via [runCatching] to survive corrupt rows.
  */
-fun ScheduledTaskEntity.toDomain(songRows: List<ScheduledTaskSongEntity>): ScheduledTask =
-    ScheduledTask(
+fun ScheduledTaskEntity.toDomain(songRows: List<ScheduledTaskSongEntity>): ScheduledTask? {
+    val date = runCatching { LocalDate.parse(scheduledDate) }.getOrNull() ?: return null
+    return ScheduledTask(
         id = id,
-        scheduledDate = LocalDate.parse(scheduledDate),
+        scheduledDate = date,
         status = runCatching { ScheduledTaskStatus.valueOf(status) }
             .getOrDefault(ScheduledTaskStatus.SCHEDULED),
         isOptionalReview = isOptionalReview,
@@ -50,6 +55,10 @@ fun ScheduledTaskEntity.toDomain(songRows: List<ScheduledTaskSongEntity>): Sched
         updatedAt = Instant.ofEpochMilli(updatedAt),
         songs = songRows.map { it.toDomain() },
     )
+}
+
+/** Maps a [ScheduledTaskWithSongs] relation row to the [ScheduledTask] aggregate; see the overload above. */
+fun ScheduledTaskWithSongs.toDomain(): ScheduledTask? = task.toDomain(songs)
 
 /**
  * Maps a [ScheduledTask] domain aggregate back to a [ScheduledTaskEntity] for Room persistence.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    M39, Step 5a — minimal widget metadata. Glance still renders through the classic
+    AppWidgetProvider XML format even though the widget's content is Compose/Glance-based.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:label="@string/widget_label"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout" />

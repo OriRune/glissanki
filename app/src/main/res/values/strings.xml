@@ -1,3 +1,546 @@
 <resources>
     <string name="app_name">Glissanki</string>
+
+    <!-- Shared snackbar error messages (ViewModel-owned; resolved via SnackbarEvents Int ids) -->
+    <string name="err_complete_session">Couldn\'t complete session</string>
+    <string name="err_save_log_changes">Couldn\'t save log changes</string>
+    <string name="err_delete_log">Couldn\'t delete log</string>
+    <string name="err_defer_session">Couldn\'t defer session</string>
+    <string name="err_skip_review">Couldn\'t skip review</string>
+    <string name="err_add_session">Couldn\'t add session</string>
+    <string name="err_adjust_budget">Couldn\'t adjust today\'s budget</string>
+    <string name="err_log_practice">Couldn\'t log practice</string>
+    <string name="err_update_song">Couldn\'t update song</string>
+    <string name="err_retire_song">Couldn\'t retire song</string>
+    <string name="err_restore_song">Couldn\'t restore song</string>
+    <string name="err_delete_song">Couldn\'t delete song</string>
+    <string name="err_save_song">Couldn\'t save song</string>
+    <string name="err_save_setlist">Couldn\'t save setlist</string>
+    <string name="err_delete_setlist">Couldn\'t delete setlist</string>
+
+    <!-- Backup / destructive data tools (BackupViewModel.State) -->
+    <string name="backup_export_success">Backup exported successfully.</string>
+    <string name="backup_export_failed_default">Export failed.</string>
+    <string name="backup_export_csv_success">CSV exported successfully.</string>
+    <string name="backup_export_csv_failed_default">CSV export failed.</string>
+    <string name="backup_import_success">Backup imported successfully.</string>
+    <string name="backup_merge_success">Backup merged — new items were added, nothing was changed or removed.</string>
+    <string name="backup_import_invalid_default">Invalid backup file.</string>
+    <string name="backup_operation_failed_default">Operation failed.</string>
+    <string name="backup_export_nudge"> Export a backup first if you want to keep this data.</string>
+    <string name="backup_reset_schedule_title">Reset today\'s schedule?</string>
+    <string name="backup_reset_schedule_message">The current pending schedule will be cleared and regenerated from your repertoire and settings. Completed and missed tasks are unaffected.</string>
+    <string name="backup_reset_schedule_confirm">Reset</string>
+    <string name="backup_reset_schedule_success">Schedule regenerated.</string>
+    <string name="backup_delete_history_title">Delete practice history?</string>
+    <string name="backup_delete_history_message">All practice logs and mastery-history entries will be permanently deleted. Your songs and their current mastery levels are preserved.</string>
+    <string name="backup_delete_history_success">Practice history deleted.</string>
+    <string name="backup_delete_all_title">Delete all data?</string>
+    <string name="backup_delete_all_message">All songs, practice logs, mastery history, and scheduled tasks will be permanently deleted. Settings are kept.</string>
+    <string name="backup_delete_all_success">All data deleted.</string>
+    <string name="backup_delete_confirm">Delete</string>
+
+    <!-- Bottom navigation bar tab labels -->
+    <string name="nav_today">Today</string>
+    <string name="nav_repertoire">Repertoire</string>
+    <string name="nav_schedule">Schedule</string>
+    <string name="nav_stats">Stats</string>
+    <string name="nav_timer">Timer</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common / shared (ConfirmDialog defaults, SessionRating labels) -->
+    <string name="common_confirm">Confirm</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_ok">OK</string>
+    <string name="session_rating_hard">Hard</string>
+    <string name="session_rating_normal">Normal</string>
+    <string name="session_rating_easy">Easy</string>
+    <string name="chip_difficulty">Difficulty %1$d/5</string>
+    <string name="mastery_level_dropdown_label">Mastery level</string>
+    <string name="settings_controls_decrease_content_description">Decrease %1$s</string>
+    <string name="settings_controls_increase_content_description">Increase %1$s</string>
+    <string name="settings_controls_stepper_decrement_symbol">−</string>
+    <string name="settings_controls_stepper_increment_symbol">+</string>
+    <string name="settings_controls_reminder_time">Reminder time</string>
+    <string name="settings_controls_theme_label">Theme</string>
+    <string name="settings_controls_theme_system">System</string>
+    <string name="settings_controls_theme_light">Light</string>
+    <string name="settings_controls_theme_dark">Dark</string>
+    <string name="day_label_monday">Mo</string>
+    <string name="day_label_tuesday">Tu</string>
+    <string name="day_label_wednesday">We</string>
+    <string name="day_label_thursday">Th</string>
+    <string name="day_label_friday">Fr</string>
+    <string name="day_label_saturday">Sa</string>
+    <string name="day_label_sunday">Su</string>
+
+    <!-- Today screen -->
+    <string name="today_title">Today</string>
+    <string name="today_streak_flame">🔥 %1$d</string>
+    <string name="today_streak_days_description">%1$d-day streak</string>
+    <string name="today_rest_token_indicator">🛡️ %1$d</string>
+    <string name="today_rest_token_description">%1$d rest token available this week — forgives one missed practice day without breaking your streak</string>
+    <string name="today_timer_active_title">Timer already active</string>
+    <string name="today_timer_active_body">A practice timer is already running. Cancel it and start a new one?</string>
+    <string name="today_timer_active_confirm">Cancel timer &amp; start</string>
+    <string name="today_timer_active_dismiss">Keep current timer</string>
+    <string name="today_nav_previous_day">Previous day</string>
+    <string name="today_nav_next_day">Next day</string>
+    <string name="today_nav_jump_today">Today</string>
+    <string name="today_date_today_format">Today · %1$s</string>
+    <string name="today_date_yesterday_format">Yesterday · %1$s</string>
+    <string name="today_forecast_empty">No sessions forecast for this day</string>
+    <string name="today_section_forecast">Forecast</string>
+    <string name="today_section_scheduled">Scheduled</string>
+    <string name="today_section_completed">Completed</string>
+    <string name="today_section_other">Other</string>
+    <string name="today_empty_today">Nothing scheduled yet</string>
+    <string name="today_empty_past">No sessions on this day</string>
+    <!-- Player mode entry point (M39 step 6b) -->
+    <string name="today_action_start_player_mode">Start today\'s practice</string>
+    <string name="today_action_add_next_recommended">Add next recommended</string>
+    <string name="today_action_add_custom_song">Add custom song</string>
+    <string name="today_action_log_unscheduled">Log unscheduled practice</string>
+    <string name="today_action_log_practice">Log practice</string>
+    <string name="today_song_unknown">Unknown song</string>
+    <string name="today_status_optional_review">Optional review</string>
+    <string name="today_action_skip">Skip</string>
+    <string name="today_action_defer_description">Defer</string>
+    <string name="today_action_timer_description">Timer</string>
+    <string name="today_action_complete">Complete</string>
+    <string name="today_log_time_only">Log time only</string>
+    <string name="today_status_unscheduled">Unscheduled</string>
+    <string name="today_status_deferred">Deferred</string>
+    <string name="today_status_missed">Missed</string>
+    <string name="today_status_cancelled">Skipped</string>
+    <string name="today_dialog_add_custom_song_title">Add custom song</string>
+    <string name="today_dialog_no_active_songs">No active songs available.</string>
+    <string name="today_action_cancel">Cancel</string>
+    <string name="today_action_explain_description">Why is this here today?</string>
+
+    <!-- Today screen — score explanation sheet (M32) -->
+    <string name="today_explain_sheet_title">Why is this here today?</string>
+    <string name="today_explain_loading">Calculating…</string>
+    <string name="today_explain_days_since">Last practiced %1$d day(s) ago — targeted every %2$d day(s)</string>
+    <string name="today_explain_difficulty">Difficulty: ×%1$.2f</string>
+    <string name="today_explain_needs_more">Flagged as needing more frequent practice: ×%1$.2f</string>
+    <string name="today_explain_rating">Last rating (%1$s): ×%2$.2f</string>
+    <string name="today_explain_missed">Missed or deferred sessions (%1$d): ×%2$.2f</string>
+    <string name="today_explain_fuzz">Schedule variation: ×%1$.2f</string>
+    <string name="today_explain_final_score">Priority score: %1$.2f</string>
+    <string name="today_explain_status_due">Status: due today</string>
+    <string name="today_explain_status_optional">Status: optional review</string>
+
+    <!-- Today screen — daily time budget (M34) -->
+    <string name="today_action_running_short">Running short today?</string>
+    <string name="today_running_short_confirm">Shrink today\'s budget</string>
+    <string name="today_running_short_snackbar">Today\'s practice budget was shortened</string>
+    <string name="today_running_short_undo">Undo</string>
+    <string name="today_section_overflow">Over budget · optional</string>
+    <string name="today_overflow_description">Didn\'t fit today\'s practice budget — tap to practice anyway</string>
+
+    <!-- Tempo-milestone nudge (M38) -->
+    <string name="today_tempo_milestone_snackbar">You\'ve hit target tempo 3 sessions running for %1$s — move to L4?</string>
+    <string name="today_tempo_milestone_action">Change</string>
+
+    <!-- Settings screen -->
+    <string name="settings_section_practice">Practice</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_vacation">Vacation</string>
+    <string name="settings_section_developer">Developer</string>
+    <string name="settings_section_data">Data</string>
+    <string name="settings_session_length_label">Session length</string>
+    <string name="settings_unit_minutes">min</string>
+    <string name="settings_max_sessions_label">Max sessions per day</string>
+    <string name="settings_daily_time_budget_label">Daily practice budget</string>
+    <string name="settings_optional_reviews_label">Optional reviews</string>
+    <string name="settings_daily_reminder_label">Daily reminder</string>
+    <string name="settings_vacation_mode_label">Vacation mode</string>
+    <string name="settings_developer_mode_label">Developer mode</string>
+    <string name="settings_developer_tools_label">Developer tools</string>
+    <string name="settings_developer_tools_description">Scheduler debugging, sample data, and database inspection</string>
+    <string name="settings_open_button">Open</string>
+    <string name="settings_working_label">Working…</string>
+    <string name="settings_export_backup_label">Export backup</string>
+    <string name="settings_export_backup_description">Save all songs and practice data to a JSON file</string>
+    <string name="settings_export_button">Export</string>
+    <string name="settings_export_csv_label">Export as CSV</string>
+    <string name="settings_export_csv_description">Save your practice log as a spreadsheet-friendly CSV file</string>
+    <string name="settings_auto_backup_folder_label">Auto-backup folder</string>
+    <string name="settings_auto_backup_folder_description">Currently: %1$s</string>
+    <string name="settings_auto_backup_folder_none">None chosen</string>
+    <string name="settings_choose_button">Choose</string>
+    <string name="settings_auto_backup_frequency_label">Backup frequency</string>
+    <string name="settings_auto_backup_frequency_daily">Daily</string>
+    <string name="settings_auto_backup_frequency_weekly">Weekly</string>
+    <string name="settings_auto_backup_keep_label">Keep last</string>
+    <string name="settings_unit_backups">backups</string>
+    <string name="settings_auto_backup_status_none">No auto-backup has run yet</string>
+    <string name="settings_auto_backup_status_succeeded">Last backup succeeded at %1$s</string>
+    <string name="settings_auto_backup_status_failed">Last backup failed at %1$s: %2$s</string>
+    <string name="settings_include_recordings_in_backup_label">Include recordings in backup</string>
+    <string name="settings_import_backup_label">Import backup</string>
+    <string name="settings_import_backup_description">Restore or merge data from a backup file</string>
+    <string name="settings_import_action">Import</string>
+    <string name="settings_reset_schedule_label">Reset schedule</string>
+    <string name="settings_reset_schedule_description">Regenerate today\'s pending tasks from current repertoire and settings</string>
+    <string name="settings_reset_button">Reset</string>
+    <string name="settings_delete_history_label">Delete practice history</string>
+    <string name="settings_delete_history_description">Permanently delete all practice logs and mastery history</string>
+    <string name="settings_delete_button">Delete</string>
+    <string name="settings_delete_all_label">Delete all data</string>
+    <string name="settings_delete_all_description">Permanently delete all songs, logs, history, and scheduled tasks</string>
+    <string name="settings_notifications_blocked_warning">Notifications are blocked in system settings — reminders won\'t appear.</string>
+    <string name="settings_open_system_settings_button">Open settings</string>
+    <string name="settings_vacation_start_date_label">Start date</string>
+    <string name="settings_vacation_end_date_label">End date</string>
+    <string name="settings_date_not_set">Not set</string>
+    <string name="settings_ok">OK</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_replace_data_title">Import backup</string>
+    <string name="settings_replace_data_body">This file: %1$d song(s), %2$d practice log(s), exported %3$s. You have %4$d song(s) and %5$d practice log(s) on this device. \n\nImport permanently deletes your current data and replaces it with the file\'s data. This cannot be undone.\n\nMerge only adds items from the file that don\'t already exist on this device — nothing current is changed or removed.</string>
+    <string name="settings_merge_data_action">Merge</string>
+    <string name="settings_backup_done_title">Done</string>
+    <string name="settings_backup_error_title">Error</string>
+
+    <!-- Onboarding screen -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_welcome_title">Welcome to Glissanki</string>
+    <string name="onboarding_welcome_subtitle">Let\'s set up your practice schedule.</string>
+    <string name="onboarding_welcome_hint">You can change any of these settings later in the Settings tab.</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+    <string name="onboarding_practice_days_title">Which days do you practice?</string>
+    <string name="onboarding_practice_days_subtitle">Glissanki will schedule sessions on these days.</string>
+    <string name="onboarding_session_length_title">How long is each session?</string>
+    <string name="onboarding_session_length_subtitle">This is the time allocated per practice session.</string>
+    <string name="onboarding_session_length_label">Session length</string>
+    <string name="onboarding_session_length_unit">min</string>
+    <string name="onboarding_max_sessions_title">How many sessions per day?</string>
+    <string name="onboarding_max_sessions_subtitle">The maximum number of pieces Glissanki will schedule each day.</string>
+    <string name="onboarding_max_sessions_label">Max sessions per day</string>
+    <string name="onboarding_notifications_title">Daily reminder</string>
+    <string name="onboarding_notifications_subtitle">Get a daily notification when it\'s time to practice.</string>
+    <string name="onboarding_notifications_enable_label">Enable daily reminder</string>
+    <string name="onboarding_finish_title">You\'re all set!</string>
+    <string name="onboarding_finish_subtitle">Here\'s a summary of your settings:</string>
+    <string name="onboarding_summary_practice_days_label">Practice days</string>
+    <string name="onboarding_summary_session_length_value">%1$d min</string>
+    <string name="onboarding_summary_max_sessions_label">Max sessions</string>
+    <string name="onboarding_summary_max_sessions_value">%1$d per day</string>
+    <string name="onboarding_summary_reminder_label">Reminder</string>
+    <string name="onboarding_summary_reminder_time">%1$02d:%2$02d</string>
+    <string name="onboarding_summary_reminder_off">Off</string>
+    <string name="onboarding_summary_instruments_label">Instruments</string>
+    <string name="onboarding_summary_no_instruments">None selected</string>
+    <string name="onboarding_finish_hint">You can change these any time in the Settings tab.</string>
+    <string name="onboarding_instruments_title">What do you play?</string>
+    <string name="onboarding_instruments_subtitle">Select all that apply. You can add more later in the Settings tab.</string>
+    <string name="onboarding_instruments_selected_label">Selected</string>
+    <string name="onboarding_instruments_standard_label">Standard instruments</string>
+    <string name="onboarding_instruments_custom_label">Not listed? Add your own</string>
+    <string name="onboarding_instrument_name_field_label">Instrument name</string>
+    <string name="onboarding_add">Add</string>
+    <string name="onboarding_every_day">Every day</string>
+    <string name="onboarding_no_days">None</string>
+
+    <string-array name="standard_orchestra_instruments">
+        <item>Accordion</item>
+        <item>Acoustic Guitar</item>
+        <item>Alto</item>
+        <item>Alto Saxophone</item>
+        <item>Bagpipes</item>
+        <item>Banjo</item>
+        <item>Baritone Saxophone</item>
+        <item>Baritone Voice</item>
+        <item>Bass Clarinet</item>
+        <item>Bass Guitar</item>
+        <item>Bass Voice</item>
+        <item>Bassoon</item>
+        <item>Cello</item>
+        <item>Clarinet</item>
+        <item>Classical Guitar</item>
+        <item>Contrabassoon</item>
+        <item>Cornet</item>
+        <item>Double Bass</item>
+        <item>Drum Kit</item>
+        <item>Electric Guitar</item>
+        <item>Euphonium</item>
+        <item>Flugelhorn</item>
+        <item>Flute</item>
+        <item>French Horn</item>
+        <item>Harmonica</item>
+        <item>Harp</item>
+        <item>Mandolin</item>
+        <item>Marimba</item>
+        <item>Mezzo-Soprano</item>
+        <item>Oboe</item>
+        <item>Organ</item>
+        <item>Piano</item>
+        <item>Piccolo</item>
+        <item>Recorder</item>
+        <item>Saxophone</item>
+        <item>Snare Drum</item>
+        <item>Soprano</item>
+        <item>Soprano Saxophone</item>
+        <item>Tenor Saxophone</item>
+        <item>Tenor Voice</item>
+        <item>Timpani</item>
+        <item>Trombone</item>
+        <item>Trumpet</item>
+        <item>Tuba</item>
+        <item>Ukulele</item>
+        <item>Vibraphone</item>
+        <item>Viola</item>
+        <item>Violin</item>
+        <item>Xylophone</item>
+    </string-array>
+
+    <!-- Stats screen -->
+    <string name="stats_title">Stats</string>
+    <string name="stats_empty_title">No practice data yet</string>
+    <string name="stats_empty_body">Complete your first practice session and your stats will appear here.</string>
+    <string name="stats_summary_header">Summary</string>
+    <string name="stats_heatmap_header">Practice heatmap — last 90 days</string>
+    <string name="stats_time_header">Practice time — last 12 weeks</string>
+    <string name="stats_sessions_header">Sessions — last 12 weeks</string>
+    <string name="stats_by_song_header">Practice time by song</string>
+    <string name="stats_by_instrument_header">Practice time by instrument</string>
+    <string name="stats_mastery_header">Mastery over time</string>
+    <string name="stats_retired_header">Retired repertoire</string>
+    <string name="stats_total_time_label">Total practice time</string>
+    <string name="stats_total_sessions_label">Total sessions</string>
+    <string name="stats_current_streak_label">Current streak</string>
+    <string name="stats_longest_streak_label">Longest streak</string>
+    <string name="stats_rest_tokens_label">Rest tokens this week</string>
+    <string name="stats_active_songs_label">Active songs</string>
+    <string name="stats_retired_songs_label">Retired songs</string>
+
+    <plurals name="stats_streak_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="stats_retired_session_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+
+    <!-- Timer screen -->
+    <string name="timer_title">Timer</string>
+    <string name="timer_get_ready">Get ready</string>
+    <string name="timer_practicing">Practicing</string>
+    <string name="timer_paused_label">Paused</string>
+    <string name="timer_scheduled_session">Scheduled session</string>
+    <string name="timer_start">Start</string>
+    <string name="timer_practice_timer">Practice Timer</string>
+    <string name="timer_no_song_selected">No song pre-selected</string>
+    <string name="timer_song_optional_label">Song (optional)</string>
+    <string name="timer_duration_label">Duration</string>
+    <string name="timer_duration_unit_min">min</string>
+    <string name="timer_pause">Pause</string>
+    <string name="timer_resume">Resume</string>
+    <string name="timer_cancel">Cancel</string>
+    <string name="timer_session_complete">Session complete!</string>
+
+    <!-- Timer screen — player mode (M39 step 6b) -->
+    <string name="timer_player_mode_song_progress">Song %1$d of %2$d</string>
+    <string name="timer_player_mode_starting">Starting song %1$d of %2$d…</string>
+
+    <!-- Timer screen — metronome (M38 Step 7) -->
+    <string name="timer_metronome_title">Metronome</string>
+    <string name="timer_metronome_bpm_label">Tempo</string>
+    <string name="timer_metronome_bpm_unit">BPM</string>
+    <string name="timer_metronome_tap">Tap</string>
+    <string name="timer_metronome_start">Start metronome</string>
+    <string name="timer_metronome_stop">Stop metronome</string>
+    <string name="timer_metronome_beats_label">Beats per measure</string>
+    <string name="timer_metronome_beat_content_description">Beat %1$d of %2$d</string>
+
+    <!-- Scheduling screen -->
+    <string name="scheduling_title">Schedule</string>
+    <string name="scheduling_week_of">Week of %1$s</string>
+    <string name="scheduling_day_today_format">%1$s · Today</string>
+    <string name="scheduling_vacation">Vacation</string>
+    <string name="scheduling_rest_day">Rest day</string>
+    <string name="scheduling_no_sessions_forecast">No sessions forecast</string>
+    <string name="scheduling_review_tag">Review</string>
+    <string name="scheduling_unknown_song">Unknown song</string>
+    <string name="scheduling_song_separator">" + "</string>
+
+    <!-- EditLogDialog -->
+    <string name="edit_log_dialog_title">Edit log</string>
+    <string name="edit_log_dialog_delete_confirm_title">Delete this log?</string>
+    <string name="edit_log_dialog_delete_confirm_text">This permanently removes the practice record.</string>
+    <string name="edit_log_dialog_delete">Delete</string>
+    <string name="edit_log_dialog_cancel">Cancel</string>
+    <string name="edit_log_dialog_no_song_label">No song (log time only)</string>
+    <string name="edit_log_dialog_unknown_song">Unknown song</string>
+    <string name="edit_log_dialog_date_duration_format">%1$s · %2$s</string>
+    <string name="edit_log_dialog_song_label">Song</string>
+    <string name="edit_log_dialog_rating_label">Rating</string>
+    <string name="edit_log_dialog_notes_label">Notes</string>
+    <string name="edit_log_dialog_save">Save</string>
+
+    <!-- UnscheduledLogDialog -->
+    <string name="unscheduled_log_dialog_title">Log practice</string>
+    <string name="unscheduled_log_dialog_no_song_label">No song (log time only)</string>
+    <string name="unscheduled_log_dialog_song_label">Song</string>
+    <string name="unscheduled_log_dialog_duration_label">Duration</string>
+    <string name="unscheduled_log_dialog_duration_unit">min</string>
+    <string name="unscheduled_log_dialog_needs_more_frequent_practice">Needs more frequent practice</string>
+    <string name="unscheduled_log_dialog_rating_label">Rating</string>
+    <string name="unscheduled_log_dialog_notes_label">Notes</string>
+    <string name="unscheduled_log_dialog_achieved_tempo_label">Achieved tempo (BPM)</string>
+    <string name="unscheduled_log_dialog_confirm">Log</string>
+    <string name="unscheduled_log_dialog_cancel">Cancel</string>
+
+    <!-- CompletionDialog -->
+    <string name="completion_dialog_unknown_song">Unknown song</string>
+    <string name="completion_dialog_title_format">Complete: %1$s</string>
+    <string name="completion_dialog_how_did_it_go">How did it go?</string>
+    <string name="completion_dialog_needs_more_frequent_practice">Needs more frequent practice</string>
+    <string name="completion_dialog_notes_label">Notes</string>
+    <string name="completion_dialog_achieved_tempo_label">Achieved tempo (BPM)</string>
+    <string name="completion_dialog_confirm">Complete</string>
+    <string name="completion_dialog_cancel">Cancel</string>
+
+    <!-- Recording control cluster (M40 Step 7) — shared by CompletionDialog and EditLogDialog -->
+    <string name="recording_control_record">Record</string>
+    <string name="recording_control_stop">Stop</string>
+    <string name="recording_control_play">Play</string>
+    <string name="recording_control_delete">Delete recording</string>
+    <string name="recording_control_permission_denied">Microphone permission needed to record</string>
+
+    <!-- Repertoire screen -->
+    <string name="repertoire_title">Repertoire</string>
+    <string name="repertoire_sort_group_description">Sort / group</string>
+    <string name="repertoire_add_song_description">Add song</string>
+    <string name="repertoire_empty_title">No songs yet</string>
+    <string name="repertoire_empty_body">Tap + to add your first piece.</string>
+    <string name="repertoire_section_active">Active</string>
+    <string name="repertoire_no_active_songs">No active songs.</string>
+    <string name="repertoire_section_retired">Retired</string>
+    <string name="repertoire_search_hint">Search title, composer, arranger</string>
+    <string name="repertoire_search_clear">Clear search</string>
+    <string name="repertoire_no_search_results_title">No matches</string>
+    <string name="repertoire_no_search_results_body">Try a different title, composer, or arranger.</string>
+    <string name="repertoire_swipe_retire_label">Retire</string>
+    <string name="repertoire_retire_snackbar">Song retired</string>
+    <string name="repertoire_retire_undo">Undo</string>
+    <string name="repertoire_open_setlists_description">Setlists</string>
+
+    <!-- Song Detail screen -->
+    <string name="song_detail_delete_dialog_title">Delete this song?</string>
+    <string name="song_detail_delete_dialog_body">This permanently removes the song and its entire practice history.</string>
+    <string name="song_detail_delete_confirm">Delete</string>
+    <string name="song_detail_back_description">Back</string>
+    <string name="song_detail_edit_button">Edit</string>
+    <string name="song_detail_section_info">Info</string>
+    <string name="song_detail_label_status">Status</string>
+    <string name="song_detail_value_retired">Retired</string>
+    <string name="song_detail_label_composer">Composer / artist</string>
+    <string name="song_detail_label_arranger">Arranger</string>
+    <string name="song_detail_label_instrument">Instrument</string>
+    <string name="song_detail_label_difficulty">Difficulty</string>
+    <string name="song_detail_label_notes">Notes</string>
+    <string name="song_detail_section_reference_links">Reference links</string>
+    <string name="song_detail_label_tags">Tags</string>
+    <string name="song_detail_label_setlists">Setlists</string>
+    <string name="song_detail_add_to_setlist">Add to setlist</string>
+    <string name="song_detail_label_mastery_level">Mastery level</string>
+    <string name="song_detail_label_needs_more_practice">Needs more frequent practice</string>
+    <string name="song_detail_section_stats">Stats</string>
+    <string name="song_detail_label_sessions">Sessions</string>
+    <string name="song_detail_label_total_practice_time">Total practice time</string>
+    <string name="song_detail_section_practice_history">Practice history</string>
+    <string name="song_detail_empty_practice_title">No practice sessions yet</string>
+    <string name="song_detail_section_mastery_history">Mastery history</string>
+    <string name="song_detail_empty_mastery_title">No mastery changes yet</string>
+    <string name="song_detail_section_tempo_history">Tempo history</string>
+    <string name="song_detail_empty_tempo_title">No tempo data yet</string>
+    <string name="song_detail_retire_button">Retire</string>
+    <string name="song_detail_restore_button">Restore to Active</string>
+    <string name="song_detail_delete_song_button">Delete song</string>
+    <string name="song_detail_log_summary_format">%1$s  ·  %2$s</string>
+    <string name="song_detail_mastery_change_format">%1$s → %2$s</string>
+    <string name="song_detail_mastery_meta_format">%1$s  ·  %2$s</string>
+    <string name="song_detail_source_practice_completion">After practice</string>
+    <string name="song_detail_source_log_edit">Log edit</string>
+    <string name="song_detail_source_manual_change">Manual change</string>
+
+    <!-- Song sections (M37a) -->
+    <string name="song_sections_header">Sections</string>
+    <string name="song_section_add">Add section</string>
+    <string name="song_section_name_hint">Section name</string>
+    <string name="song_section_retire_label">Retire</string>
+    <string name="song_section_retired_snackbar">Section retired</string>
+    <string name="song_section_mastery_label">Mastery level</string>
+    <string name="song_section_target_tempo_label">Target tempo (BPM)</string>
+    <string name="song_section_dialog_title_add">Add section</string>
+    <string name="song_section_dialog_title_edit">Edit section</string>
+    <string name="err_save_section">Couldn\'t save section</string>
+
+    <!-- Song Edit screen -->
+    <string name="song_edit_title_edit">Edit song</string>
+    <string name="song_edit_title_add">Add song</string>
+    <string name="song_edit_back_description">Back</string>
+    <string name="song_edit_save">Save</string>
+    <string name="song_edit_label_title">Title *</string>
+    <string name="song_edit_label_composer">Composer / artist</string>
+    <string name="song_edit_label_arranger">Arranger</string>
+    <string name="song_edit_label_instrument">Instrument</string>
+    <string name="song_edit_label_difficulty">Difficulty</string>
+    <string name="song_edit_label_estimated_duration">Estimated session length</string>
+    <string name="song_edit_label_target_tempo">Target tempo (BPM)</string>
+    <string name="song_edit_label_schedule_double_sessions">Schedule double sessions</string>
+    <string name="song_edit_label_notes">Notes</string>
+    <string name="song_edit_section_reference_links">Reference links</string>
+    <string name="song_edit_label_link_label">Label</string>
+    <string name="song_edit_label_link_url">URL</string>
+    <string name="song_edit_add_link">Add link</string>
+    <string name="song_edit_remove_link">Remove link</string>
+    <string name="song_edit_section_tags">Tags</string>
+    <string name="song_edit_tag_hint">Add a tag</string>
+    <string name="song_edit_add_tag">Add tag</string>
+    <string name="song_edit_remove_tag">Remove tag: %1$s</string>
+
+    <!-- Setlists screens (M35d) -->
+    <string name="setlists_title">Setlists</string>
+    <string name="setlists_empty">No setlists yet</string>
+    <string name="setlist_create">New setlist</string>
+    <string name="setlist_name_hint">Setlist name</string>
+    <string name="setlist_rename">Rename setlist</string>
+    <string name="setlist_delete">Delete setlist</string>
+    <string name="setlist_delete_confirm">This permanently removes the setlist. Its songs are not affected.</string>
+    <string name="setlist_add_songs">Add songs</string>
+    <string name="setlist_remove_song">Remove from setlist</string>
+    <string name="setlist_move_up">Move up</string>
+    <string name="setlist_move_down">Move down</string>
+    <string name="setlist_empty">No songs in this setlist yet</string>
+
+    <plurals name="setlist_song_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+
+    <!-- Performance-date UI (M36b) -->
+    <string name="setlist_performance_date_label">Performance date</string>
+    <string name="setlist_performance_date_clear">Clear date</string>
+
+    <plurals name="recital_in_days">
+        <item quantity="one">Recital tomorrow</item>
+        <item quantity="other">Recital in %1$d days</item>
+    </plurals>
+    <string name="recital_today">Recital today</string>
+
+    <string name="post_event_title">Recital finished</string>
+    <string name="post_event_body">%1$s’s performance date has passed.</string>
+    <string name="post_event_relax">Relax it back</string>
+    <string name="post_event_keep">Keep in rotation</string>
+
+    <!-- Home-screen widget (M39, Step 5a) -->
+    <string name="widget_label">Glissanki</string>
+    <string name="widget_description">Shows today\'s practice at a glance.</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
@@ -19,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,6 +44,7 @@ class CompletePracticeSessionUseCaseTest {
     private lateinit var songRepo: SongRepository
     private lateinit var practiceLogRepo: PracticeLogRepository
     private lateinit var scheduleRepo: ScheduleRepository
+    private lateinit var sectionRepo: SectionRepository
     private lateinit var useCase: CompletePracticeSessionUseCase
 
     private val fixedNow = Instant.ofEpochMilli(1_000_000L)
@@ -61,24 +64,35 @@ class CompletePracticeSessionUseCaseTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         practiceLogRepo = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            sectionDao = db.sectionDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         scheduleRepo = ScheduleRepository(
             scheduledTaskDao = db.scheduledTaskDao(),
             now = { fixedNow },
+            database = db,
+        )
+        sectionRepo = SectionRepository(
+            sectionDao = db.sectionDao(),
+            now = { fixedNow },
+            newId = sharedNewId,
         )
         useCase = CompletePracticeSessionUseCase(
             songRepository = songRepo,
             practiceLogRepository = practiceLogRepo,
             scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
         )
 
         seedSongId = songRepo.createSong("Moonlight Sonata", "Beethoven", "Piano", 5)
@@ -197,6 +211,411 @@ class CompletePracticeSessionUseCaseTest {
 
         // No mastery-history entries (no mastery change, no NMFP manual-change entry).
         assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Section-split slots (M37c) — two ScheduledTaskSong rows sharing one songId
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_sectionSplitTask_writesTwoLogsAndUpdatesEachSectionMasteryIndependently() = runTest {
+        val secAId = sectionRepo.addSection(seedSongId, "Exposition")
+        val secBId = sectionRepo.addSection(seedSongId, "Coda")
+
+        val taskId = "task-${++idCounter}"
+        val task = ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 10, displayOrder = 0, sectionId = secAId),
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 15, displayOrder = 1, sectionId = secBId),
+            ),
+        )
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "Section A notes",
+                    masteryLevelAfter = MasteryLevel.LEARNING_SECTIONS,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secAId,
+                ),
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.HARD,
+                    notes = "Section B notes",
+                    masteryLevelAfter = MasteryLevel.FROM_MEMORY,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secBId,
+                ),
+            ),
+        )
+
+        // Two distinct logs written, one per section.
+        val logs = practiceLogRepo.observeLogsBySong(seedSongId).first()
+        assertEquals(2, logs.size)
+        val logA = logs.first { it.sectionId == secAId }
+        val logB = logs.first { it.sectionId == secBId }
+        assertEquals(10, logA.durationMinutes)
+        assertEquals("Section A notes", logA.notes)
+        assertEquals(15, logB.durationMinutes)
+        assertEquals("Section B notes", logB.notes)
+
+        // Each section's mastery updated independently.
+        val sections = db.sectionDao().getAll().associateBy { it.id }
+        assertEquals(MasteryLevel.LEARNING_SECTIONS.level, sections.getValue(secAId).masteryLevel)
+        assertEquals(MasteryLevel.FROM_MEMORY.level, sections.getValue(secBId).masteryLevel)
+
+        // The parent song's own mastery is untouched by section-targeted logs.
+        assertEquals(MasteryLevel.NEW_UNFAMILIAR.level, db.songDao().getById(seedSongId)!!.masteryLevel)
+
+        // Section-targeted logs never write a song-scoped mastery_history row.
+        assertTrue(db.masteryHistoryDao().getBySong(seedSongId).isEmpty())
+
+        // Task still marked completed even though its slots share a songId.
+        val tasks = scheduleRepo.getTasksForDate(LocalDate.now())
+        assertEquals(ScheduledTaskStatus.COMPLETED, tasks.first { it.id == taskId }.status)
+    }
+
+    @Test
+    fun completeScheduled_sectionTargetedSlot_masteryLevelBeforeUsesSectionsOwnLevel_notSongs() = runTest {
+        // Seed song stays at its default (NEW_UNFAMILIAR); bump only the section's mastery so the
+        // two diverge — masteryLevelBefore must reflect the SECTION's level, not the song's.
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.AT_TEMPO_WITH_REFERENCE)
+
+        val taskId = "task-${++idCounter}"
+        val task = ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 20, displayOrder = 0, sectionId = secId),
+            ),
+        )
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.AT_TEMPO_WITH_REFERENCE,
+                    needsMoreFrequentPractice = false,
+                    sectionId = secId,
+                )
+            ),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(MasteryLevel.AT_TEMPO_WITH_REFERENCE, log.masteryLevelBefore)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Achieved tempo (M38 Step 3) — pure data field, no mastery/scheduling interaction
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_withAchievedTempo_persistsItOnTheLog() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(
+                SongCompletionInput(
+                    songId = seedSongId,
+                    rating = SessionRating.NORMAL,
+                    notes = "",
+                    masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+                    needsMoreFrequentPractice = false,
+                    achievedTempoBpm = 96,
+                )
+            ),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(96, log.achievedTempoBpm)
+    }
+
+    @Test
+    fun completeScheduled_withoutAchievedTempo_persistsNull() = runTest {
+        val task = buildTask(seedSongId, allocatedMinutes = 25)
+        scheduleRepo.insertTask(task)
+
+        useCase.completeScheduled(
+            task = task,
+            completions = listOf(defaultCompletion(seedSongId)),
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertNull(log.achievedTempoBpm)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tempo-milestone nudge (M38) — end-to-end wiring
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Section-targeted slots share [seedSongId], so this reuses a single [CompletePracticeSessionUseCase]
+     * built with a per-call-incrementing clock — [fixedNow] alone would give every session the
+     * same `completedAt`, making the DAO's `ORDER BY completed_at DESC` tie-break (and therefore
+     * "the last 3") database-implementation-dependent rather than deterministic.
+     */
+    private fun useCaseWithIncrementingClock(): CompletePracticeSessionUseCase {
+        var callCount = 0
+        return CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow.plusSeconds((callCount++) * 60L) },
+        )
+    }
+
+    private fun sectionTask(sectionId: String): ScheduledTask {
+        val taskId = "task-${++idCounter}"
+        return ScheduledTask(
+            id = taskId,
+            scheduledDate = LocalDate.now(),
+            status = ScheduledTaskStatus.SCHEDULED,
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = fixedNow,
+            updatedAt = fixedNow,
+            songs = listOf(
+                ScheduledTaskSong(taskId = taskId, songId = seedSongId, allocatedMinutes = 15, displayOrder = 0, sectionId = sectionId),
+            ),
+        )
+    }
+
+    private fun sectionCompletion(sectionId: String, bpm: Int, masteryAfter: MasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE) =
+        SongCompletionInput(
+            songId = seedSongId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = masteryAfter,
+            needsMoreFrequentPractice = false,
+            sectionId = sectionId,
+            achievedTempoBpm = bpm,
+        )
+
+    /** Whole-song counterpart of [sectionCompletion] — no [SongCompletionInput.sectionId]. */
+    private fun wholeSongCompletion(songId: String, bpm: Int, masteryAfter: MasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE) =
+        SongCompletionInput(
+            songId = songId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = masteryAfter,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = bpm,
+        )
+
+    @Test
+    fun completeScheduled_thirdConsecutiveSectionTempoHit_crossesMilestone() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        // Sessions 1 and 2 hit target but haven't yet reached the 3rd-in-a-row threshold.
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        assertTrue(clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92))).isEmpty())
+
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        assertTrue(clockedUseCase.completeScheduled(task2, listOf(sectionCompletion(secId, 95))).isEmpty())
+
+        // Session 3 — the 3rd consecutive hit — crosses the threshold.
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(sectionCompletion(secId, 100)))
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertEquals(secId, crossings[0].sectionId)
+    }
+
+    @Test
+    fun completeScheduled_alreadyAdvancedPastL3_doesNotCrossMilestoneEvenWith3Hits() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92)))
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        clockedUseCase.completeScheduled(task2, listOf(sectionCompletion(secId, 95)))
+
+        // This 3rd session hits tempo too, but the user already manually advanced the section to
+        // L4 as part of THIS completion — the suggestion would be moot, so it must not fire.
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(
+            task3,
+            listOf(sectionCompletion(secId, 100, masteryAfter = MasteryLevel.AT_TEMPO_WITH_REFERENCE)),
+        )
+
+        assertTrue(crossings.isEmpty())
+    }
+
+    @Test
+    fun completeScheduled_dipBreaksStreak_doesNotCrossMilestone() = runTest {
+        val secId = sectionRepo.addSection(seedSongId, "Development")
+        sectionRepo.setSectionMastery(secId, MasteryLevel.SLOW_WITH_REFERENCE)
+        sectionRepo.setSectionTargetTempo(secId, 90)
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        val task1 = sectionTask(secId); scheduleRepo.insertTask(task1)
+        clockedUseCase.completeScheduled(task1, listOf(sectionCompletion(secId, 92)))
+
+        // A miss (no achievedTempoBpm recorded) breaks the streak.
+        val task2 = sectionTask(secId); scheduleRepo.insertTask(task2)
+        val missCompletion = SongCompletionInput(
+            songId = seedSongId,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+            sectionId = secId,
+            achievedTempoBpm = null,
+        )
+        clockedUseCase.completeScheduled(task2, listOf(missCompletion))
+
+        val task3 = sectionTask(secId); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(sectionCompletion(secId, 100)))
+
+        // Only 1 consecutive hit since the dip (this 3rd session) — not 3 in a row.
+        assertTrue(crossings.isEmpty())
+    }
+
+    /**
+     * All 3 tests above use a section-targeted slot; this exercises the WHOLE-SONG branch
+     * (`sectionId == null`, [SongRepository.getSong]/[SongRepository]'s own `targetTempoBpm`,
+     * `getRecentLogsForSong`) end-to-end through the use case, which previously had zero coverage.
+     */
+    @Test
+    fun completeScheduled_thirdConsecutiveWholeSongTempoHit_crossesMilestoneWithNullSectionId() = runTest {
+        songRepo.updateSong(
+            songRepo.getSong(seedSongId)!!.copy(
+                masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+                targetTempoBpm = 90,
+            )
+        )
+        val clockedUseCase = useCaseWithIncrementingClock()
+
+        // Sessions 1 and 2 hit target but haven't yet reached the 3rd-in-a-row threshold.
+        val task1 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task1)
+        assertTrue(clockedUseCase.completeScheduled(task1, listOf(wholeSongCompletion(seedSongId, 92))).isEmpty())
+
+        val task2 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task2)
+        assertTrue(clockedUseCase.completeScheduled(task2, listOf(wholeSongCompletion(seedSongId, 95))).isEmpty())
+
+        // Session 3 — the 3rd consecutive hit — crosses the threshold.
+        val task3 = buildTask(seedSongId, allocatedMinutes = 25); scheduleRepo.insertTask(task3)
+        val crossings = clockedUseCase.completeScheduled(task3, listOf(wholeSongCompletion(seedSongId, 100)))
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertNull(crossings[0].sectionId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // logUnscheduled — achieved tempo & tempo-milestone nudge (M38 parity with completeScheduled)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun logUnscheduled_withAchievedTempo_persistsItOnTheLog() = runTest {
+        useCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 96,
+        )
+
+        val log = practiceLogRepo.observeLogsBySong(seedSongId).first().single()
+        assertEquals(96, log.achievedTempoBpm)
+    }
+
+    /**
+     * Real-DB counterpart of the JVM-fake-based test with the same name in
+     * `app/src/test/.../CompletePracticeSessionUseCaseTest.kt` — exercises the whole-song
+     * milestone branch (`sectionId == null`) end-to-end through Room, mirroring
+     * [completeScheduled_thirdConsecutiveWholeSongTempoHit_crossesMilestoneWithNullSectionId]
+     * but via the unscheduled-logging entry point, which previously had zero milestone coverage.
+     */
+    @Test
+    fun logUnscheduled_thirdConsecutiveTempoHit_crossesMilestoneWithNullSectionId() = runTest {
+        songRepo.updateSong(
+            songRepo.getSong(seedSongId)!!.copy(
+                masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+                targetTempoBpm = 90,
+            )
+        )
+        val clockedUseCase = CompletePracticeSessionUseCase(
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow.plusSeconds((++idCounter) * 60L) },
+        )
+
+        assertTrue(
+            clockedUseCase.logUnscheduled(
+                songId = seedSongId,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = LocalDate.now(),
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 92,
+            ).isEmpty()
+        )
+        assertTrue(
+            clockedUseCase.logUnscheduled(
+                songId = seedSongId,
+                durationMinutes = 25,
+                rating = SessionRating.NORMAL,
+                notes = "",
+                date = LocalDate.now(),
+                masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+                needsMoreFrequentPractice = false,
+                achievedTempoBpm = 95,
+            ).isEmpty()
+        )
+
+        val crossings = clockedUseCase.logUnscheduled(
+            songId = seedSongId,
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            date = LocalDate.now(),
+            masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE,
+            needsMoreFrequentPractice = false,
+            achievedTempoBpm = 100,
+        )
+
+        assertEquals(1, crossings.size)
+        assertEquals(seedSongId, crossings[0].songId)
+        assertNull(crossings[0].sectionId)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

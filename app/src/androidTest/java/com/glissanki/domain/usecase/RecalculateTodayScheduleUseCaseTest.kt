@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glissanki.data.db.GlissankiDatabase
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
+import com.glissanki.data.repository.SetlistRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryLevel
@@ -78,8 +80,10 @@ class RecalculateTodayScheduleUseCaseTest {
         songRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         practiceLogRepo = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
@@ -87,10 +91,12 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryHistoryDao = db.masteryHistoryDao(),
             now = { fixedNow },
             newId = sharedNewId,
+            database = db,
         )
         scheduleRepo = ScheduleRepository(
             scheduledTaskDao = db.scheduledTaskDao(),
             now = { fixedNow },
+            database = db,
         )
 
         useCase = RecalculateTodayScheduleUseCase(
@@ -147,7 +153,7 @@ class RecalculateTodayScheduleUseCaseTest {
     fun vacationDay_producesNoTasks() = runTest {
         songRepo.createSong("Test", "C", "Piano", 3)
         settingsRepo.setVacationMode(true)
-        settingsRepo.setVacationDates(fixedToday.toString(), fixedToday.toString())
+        settingsRepo.setVacationDates(fixedToday, fixedToday)
         useCase()
         val tasks = scheduleRepo.getTasksForDate(fixedToday)
         assertTrue(tasks.isEmpty())
@@ -227,8 +233,10 @@ class RecalculateTodayScheduleUseCaseTest {
         val wiredSongRepo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = { "hooked-${++hookCallCount}" },
+            database = db,
             onDataChanged = { useCase() },
         )
 
@@ -364,6 +372,7 @@ class RecalculateTodayScheduleUseCaseTest {
             masteryLevelBefore = MasteryLevel.NEW_UNFAMILIAR,
             masteryLevelAfter = MasteryLevel.NEW_UNFAMILIAR,
             wasScheduled = false,
+            scheduledTaskId = null,
         )
 
         useCase()
@@ -377,5 +386,103 @@ class RecalculateTodayScheduleUseCaseTest {
         assertEquals(songB, dueTask!!.songs[0].songId)
         assertTrue("Expected an optional review task for Song A", optTask != null)
         assertEquals(songA, optTask!!.songs[0].songId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Performance-date ramp (M36a)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun datedSetlist_pullsAMemberSongDueEarlierThanItsRawStabilityWould() = runTest {
+        // L6 -> BasicPracticeScheduler.targetIntervalForLevel = 8. Practiced 4 days ago:
+        // baseUrgency = 4/8 = 0.5, not due under the raw interval.
+        val datedSongId = songRepo.createSong(
+            "Recital Piece", "C", "Piano", 3, masteryLevel = MasteryLevel.PERFORMANCE_READY,
+        )
+        practiceLogRepo.createPracticeLog(
+            songId = datedSongId,
+            startedAt = fixedNow,
+            completedAt = fixedNow,
+            practiceDate = fixedToday.minusDays(4),
+            durationMinutes = 25,
+            rating = SessionRating.NORMAL,
+            notes = "",
+            masteryLevelBefore = MasteryLevel.PERFORMANCE_READY,
+            masteryLevelAfter = MasteryLevel.PERFORMANCE_READY,
+            wasScheduled = false,
+            scheduledTaskId = null,
+        )
+
+        // Sanity: with no performance date attached, this song is not yet due today. It may
+        // still appear as an optional review (optionalReviewsEnabled defaults to true), so check
+        // there is no DUE task rather than requiring an empty schedule outright.
+        useCase()
+        assertTrue(scheduleRepo.getTasksForDate(fixedToday).none { !it.isOptionalReview })
+
+        // Attach a setlist performance date of TODAY: ramp peaks at 2.5x -> effective interval
+        // 8/2.5 = 3.2; baseUrgency = 4/3.2 = 1.25 -> due.
+        val setlistRepo = SetlistRepository(
+            setlistDao = db.setlistDao(),
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+            database = db,
+        )
+        val setlistId = setlistRepo.createSetlist("Recital")
+        setlistRepo.addSongToSetlist(setlistId, datedSongId)
+        setlistRepo.setPerformanceDate(setlistId, fixedToday)
+
+        val datedUseCase = RecalculateTodayScheduleUseCase(
+            scheduler = BasicPracticeScheduler(),
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            settingsRepository = settingsRepo,
+            setlistRepository = setlistRepo,
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+            today = { fixedToday },
+        )
+        datedUseCase()
+
+        val tasks = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(1, tasks.size)
+        assertFalse("the ramp should make this a genuinely due session, not an optional review", tasks[0].isOptionalReview)
+        assertEquals(datedSongId, tasks[0].songs[0].songId)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Section targeting (M37b)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun sectionTargeting_sectionIdSurvivesFromDraftIntoThePersistedScheduledTaskSong() = runTest {
+        val songId = songRepo.createSong(
+            "Sonata", "C", "Piano", 3, masteryLevel = MasteryLevel.LEARNING_SECTIONS,
+        )
+        val sectionRepo = SectionRepository(
+            sectionDao = db.sectionDao(),
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+        )
+        val sectionId = sectionRepo.addSection(songId, "Development")
+
+        val sectionedUseCase = RecalculateTodayScheduleUseCase(
+            scheduler = BasicPracticeScheduler(),
+            songRepository = songRepo,
+            practiceLogRepository = practiceLogRepo,
+            scheduleRepository = scheduleRepo,
+            settingsRepository = settingsRepo,
+            sectionRepository = sectionRepo,
+            now = { fixedNow },
+            newId = { "id-${++idCounter}" },
+            today = { fixedToday },
+        )
+        sectionedUseCase()
+
+        val tasks = scheduleRepo.getTasksForDate(fixedToday)
+        assertEquals(1, tasks.size)
+        assertEquals(1, tasks[0].songs.size)
+        assertEquals(sectionId, tasks[0].songs[0].sectionId)
+        assertEquals(songId, tasks[0].songs[0].songId)
     }
 }

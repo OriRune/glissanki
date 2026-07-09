@@ -2,8 +2,11 @@ package com.glissanki.domain.scheduler
 
 import com.glissanki.domain.model.PracticeLog
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.Section
+import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
+import com.glissanki.domain.model.SongSchedulingState
 import java.time.LocalDate
 
 /**
@@ -17,6 +20,19 @@ import java.time.LocalDate
  * - [activeSongs] contains only [com.glissanki.domain.model.SongStatus.ACTIVE] songs.
  * - [practiceLogs] and [existingTasks] may reference songs not present in [activeSongs]
  *   (e.g. retired songs); the scheduler joins by songId defensively.
+ *
+ * [schedulingStates] (M33) is keyed by songId; only consulted by
+ * [com.glissanki.domain.scheduler.AdaptivePracticeScheduler]. Defaults to empty so existing
+ * [BasicPracticeScheduler] callers/tests are unaffected.
+ *
+ * [performanceDates] (M36a) is keyed by songId — each song's nearest upcoming dated-setlist
+ * performance date, per [com.glissanki.domain.scheduler.PerformanceRamp.nearestUpcomingBySong].
+ * Consulted by both engines; defaults to empty so existing callers/tests are unaffected.
+ *
+ * [sectionsBySong] (M37b) is keyed by songId — each song's active (non-retired) sections, per
+ * [com.glissanki.data.repository.SectionRepository.getActiveSectionsBySong]. Consulted by both
+ * engines via [SectionTargeting]; defaults to empty so existing callers/tests are unaffected and
+ * a song with no sections behaves byte-for-byte as before M37b.
  */
 data class SchedulerInput(
     val activeSongs: List<Song>,
@@ -24,13 +40,23 @@ data class SchedulerInput(
     val existingTasks: List<ScheduledTask>,
     val settings: Settings,
     val today: LocalDate,
+    val schedulingStates: Map<String, SongSchedulingState> = emptyMap(),
+    val performanceDates: Map<String, LocalDate> = emptyMap(),
+    val sectionsBySong: Map<String, List<Section>> = emptyMap(),
 )
 
-/** One song's time allocation inside a (possibly grouped) session draft. */
+/**
+ * One song's time allocation inside a (possibly grouped) session draft.
+ *
+ * [sectionId] (M37b) is non-null when this allocation names one of the song's sections rather
+ * than the whole piece — see [SectionTargeting.selectSectionAllocations]. A section-split slot
+ * yields multiple [SessionSongAllocation]s sharing the same [songId], one per named section.
+ */
 data class SessionSongAllocation(
     val songId: String,
     val allocatedMinutes: Int,
     val displayOrder: Int,
+    val sectionId: String? = null,
 )
 
 /**
@@ -38,7 +64,7 @@ data class SessionSongAllocation(
  * drafts into [com.glissanki.domain.model.ScheduledTask] aggregates via ScheduleRepository.
  *
  * A grouped draft with two songs still consumes exactly **one** session slot against
- * [Settings.maxSessionsPerDay].
+ * [Settings.maxSessionsPerDay] (a secondary cap; the primary cap is [Settings.dailyTimeBudgetMinutes], M34).
  *
  * @param reason Human-readable explanation for Developer Mode (e.g. "due: priority 1.84").
  *               Nullable and not load-bearing; callers must not branch on this value.
@@ -83,30 +109,30 @@ data class SongPriorityScore(
     val needsMorePracticeModifier: Double,
     val ratingModifier: Double,
     val missedModifier: Double,
+    /** Deterministic ±12% interval fuzz (M32) — see [com.glissanki.domain.scheduler.BasicPracticeScheduler]. */
+    val fuzzModifier: Double,
+    /**
+     * The effective interval-days denominator this score's [baseUrgency] was divided by (M33).
+     * [BasicPracticeScheduler] reports its fixed per-mastery-level [targetInterval] here (i.e.
+     * this equals [targetInterval] for that engine); [AdaptivePracticeScheduler] reports the
+     * song's real, performance-adapted [SongSchedulingState.stabilityDays].
+     */
+    val stabilityDays: Double,
     val missedDueCount: Int,
+    /**
+     * The rating this score was computed from (M30, report §6 — added so grouping eligibility
+     * can check the rating directly instead of proxying through [ratingModifier]'s numeric value).
+     */
+    val rating: SessionRating,
     /** True when [score] >= 1.0 (eligible as a real "due" session, not optional review). */
     val isDue: Boolean,
-) {
-    companion object {
-        /**
-         * Baseline target practice interval (in days) for each mastery level.
-         *
-         * Source: Technical Architecture Specification §"Baseline Target Intervals" single-integer
-         * table (the formula divides by this value, so single integers are used even though the
-         * user-facing ranges from the Development Spec are slightly wider).
-         */
-        fun targetIntervalForLevel(level: Int): Int = when (level) {
-            1 -> 1
-            2 -> 1
-            3 -> 2
-            4 -> 3
-            5 -> 5
-            6 -> 8
-            7 -> 12
-            else -> 1 // defensive; MasteryLevel is constrained to 1..7
-        }
-    }
-}
+    /**
+     * The performance-date ramp multiplier (M36a — [com.glissanki.domain.scheduler.PerformanceRamp])
+     * this score's [stabilityDays] was divided by before computing [baseUrgency]. 1.0 when the
+     * song belongs to no dated setlist, or its nearest date is outside the ramp window.
+     */
+    val performanceRampMultiplier: Double = 1.0,
+)
 
 /**
  * The scheduling engine interface.
@@ -123,8 +149,9 @@ interface PracticeScheduler {
     /**
      * Returns the session drafts to schedule for [SchedulerInput.today].
      *
-     * Due songs (score >= 1.0) are selected first, up to [Settings.maxSessionsPerDay].
-     * Remaining capacity is filled with optional-review drafts from not-yet-due songs.
+     * Due songs (score >= 1.0) are selected first, packed greedily into
+     * [Settings.dailyTimeBudgetMinutes] (M34; [Settings.maxSessionsPerDay] remains a secondary
+     * cap). Remaining capacity is filled with optional-review drafts from not-yet-due songs.
      * Returns an empty list for non-practice days and vacation days.
      */
     suspend fun generateTodaySchedule(input: SchedulerInput): List<ScheduledSessionDraft>

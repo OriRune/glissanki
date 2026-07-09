@@ -23,11 +23,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.glissanki.R
 import com.glissanki.domain.model.ThemeMode
 import com.glissanki.ui.theme.Spacing
 import java.time.DayOfWeek
@@ -54,14 +58,18 @@ internal val DAY_ORDER = listOf(
     DayOfWeek.SUNDAY,
 )
 
-internal val DAY_LABELS = mapOf(
-    DayOfWeek.MONDAY    to "Mo",
-    DayOfWeek.TUESDAY   to "Tu",
-    DayOfWeek.WEDNESDAY to "We",
-    DayOfWeek.THURSDAY  to "Th",
-    DayOfWeek.FRIDAY    to "Fr",
-    DayOfWeek.SATURDAY  to "Sa",
-    DayOfWeek.SUNDAY    to "Su",
+/** Two-letter day abbreviation for [day], e.g. "Mo" for Monday. */
+@Composable
+internal fun dayLabel(day: DayOfWeek): String = stringResource(
+    when (day) {
+        DayOfWeek.MONDAY -> R.string.day_label_monday
+        DayOfWeek.TUESDAY -> R.string.day_label_tuesday
+        DayOfWeek.WEDNESDAY -> R.string.day_label_wednesday
+        DayOfWeek.THURSDAY -> R.string.day_label_thursday
+        DayOfWeek.FRIDAY -> R.string.day_label_friday
+        DayOfWeek.SATURDAY -> R.string.day_label_saturday
+        DayOfWeek.SUNDAY -> R.string.day_label_sunday
+    },
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,7 +91,7 @@ internal fun PracticeDaysRow(
             FilterChip(
                 selected = day in selected,
                 onClick = { onToggle(day) },
-                label = { Text(DAY_LABELS[day] ?: day.name.take(2)) },
+                label = { Text(dayLabel(day)) },
             )
         }
     }
@@ -115,24 +123,26 @@ internal fun StepperRow(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
+        val decreaseDescription = stringResource(R.string.settings_controls_decrease_content_description, label)
         IconButton(
             onClick = onDecrement,
             enabled = value - step >= min,
-            modifier = Modifier.semantics { contentDescription = "Decrease $label" },
+            modifier = Modifier.semantics { contentDescription = decreaseDescription },
         ) {
-            Text("−", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.settings_controls_stepper_decrement_symbol), style = MaterialTheme.typography.titleLarge)
         }
         Text(
             text = if (unit != null) "$value $unit" else value.toString(),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.width(Spacing.controlWidth),
         )
+        val increaseDescription = stringResource(R.string.settings_controls_increase_content_description, label)
         IconButton(
             onClick = onIncrement,
             enabled = value + step <= max,
-            modifier = Modifier.semantics { contentDescription = "Increase $label" },
+            modifier = Modifier.semantics { contentDescription = increaseDescription },
         ) {
-            Text("+", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.settings_controls_stepper_increment_symbol), style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -173,18 +183,18 @@ internal fun NotificationTimeRow(
     minute: Int,
     onTimeSet: (Int, Int) -> Unit,
 ) {
-    var showPicker by remember { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
     val timeState = rememberTimePickerState(initialHour = hour, initialMinute = minute)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { showPicker = true }
+            .clickable(role = Role.Button) { showPicker = true }
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.actionRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Reminder time",
+            text = stringResource(R.string.settings_controls_reminder_time),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
@@ -202,10 +212,10 @@ internal fun NotificationTimeRow(
                 TextButton(onClick = {
                     onTimeSet(timeState.hour, timeState.minute)
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.common_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.common_cancel)) }
             },
             text = { TimePicker(state = timeState) },
         )
@@ -230,7 +240,7 @@ internal fun ThemeModeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Theme",
+            text = stringResource(R.string.settings_controls_theme_label),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
@@ -243,9 +253,9 @@ internal fun ThemeModeRow(
                     label = {
                         Text(
                             when (mode) {
-                                ThemeMode.SYSTEM -> "System"
-                                ThemeMode.LIGHT  -> "Light"
-                                ThemeMode.DARK   -> "Dark"
+                                ThemeMode.SYSTEM -> stringResource(R.string.settings_controls_theme_system)
+                                ThemeMode.LIGHT  -> stringResource(R.string.settings_controls_theme_light)
+                                ThemeMode.DARK   -> stringResource(R.string.settings_controls_theme_dark)
                             }
                         )
                     },

@@ -1,25 +1,34 @@
 package com.glissanki.ui.screens.timer
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.glissanki.R
 import com.glissanki.data.db.dao.MasteryHistoryDao
 import com.glissanki.data.db.dao.PracticeLogDao
 import com.glissanki.data.db.dao.ScheduledTaskDao
 import com.glissanki.data.db.dao.SongDao
+import com.glissanki.data.db.dao.SongTagDao
 import com.glissanki.data.db.entities.MasteryHistoryEntity
 import com.glissanki.data.db.entities.PracticeLogEntity
 import com.glissanki.data.db.entities.ScheduledTaskEntity
 import com.glissanki.data.db.entities.ScheduledTaskSongEntity
 import com.glissanki.data.db.entities.SongEntity
+import com.glissanki.data.db.entities.SongTagEntity
+import com.glissanki.data.db.relations.ScheduledTaskWithSongs
 import com.glissanki.data.repository.PracticeLogRepository
 import com.glissanki.data.repository.ScheduleRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
+import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.timer.SavedTimerState
 import com.glissanki.domain.timer.TimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -31,6 +40,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
 
 /**
  * JVM unit tests for [TimerController] (M22 — first test coverage for this class).
@@ -51,7 +61,17 @@ class TimerControllerTest {
 
     private var fileCounter = 0
 
-    private fun TestScope.buildController(saved: SavedTimerState? = null): Triple<TimerController, FakeTimerStatePersistence, FakeTimerCompletionAlarmScheduler> {
+    private fun TestScope.buildController(
+        saved: SavedTimerState? = null,
+        scheduledTaskDao: ScheduledTaskDao = FakeScheduledTaskDao(),
+        /** M38 tempo-milestone nudge tests pass a stateful [FakeSongDaoWithSongs] so
+         * [TimerController.songsById] reflects real seeded data instead of always-empty. */
+        songDao: SongDao = FakeSongDao(),
+        /** M38 tempo-milestone nudge tests pass a stateful [FakePracticeLogDaoWithLogs] seeded
+         * with prior sessions, so [com.glissanki.domain.usecase.StatsAggregator.tempoMilestoneReached]
+         * has real history to evaluate instead of always-empty. */
+        practiceLogDao: PracticeLogDao = FakePracticeLogDao(),
+    ): Triple<TimerController, FakeTimerStatePersistence, FakeTimerCompletionAlarmScheduler> {
         val persistence = FakeTimerStatePersistence(saved)
         val alarmScheduler = FakeTimerCompletionAlarmScheduler()
         val settingsRepository = SettingsRepository(
@@ -60,9 +80,9 @@ class TimerControllerTest {
                 produceFile = { tempFolder.newFile("timer_test_${fileCounter++}.preferences_pb") },
             ),
         )
-        val songRepository = SongRepository(FakeSongDao(), FakeMasteryHistoryDao())
-        val scheduleRepository = ScheduleRepository(FakeScheduledTaskDao())
-        val practiceLogRepository = PracticeLogRepository(FakePracticeLogDao(), FakeSongDao(), FakeMasteryHistoryDao())
+        val songRepository = SongRepository(songDao, FakeMasteryHistoryDao(), FakeSongTagDao())
+        val scheduleRepository = ScheduleRepository(scheduledTaskDao)
+        val practiceLogRepository = PracticeLogRepository(practiceLogDao, songDao, FakeMasteryHistoryDao())
         val completePracticeSession = CompletePracticeSessionUseCase(
             songRepository = songRepository,
             practiceLogRepository = practiceLogRepository,
@@ -181,6 +201,41 @@ class TimerControllerTest {
 
         assertEquals(TimerPhase.IDLE, controller.phase.value)
         assertEquals(0, controller.remainingSeconds.value)
+        assertNull(controller.task.value)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Task staging (M28 — stageTask takes an explicit date, not a live LocalDate.now() read)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun stageTask_looksUpTasksForThePassedDate_notLiveNow() = runTest {
+        val stagedDate = LocalDate.of(2024, 1, 10)
+        val otherDate = LocalDate.of(2024, 1, 11)
+        val taskOnStagedDate = ScheduledTaskEntity(
+            id = "task-1",
+            scheduledDate = stagedDate.toString(),
+            status = "SCHEDULED",
+            isOptionalReview = false,
+            isGrouped = false,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+        val dao = FakeScheduledTaskDaoWithTasks(mapOf(stagedDate.toString() to listOf(taskOnStagedDate)))
+        val (controller, _, _) = buildController(scheduledTaskDao = dao)
+        runCurrent()
+
+        controller.stageTask("task-1", stagedDate)
+        runCurrent()
+        assertEquals("task-1", controller.task.value?.id)
+
+        controller.cancel()
+        runCurrent()
+
+        // The task only exists under stagedDate — staging with a different date must not find
+        // it, proving the lookup uses the passed date rather than a live LocalDate.now() read.
+        controller.stageTask("task-1", otherDate)
+        runCurrent()
         assertNull(controller.task.value)
     }
 
@@ -395,13 +450,129 @@ class TimerControllerTest {
         assertEquals(TimerPhase.COMPLETED, controller.phase.value)
         assertTrue(alarmScheduler.cancelCount > cancelCountAtRunning)
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tempo-milestone nudge (M38) — completeScheduled's crossing emission + action-performed bump
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun completeScheduled_crossingTempoMilestone_emitsSnackbarEvent_andActionAppliesMasteryBump() = runTest {
+        val songId = "song-1"
+        val taskId = "task-1"
+        val scheduledDate = LocalDate.of(2026, 7, 3)
+
+        val songDao = FakeSongDaoWithSongs(
+            listOf(
+                SongEntity(
+                    id = songId,
+                    title = "Test Song",
+                    composerArtist = "Composer",
+                    instrument = "Piano",
+                    difficulty = 3,
+                    masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    needsMoreFrequentPractice = false,
+                    status = "ACTIVE",
+                    createdAt = 0L,
+                    updatedAt = 0L,
+                    retiredAt = null,
+                    targetTempoBpm = 90,
+                )
+            )
+        )
+        // Sessions 1 & 2 (whole-song, section_id null) already hit target — this session's
+        // completion is the 3rd consecutive hit, crossing the M38 threshold.
+        val practiceLogDao = FakePracticeLogDaoWithLogs(
+            listOf(
+                PracticeLogEntity(
+                    id = "log-1", songId = songId, sectionId = null, startedAt = 0L, completedAt = 1_000L,
+                    practiceDate = "2026-07-01", durationMinutes = 20, rating = "NORMAL", notes = "",
+                    masteryLevelBefore = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    wasScheduled = true, scheduledTaskId = null, createdAt = 1_000L, updatedAt = 1_000L,
+                    achievedTempoBpm = 92,
+                ),
+                PracticeLogEntity(
+                    id = "log-2", songId = songId, sectionId = null, startedAt = 0L, completedAt = 2_000L,
+                    practiceDate = "2026-07-02", durationMinutes = 20, rating = "NORMAL", notes = "",
+                    masteryLevelBefore = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    masteryLevelAfter = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    wasScheduled = true, scheduledTaskId = null, createdAt = 2_000L, updatedAt = 2_000L,
+                    achievedTempoBpm = 95,
+                ),
+            )
+        )
+        val scheduledTaskDao = FakeScheduledTaskDaoWithTasks(
+            tasksByDate = mapOf(
+                scheduledDate.toString() to listOf(
+                    ScheduledTaskEntity(
+                        id = taskId,
+                        scheduledDate = scheduledDate.toString(),
+                        status = "SCHEDULED",
+                        isOptionalReview = false,
+                        isGrouped = false,
+                        createdAt = 0L,
+                        updatedAt = 0L,
+                    )
+                )
+            ),
+            songsByTaskId = mapOf(
+                taskId to listOf(
+                    ScheduledTaskSongEntity(taskId = taskId, songId = songId, allocatedMinutes = 1, displayOrder = 0)
+                )
+            ),
+        )
+
+        val (controller, _, _) = buildController(
+            scheduledTaskDao = scheduledTaskDao,
+            songDao = songDao,
+            practiceLogDao = practiceLogDao,
+        )
+        runCurrent()
+
+        controller.stageTask(taskId, scheduledDate)
+        runCurrent()
+        assertEquals(taskId, controller.task.value?.id)
+
+        controller.start()
+        runCurrent()
+        nowMillis += 15_000L
+        advanceTimeBy(15_250L) // PREP -> RUNNING
+        runCurrent()
+        nowMillis += 60_000L
+        advanceTimeBy(60_250L) // RUNNING -> COMPLETED (1 allocated minute = 60s main duration)
+        runCurrent()
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+
+        // completionForm must have auto-opened (§1.2 wait-for-songsById race) with the one slot.
+        val slot = controller.completionForm.state.value?.slots?.singleOrNull()
+        assertEquals(songId, slot?.songId)
+
+        controller.completionForm.setAchievedTempoBpm(songId, null, 100)
+        runCurrent()
+
+        controller.completeScheduled()
+        runCurrent()
+
+        assertEquals(TimerPhase.IDLE, controller.phase.value)
+        val event = controller.tempoMilestoneEvents.first()
+        assertEquals(R.string.today_tempo_milestone_snackbar, event.messageResId)
+        assertEquals(R.string.today_tempo_milestone_action, event.actionResId)
+
+        // Never auto-applies — the song's mastery must still be L3 until the action is tapped.
+        assertEquals(MasteryLevel.SLOW_WITH_REFERENCE.level, songDao.getById(songId)?.masteryLevel)
+
+        controller.onTempoMilestoneActionPerformed()
+        runCurrent()
+
+        assertEquals(MasteryLevel.AT_TEMPO_WITH_REFERENCE.level, songDao.getById(songId)?.masteryLevel)
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 // Fakes
 // ─────────────────────────────────────────────────────────────────────────
 
-private class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStatePersistence {
+internal class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStatePersistence {
     var saved: SavedTimerState? = initial
         private set
     var cleared = false
@@ -420,7 +591,7 @@ private class FakeTimerStatePersistence(initial: SavedTimerState?) : TimerStateP
     }
 }
 
-private class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler {
+internal class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler {
     val scheduledAt = mutableListOf<Long>()
     var cancelCount = 0
         private set
@@ -434,23 +605,22 @@ private class FakeTimerCompletionAlarmScheduler : TimerCompletionAlarmScheduler 
     }
 }
 
-private class FakeSongDao : SongDao {
+internal class FakeSongDao : SongDao {
     override suspend fun insert(song: SongEntity) = Unit
     override suspend fun update(song: SongEntity) = Unit
     override suspend fun delete(song: SongEntity) = Unit
     override suspend fun getById(id: String): SongEntity? = null
     override fun observeById(id: String): Flow<SongEntity?> = flowOf(null)
-    override fun observeActive(): Flow<List<SongEntity>> = flowOf(emptyList())
-    override fun observeRetired(): Flow<List<SongEntity>> = flowOf(emptyList())
+    override fun observeByStatus(status: String): Flow<List<SongEntity>> = flowOf(emptyList())
     override fun observeAll(): Flow<List<SongEntity>> = flowOf(emptyList())
-    override suspend fun getActive(): List<SongEntity> = emptyList()
+    override suspend fun getByStatus(status: String): List<SongEntity> = emptyList()
     override suspend fun getAll(): List<SongEntity> = emptyList()
     override suspend fun deleteAll() = Unit
     override suspend fun count(): Int = 0
     override suspend fun deleteByIdPrefix(prefix: String) = Unit
 }
 
-private class FakeMasteryHistoryDao : MasteryHistoryDao {
+internal class FakeMasteryHistoryDao : MasteryHistoryDao {
     override suspend fun insert(entry: MasteryHistoryEntity) = Unit
     override suspend fun delete(entry: MasteryHistoryEntity) = Unit
     override fun observeBySong(songId: String): Flow<List<MasteryHistoryEntity>> = flowOf(emptyList())
@@ -463,7 +633,17 @@ private class FakeMasteryHistoryDao : MasteryHistoryDao {
     override suspend fun deleteBySongIdPrefix(prefix: String) = Unit
 }
 
-private class FakeScheduledTaskDao : ScheduledTaskDao {
+internal class FakeSongTagDao : SongTagDao {
+    override suspend fun insert(tag: SongTagEntity) = Unit
+    override suspend fun deleteForSong(songId: String) = Unit
+    override fun observeAll(): Flow<List<SongTagEntity>> = flowOf(emptyList())
+    override fun observeTagsForSong(songId: String): Flow<List<String>> = flowOf(emptyList())
+    override fun observeDistinctTags(): Flow<List<String>> = flowOf(emptyList())
+    override suspend fun getAll(): List<SongTagEntity> = emptyList()
+    override suspend fun deleteAll() = Unit
+}
+
+internal class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun insertTask(task: ScheduledTaskEntity) = Unit
     override suspend fun insertTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
     override suspend fun updateTask(task: ScheduledTaskEntity) = Unit
@@ -472,9 +652,14 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun getTaskById(id: String): ScheduledTaskEntity? = null
     override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(emptyList())
     override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = emptyList()
+    override fun observeByDateWithSongs(date: String): Flow<List<ScheduledTaskWithSongs>> = flowOf(emptyList())
+    override suspend fun getByDateWithSongs(date: String): List<ScheduledTaskWithSongs> = emptyList()
+    override suspend fun getAllWithSongs(): List<ScheduledTaskWithSongs> = emptyList()
+    override suspend fun getFutureFromWithSongs(fromDate: String): List<ScheduledTaskWithSongs> = emptyList()
     override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
+    override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
     override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
-    override suspend fun deletePendingForDate(date: String) = Unit
+    override suspend fun deletePendingForDate(date: String, status: String) = Unit
     override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
     override suspend fun getAll(): List<ScheduledTaskEntity> = emptyList()
     override suspend fun deleteAllTaskSongs() = Unit
@@ -486,7 +671,51 @@ private class FakeScheduledTaskDao : ScheduledTaskDao {
     override suspend fun deleteTaskSongsBySongIdPrefix(prefix: String) = Unit
 }
 
-private class FakePracticeLogDao : PracticeLogDao {
+/**
+ * Like [FakeScheduledTaskDao], but returns caller-supplied tasks keyed by ISO date string, with
+ * each task's song slots looked up from [songsByTaskId] (M38 nudge tests need real slots — a
+ * bare [ScheduledTaskEntity] with no songs can never open [TimerController.completionForm]).
+ * [songsByTaskId] defaults to empty, matching the previous always-`emptyList()` behavior for
+ * existing callers that don't care about slots.
+ */
+internal class FakeScheduledTaskDaoWithTasks(
+    private val tasksByDate: Map<String, List<ScheduledTaskEntity>>,
+    private val songsByTaskId: Map<String, List<ScheduledTaskSongEntity>> = emptyMap(),
+) : ScheduledTaskDao {
+    private fun withSongs(task: ScheduledTaskEntity) =
+        ScheduledTaskWithSongs(task, songsByTaskId[task.id].orEmpty())
+
+    override suspend fun insertTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun insertTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
+    override suspend fun updateTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun deleteTask(task: ScheduledTaskEntity) = Unit
+    override suspend fun deleteTaskSong(taskSong: ScheduledTaskSongEntity) = Unit
+    override suspend fun getTaskById(id: String): ScheduledTaskEntity? = null
+    override fun observeByDate(date: String): Flow<List<ScheduledTaskEntity>> = flowOf(tasksByDate[date].orEmpty())
+    override suspend fun getByDate(date: String): List<ScheduledTaskEntity> = tasksByDate[date].orEmpty()
+    override fun observeByDateWithSongs(date: String): Flow<List<ScheduledTaskWithSongs>> =
+        flowOf(tasksByDate[date].orEmpty().map(::withSongs))
+    override suspend fun getByDateWithSongs(date: String): List<ScheduledTaskWithSongs> =
+        tasksByDate[date].orEmpty().map(::withSongs)
+    override suspend fun getAllWithSongs(): List<ScheduledTaskWithSongs> =
+        tasksByDate.values.flatten().map(::withSongs)
+    override suspend fun getFutureFromWithSongs(fromDate: String): List<ScheduledTaskWithSongs> = emptyList()
+    override suspend fun getSongsForTask(taskId: String): List<ScheduledTaskSongEntity> = emptyList()
+    override suspend fun getAllTaskSongs(): List<ScheduledTaskSongEntity> = emptyList()
+    override fun observeSongsForTask(taskId: String): Flow<List<ScheduledTaskSongEntity>> = flowOf(emptyList())
+    override suspend fun deletePendingForDate(date: String, status: String) = Unit
+    override suspend fun getFutureFrom(fromDate: String): List<ScheduledTaskEntity> = emptyList()
+    override suspend fun getAll(): List<ScheduledTaskEntity> = tasksByDate.values.flatten()
+    override suspend fun deleteAllTaskSongs() = Unit
+    override suspend fun deleteAll() = Unit
+    override suspend fun count(): Int = 0
+    override suspend fun countTaskSongs(): Int = 0
+    override suspend fun deleteTasksByIdPrefix(prefix: String) = Unit
+    override suspend fun deleteTaskSongsByTaskIdPrefix(prefix: String) = Unit
+    override suspend fun deleteTaskSongsBySongIdPrefix(prefix: String) = Unit
+}
+
+internal class FakePracticeLogDao : PracticeLogDao {
     override suspend fun insert(log: PracticeLogEntity) = Unit
     override suspend fun update(log: PracticeLogEntity) = Unit
     override suspend fun delete(log: PracticeLogEntity) = Unit
@@ -501,7 +730,100 @@ private class FakePracticeLogDao : PracticeLogDao {
     override suspend fun totalMinutes(): Int? = null
     override suspend fun totalCount(): Int = 0
     override suspend fun getMostRecentBySong(songId: String): PracticeLogEntity? = null
+    override suspend fun getRecentForSong(songId: String, limit: Int): List<PracticeLogEntity> = emptyList()
+    override suspend fun getRecentForSection(sectionId: String, limit: Int): List<PracticeLogEntity> = emptyList()
     override suspend fun getAll(): List<PracticeLogEntity> = emptyList()
     override suspend fun deleteAll() = Unit
     override suspend fun deleteBySongIdPrefix(prefix: String) = Unit
+}
+
+/**
+ * Stateful [SongDao] fake (M38 nudge tests) — unlike [FakeSongDao] (always empty/null), this
+ * actually stores and serves seeded/updated [SongEntity] rows, so [TimerController.songsById]
+ * reflects real data and [com.glissanki.ui.common.applyTempoMilestoneCrossing]'s
+ * [SongRepository.updateSong] call is observable afterwards via [getById].
+ */
+internal class FakeSongDaoWithSongs(initial: List<SongEntity> = emptyList()) : SongDao {
+    private val songs = MutableStateFlow(initial.associateBy { it.id })
+
+    override suspend fun insert(song: SongEntity) {
+        songs.update { it + (song.id to song) }
+    }
+
+    override suspend fun update(song: SongEntity) {
+        songs.update { it + (song.id to song) }
+    }
+
+    override suspend fun delete(song: SongEntity) {
+        songs.update { it - song.id }
+    }
+
+    override suspend fun getById(id: String): SongEntity? = songs.value[id]
+    override fun observeById(id: String): Flow<SongEntity?> = songs.map { it[id] }
+    override fun observeByStatus(status: String): Flow<List<SongEntity>> =
+        songs.map { map -> map.values.filter { it.status == status } }
+    override fun observeAll(): Flow<List<SongEntity>> = songs.map { it.values.toList() }
+    override suspend fun getByStatus(status: String): List<SongEntity> =
+        songs.value.values.filter { it.status == status }
+    override suspend fun getAll(): List<SongEntity> = songs.value.values.toList()
+    override suspend fun deleteAll() { songs.value = emptyMap() }
+    override suspend fun count(): Int = songs.value.size
+    override suspend fun deleteByIdPrefix(prefix: String) {
+        songs.update { map -> map.filterKeys { !it.startsWith(prefix) } }
+    }
+}
+
+/**
+ * Stateful [PracticeLogDao] fake (M38 nudge tests) — unlike [FakePracticeLogDao] (always empty),
+ * this stores inserted logs and actually implements [getRecentForSong]/[getRecentForSection] (the
+ * same `ORDER BY completed_at DESC LIMIT :limit` semantics as the real Room query), so
+ * [com.glissanki.domain.usecase.StatsAggregator.tempoMilestoneReached] has real history to
+ * evaluate through [TimerController.completeScheduled] end-to-end.
+ */
+internal class FakePracticeLogDaoWithLogs(initial: List<PracticeLogEntity> = emptyList()) : PracticeLogDao {
+    private val logs = MutableStateFlow(initial)
+
+    override suspend fun insert(log: PracticeLogEntity) {
+        logs.update { it + log }
+    }
+
+    override suspend fun update(log: PracticeLogEntity) {
+        logs.update { list -> list.map { if (it.id == log.id) log else it } }
+    }
+
+    override suspend fun delete(log: PracticeLogEntity) {
+        logs.update { list -> list.filterNot { it.id == log.id } }
+    }
+
+    override suspend fun getById(id: String): PracticeLogEntity? = logs.value.firstOrNull { it.id == id }
+    override fun observeBySong(songId: String): Flow<List<PracticeLogEntity>> =
+        logs.map { list -> list.filter { it.songId == songId }.sortedByDescending { it.completedAt } }
+    override fun observeByDate(date: String): Flow<List<PracticeLogEntity>> =
+        logs.map { list -> list.filter { it.practiceDate == date }.sortedByDescending { it.completedAt } }
+    override suspend fun getByDate(date: String): List<PracticeLogEntity> =
+        logs.value.filter { it.practiceDate == date }.sortedByDescending { it.completedAt }
+    override suspend fun getBySong(songId: String): List<PracticeLogEntity> =
+        logs.value.filter { it.songId == songId }.sortedByDescending { it.completedAt }
+    override fun observeAll(): Flow<List<PracticeLogEntity>> =
+        logs.map { list -> list.sortedByDescending { it.completedAt } }
+    override suspend fun countBySong(songId: String): Int = logs.value.count { it.songId == songId }
+    override suspend fun totalMinutesBySong(songId: String): Int? =
+        logs.value.filter { it.songId == songId }.sumOf { it.durationMinutes }
+    override suspend fun totalMinutes(): Int? = logs.value.sumOf { it.durationMinutes }
+    override suspend fun totalCount(): Int = logs.value.size
+    override suspend fun getMostRecentBySong(songId: String): PracticeLogEntity? =
+        logs.value.filter { it.songId == songId }.maxByOrNull { it.completedAt }
+    override suspend fun getRecentForSong(songId: String, limit: Int): List<PracticeLogEntity> =
+        logs.value.filter { it.songId == songId && it.sectionId == null }
+            .sortedByDescending { it.completedAt }
+            .take(limit)
+    override suspend fun getRecentForSection(sectionId: String, limit: Int): List<PracticeLogEntity> =
+        logs.value.filter { it.sectionId == sectionId }
+            .sortedByDescending { it.completedAt }
+            .take(limit)
+    override suspend fun getAll(): List<PracticeLogEntity> = logs.value.sortedByDescending { it.completedAt }
+    override suspend fun deleteAll() { logs.value = emptyList() }
+    override suspend fun deleteBySongIdPrefix(prefix: String) {
+        logs.update { list -> list.filterNot { it.songId?.startsWith(prefix) == true } }
+    }
 }

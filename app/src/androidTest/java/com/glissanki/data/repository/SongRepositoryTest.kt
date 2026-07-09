@@ -44,8 +44,10 @@ class SongRepositoryTest {
         repo = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { fixedNow },
             newId = { "id-${++idCounter}" },
+            database = db,
         )
     }
 
@@ -128,8 +130,10 @@ class SongRepositoryTest {
         val repoLater = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
             now = { laterNow },
             newId = { "id-${++idCounter}" },
+            database = db,
         )
         repoLater.updateSong(song.copy(masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE))
 
@@ -210,5 +214,96 @@ class SongRepositoryTest {
     fun deleteSong_nonexistentId_doesNotCrash() = runTest {
         repo.deleteSong("does-not-exist")
         // Should complete without throwing
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tags (M35c)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun createSong_withTags_reflectsInObserveSongAndActiveSongs() = runTest {
+        val id = repo.createSong(
+            title = "Moonlight Sonata",
+            composerArtist = "Beethoven",
+            instrument = "Piano",
+            difficulty = 5,
+            tags = listOf("recital", "sight-reading"),
+        )
+
+        val viaGetSong = repo.observeSong(id).first()
+        assertEquals(setOf("recital", "sight-reading"), viaGetSong?.tags?.toSet())
+
+        val viaActive = repo.observeActiveSongs.first().first { it.id == id }
+        assertEquals(setOf("recital", "sight-reading"), viaActive.tags.toSet())
+    }
+
+    @Test
+    fun createSong_normalizesTags_trimAndDedupe() = runTest {
+        val id = repo.createSong(
+            title = "Waltz", composerArtist = "Chopin", instrument = "Piano", difficulty = 3,
+            tags = listOf("  Recital  ", "recital", "gig", ""),
+        )
+        // observeSong's tags come back ORDER BY tag COLLATE NOCASE (alphabetical), not insertion
+        // order — assert membership/count rather than a specific order.
+        val tags = repo.observeSong(id).first()!!.tags
+        assertEquals(2, tags.size)
+        assertEquals(setOf("Recital", "gig"), tags.toSet())
+    }
+
+    @Test
+    fun setSongTags_replacesPreviousSet() = runTest {
+        val id = repo.createSong(
+            title = "Nocturne", composerArtist = "Chopin", instrument = "Piano", difficulty = 4,
+            tags = listOf("recital"),
+        )
+        repo.setSongTags(id, listOf("gig", "wedding"))
+        val tags = repo.observeSong(id).first()!!.tags
+        assertEquals(setOf("gig", "wedding"), tags.toSet())
+        assertTrue("recital" !in tags)
+    }
+
+    @Test
+    fun setSongTags_emptyList_clearsAllTags() = runTest {
+        val id = repo.createSong(
+            title = "Nocturne", composerArtist = "Chopin", instrument = "Piano", difficulty = 4,
+            tags = listOf("recital"),
+        )
+        repo.setSongTags(id, emptyList())
+        assertTrue(repo.observeSong(id).first()!!.tags.isEmpty())
+    }
+
+    @Test
+    fun setSongTags_doesNotAffectOtherSongsTags() = runTest {
+        val id1 = repo.createSong("A", "C", "Piano", 3, tags = listOf("recital"))
+        val id2 = repo.createSong("B", "C", "Piano", 3, tags = listOf("gig"))
+        repo.setSongTags(id1, listOf("wedding"))
+        assertEquals(listOf("wedding"), repo.observeSong(id1).first()!!.tags)
+        assertEquals(listOf("gig"), repo.observeSong(id2).first()!!.tags)
+    }
+
+    @Test
+    fun deleteSong_cascadeDeletesItsTagRows() = runTest {
+        val id = repo.createSong(
+            title = "Nocturne", composerArtist = "Chopin", instrument = "Piano", difficulty = 4,
+            tags = listOf("recital"),
+        )
+        repo.deleteSong(id)
+        assertTrue(repo.observeDistinctTags.first().isEmpty())
+    }
+
+    @Test
+    fun observeDistinctTags_dedupesAcrossSongsCaseInsensitively() = runTest {
+        repo.createSong("A", "C", "Piano", 3, tags = listOf("Recital"))
+        repo.createSong("B", "C", "Piano", 3, tags = listOf("recital", "gig"))
+        val distinct = repo.observeDistinctTags.first()
+        assertEquals(2, distinct.size)
+        assertTrue(distinct.any { it.equals("recital", ignoreCase = true) })
+        assertTrue(distinct.any { it.equals("gig", ignoreCase = true) })
+    }
+
+    @Test
+    fun observeDistinctTags_emptyWhenNoSongsTagged() = runTest {
+        repo.createSong("A", "C", "Piano", 3)
+        assertTrue(repo.observeDistinctTags.first().isEmpty())
     }
 }

@@ -13,4 +13,11 @@ data class ScheduledTaskSong(
     val allocatedMinutes: Int,
     /** Zero-based position within the task's song list. */
     val displayOrder: Int,
+    /**
+     * The [com.glissanki.domain.model.Section] this slot named (M37b), or null for a whole-song
+     * slot. During acquisition a song can have more than one [ScheduledTaskSong] row sharing the
+     * same [songId] within a single task — one per named section — each with its own
+     * [allocatedMinutes] share of the song's total slot.
+     */
+    val sectionId: String? = null,
 )

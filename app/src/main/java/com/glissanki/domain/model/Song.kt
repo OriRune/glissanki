@@ -36,4 +36,29 @@ data class Song(
      * explicitly; production code always stamps a real value at song creation.
      */
     val dateAdded: LocalDate = LocalDate.of(1970, 1, 1),
+    /**
+     * User-estimated minutes this song takes per practice session. Null means "unset" — the
+     * scheduler and edit screen fall back to [com.glissanki.domain.model.Settings.sessionLengthMinutes]
+     * at read time rather than backfilling existing rows on migration.
+     */
+    val estimatedDurationMinutes: Int? = null,
+    /** Free-form practice notes (M35b). Empty string when not set. */
+    val notes: String = "",
+    /** User-added reference links (M35b) — e.g. a performance video, a score, a tutorial. */
+    val referenceLinks: List<ReferenceLink> = emptyList(),
+    /**
+     * Lightweight free-form tags (M35c) — e.g. "recital", "sight-reading". Unlike [notes] and
+     * [referenceLinks], tags are **not** a `songs` column: they live in the `song_tags` junction
+     * table and are populated by [com.glissanki.data.repository.SongRepository]'s observe flows,
+     * not by [com.glissanki.data.mappers.SongEntity.toDomain]. Writes go through
+     * [com.glissanki.data.repository.SongRepository.setSongTags], never through `updateSong` —
+     * see that repository's KDoc for why.
+     */
+    val tags: List<String> = emptyList(),
+    /**
+     * User-set target tempo in BPM for this song (M38). Null means "unset" — mirrors
+     * [estimatedDurationMinutes]'s "null = unset, no backfill" pattern: existing rows simply
+     * start without a target tempo.
+     */
+    val targetTempoBpm: Int? = null,
 )

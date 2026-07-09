@@ -50,13 +50,16 @@ class DeveloperRepositoryTest {
         val songRepository = SongRepository(
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            songTagDao = db.songTagDao(),
+            database = db,
         )
         val practiceLogRepository = PracticeLogRepository(
             practiceLogDao = db.practiceLogDao(),
             songDao = db.songDao(),
             masteryHistoryDao = db.masteryHistoryDao(),
+            database = db,
         )
-        val scheduleRepository = ScheduleRepository(scheduledTaskDao = db.scheduledTaskDao())
+        val scheduleRepository = ScheduleRepository(scheduledTaskDao = db.scheduledTaskDao(), database = db)
 
         recalcCount = 0
         repo = DeveloperRepository(
@@ -97,7 +100,7 @@ class DeveloperRepositoryTest {
         val history = db.masteryHistoryDao().getAll()
         assertTrue("Expect practice logs", logs.isNotEmpty())
         assertTrue("Expect mastery history", history.isNotEmpty())
-        assertTrue("All logs reference sample- songs", logs.all { it.songId.startsWith("sample-") })
+        assertTrue("All logs reference sample- songs", logs.all { it.songId?.startsWith("sample-") == true })
     }
 
     @Test
@@ -182,6 +185,17 @@ class DeveloperRepositoryTest {
         repo.simulateMissedDays(3)
         // No active songs → nothing inserted, but no crash either.
         assertEquals(0, db.scheduledTaskDao().getAll().size)
+    }
+
+    /** M29, report §3.3: repeat calls used to throw SQLiteConstraintException on the deterministic IDs. */
+    @Test
+    fun simulateMissedDays_isIdempotent() = runTest {
+        repo.generateSampleRepertoire()
+        repo.simulateMissedDays(3)
+        val countAfterFirst = db.scheduledTaskDao().getAll().count { it.status == "MISSED" }
+        repo.simulateMissedDays(3)
+        val countAfterSecond = db.scheduledTaskDao().getAll().count { it.status == "MISSED" }
+        assertEquals("Second call should replace, not duplicate", countAfterFirst, countAfterSecond)
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.glissanki.domain.model.SessionRating
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -31,14 +32,16 @@ class StatsAggregatorTest {
 
     private fun log(
         id: String = "log-$nextId",
-        songId: String = "song-1",
+        songId: String? = "song-1",
         practiceDate: LocalDate = TODAY,
         durationMinutes: Int = 25,
+        completedAt: Instant = Instant.EPOCH,
+        achievedTempoBpm: Int? = null,
     ) = PracticeLog(
         id = id,
         songId = songId,
         startedAt = Instant.EPOCH,
-        completedAt = Instant.EPOCH,
+        completedAt = completedAt,
         practiceDate = practiceDate,
         durationMinutes = durationMinutes,
         rating = SessionRating.NORMAL,
@@ -49,6 +52,7 @@ class StatsAggregatorTest {
         scheduledTaskId = null,
         createdAt = Instant.EPOCH,
         updatedAt = Instant.EPOCH,
+        achievedTempoBpm = achievedTempoBpm,
     )
 
     private fun song(
@@ -164,6 +168,68 @@ class StatsAggregatorTest {
         assertEquals(0, buckets.last().totalMinutes)
     }
 
+    @Test
+    fun `weeklyBuckets song-less log-time-only session still counts toward the week's total`() {
+        val l = log(songId = null, practiceDate = TODAY, durationMinutes = 40)
+        val buckets = StatsAggregator.weeklyBuckets(listOf(l), TODAY)
+        assertEquals(40, buckets.last().totalMinutes)
+        assertEquals(1, buckets.last().sessionCount)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // dailyPracticeMinutes
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `dailyPracticeMinutes returns 90 all-zero buckets for empty log list`() {
+        val buckets = StatsAggregator.dailyPracticeMinutes(emptyList(), TODAY)
+        assertEquals(90, buckets.size)
+        assertTrue(buckets.all { it.minutes == 0 })
+    }
+
+    @Test
+    fun `dailyPracticeMinutes date range is oldest to newest inclusive of today`() {
+        val buckets = StatsAggregator.dailyPracticeMinutes(emptyList(), TODAY, days = 90)
+        assertEquals(TODAY.minusDays(89), buckets.first().date)
+        assertEquals(TODAY, buckets.last().date)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes single day with logs sums correctly and other days stay zero`() {
+        val l = log(practiceDate = TODAY, durationMinutes = 45)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l), TODAY)
+        assertEquals(45, buckets.last().minutes)
+        assertTrue(buckets.dropLast(1).all { it.minutes == 0 })
+    }
+
+    @Test
+    fun `dailyPracticeMinutes multiple logs on the same day sum correctly`() {
+        val l1 = log(id = "a", practiceDate = TODAY, durationMinutes = 20)
+        val l2 = log(id = "b", practiceDate = TODAY, durationMinutes = 25)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l1, l2), TODAY)
+        assertEquals(45, buckets.last().minutes)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes gap days between practiced days show zero`() {
+        val recent = log(id = "a", practiceDate = TODAY, durationMinutes = 10)
+        val threeDaysAgo = log(id = "b", practiceDate = TODAY.minusDays(3), durationMinutes = 30)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(recent, threeDaysAgo), TODAY)
+        assertEquals(10, buckets.last().minutes)
+        assertEquals(30, buckets[buckets.size - 1 - 3].minutes)
+        // The gap days (offsets 1 and 2 back from today) are zero.
+        assertEquals(0, buckets[buckets.size - 2].minutes)
+        assertEquals(0, buckets[buckets.size - 3].minutes)
+    }
+
+    @Test
+    fun `dailyPracticeMinutes log older than the window is excluded`() {
+        val oldDate = TODAY.minusDays(90) // exactly 90 days back — outside a 90-day inclusive window
+        val l = log(practiceDate = oldDate, durationMinutes = 60)
+        val buckets = StatsAggregator.dailyPracticeMinutes(listOf(l), TODAY)
+        assertTrue(buckets.all { it.minutes == 0 })
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // bySong
     // ─────────────────────────────────────────────────────────────────────────
@@ -209,6 +275,18 @@ class StatsAggregatorTest {
         assertEquals("Unknown song", result[0].title)
     }
 
+    @Test
+    fun `bySong excludes song-less log-time-only sessions`() {
+        val s1 = song("s1", "Song A")
+        val logs = listOf(
+            log(id = "a", songId = "s1", durationMinutes = 25),
+            log(id = "b", songId = null, durationMinutes = 60),
+        )
+        val result = StatsAggregator.bySong(logs, mapOf("s1" to s1))
+        assertEquals(1, result.size)
+        assertEquals(25, result[0].totalMinutes)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // byInstrument
     // ─────────────────────────────────────────────────────────────────────────
@@ -248,6 +326,19 @@ class StatsAggregatorTest {
         val logs = listOf(log(id = "a", songId = "s1", durationMinutes = 15))
         val result = StatsAggregator.byInstrument(logs, songs)
         assertEquals("Unknown", result[0].instrument)
+    }
+
+    @Test
+    fun `byInstrument excludes song-less log-time-only sessions`() {
+        val songs = mapOf("s1" to song("s1", "A", instrument = "Piano"))
+        val logs = listOf(
+            log(id = "a", songId = "s1", durationMinutes = 20),
+            log(id = "b", songId = null, durationMinutes = 60),
+        )
+        val result = StatsAggregator.byInstrument(logs, songs)
+        assertEquals(1, result.size)
+        assertEquals("Piano", result[0].instrument)
+        assertEquals(20, result[0].totalMinutes)
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -318,6 +409,207 @@ class StatsAggregatorTest {
                 MasteryLevel.FROM_MEMORY.level,  // appended current
             ),
             result[0].points,
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // tempoSparkline
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `tempoSparkline empty logs returns empty list`() {
+        assertTrue(StatsAggregator.tempoSparkline(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `tempoSparkline all-null-tempo logs returns empty list`() {
+        val logs = listOf(
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = null),
+            log(id = "b", completedAt = Instant.ofEpochSecond(2000), achievedTempoBpm = null),
+        )
+        assertTrue(StatsAggregator.tempoSparkline(logs).isEmpty())
+    }
+
+    @Test
+    fun `tempoSparkline single log with tempo produces one-point list`() {
+        val logs = listOf(
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = 90),
+        )
+        assertEquals(listOf(90), StatsAggregator.tempoSparkline(logs))
+    }
+
+    @Test
+    fun `tempoSparkline skips nulls and preserves oldest-to-newest order`() {
+        val logs = listOf(
+            log(id = "c", completedAt = Instant.ofEpochSecond(3000), achievedTempoBpm = 120), // newest
+            log(id = "a", completedAt = Instant.ofEpochSecond(1000), achievedTempoBpm = 80),   // oldest
+            log(id = "b", completedAt = Instant.ofEpochSecond(2000), achievedTempoBpm = null),  // skipped
+        )
+        assertEquals(listOf(80, 120), StatsAggregator.tempoSparkline(logs))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // tempoMilestoneReached (M38 tempo-milestone nudge)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `exact 3 consecutive hits at L3 fires`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `only 2 logs total does not fire`() {
+        val logs = List(2) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `3rd (oldest of the 3) is a miss does not fire`() {
+        val logs = listOf(
+            log(id = "newest", achievedTempoBpm = 100),
+            log(id = "middle", achievedTempoBpm = 95),
+            log(id = "oldest-of-3", achievedTempoBpm = 80), // below target — misses
+        )
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `dip in the middle of an otherwise-longer streak resets it`() {
+        // 5 logs newest-first: hit, hit, MISS, hit, hit. Naively checking "3 hits somewhere in the
+        // last N" would wrongly fire (there are 4 hits total); the correct "last 3 IN A ROW"
+        // check must fail because index 2 (part of the most recent 3) is a miss.
+        val logs = listOf(
+            log(id = "1", achievedTempoBpm = 100), // newest
+            log(id = "2", achievedTempoBpm = 95),
+            log(id = "3", achievedTempoBpm = null), // dip — missing tempo data
+            log(id = "4", achievedTempoBpm = 100),
+            log(id = "5", achievedTempoBpm = 100),  // oldest
+        )
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `4th-most-recent log missing the target still fires (streak just formed)`() {
+        val logs = listOf(
+            log(id = "1", achievedTempoBpm = 100),
+            log(id = "2", achievedTempoBpm = 100),
+            log(id = "3", achievedTempoBpm = 100),
+            log(id = "4", achievedTempoBpm = null), // 4th-most-recent doesn't also hit — genuinely new streak
+        )
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `4th-most-recent log also hitting target means streak already existed, does not re-fire`() {
+        // 5 logs newest-first, ALL hitting target: the last 3 alone would satisfy a naive check,
+        // but the streak was already 3+ long before this session (the 4th-most-recent log also
+        // hit), so this completion is a continuation of an existing streak, not the transition
+        // into one — must not re-fire (otherwise the snackbar would nag after every subsequent
+        // session for as long as the streak continues).
+        val logs = List(5) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `exactly 4 logs with the 4th also hitting does not re-fire`() {
+        // Same "already existed" case as above but with the minimum number of logs (4) needed to
+        // observe it, rather than 5 — the 4th-most-recent is examined even when it's the oldest
+        // log passed in at all.
+        val logs = List(4) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `wrong mastery level does not fire even with 3 tempo hits`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        for (level in MasteryLevel.entries) {
+            if (level == MasteryLevel.SLOW_WITH_REFERENCE) continue
+            assertFalse(
+                "Expected no fire at mastery level $level",
+                StatsAggregator.tempoMilestoneReached(
+                    recentLogsNewestFirst = logs,
+                    targetTempoBpm = 90,
+                    currentMasteryLevel = level,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `null targetTempoBpm never fires`() {
+        val logs = List(3) { log(achievedTempoBpm = 100) }
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = null,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `achieved tempo exactly at target counts as a hit`() {
+        val logs = List(3) { log(achievedTempoBpm = 90) }
+        assertTrue(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = logs,
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
+        )
+    }
+
+    @Test
+    fun `empty logs never fires`() {
+        assertFalse(
+            StatsAggregator.tempoMilestoneReached(
+                recentLogsNewestFirst = emptyList(),
+                targetTempoBpm = 90,
+                currentMasteryLevel = MasteryLevel.SLOW_WITH_REFERENCE,
+            )
         )
     }
 }

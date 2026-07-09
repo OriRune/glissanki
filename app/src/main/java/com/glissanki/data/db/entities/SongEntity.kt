@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.glissanki.domain.model.ReferenceLink
 
 @Entity(
     tableName = "songs",
@@ -58,4 +59,19 @@ data class SongEntity(
     /** ISO-8601 date string (e.g. "2026-07-02"). See [com.glissanki.domain.model.Song.dateAdded]. */
     @ColumnInfo(name = "date_added")
     val dateAdded: String = "1970-01-01",
+
+    @ColumnInfo(name = "estimated_duration_minutes")
+    val estimatedDurationMinutes: Int? = null,
+
+    /** Free-form practice notes (M35b). Empty string when not set. */
+    @ColumnInfo(name = "notes")
+    val notes: String = "",
+
+    /** User-added reference links (M35b), JSON-encoded via [com.glissanki.data.db.Converters]. */
+    @ColumnInfo(name = "reference_links")
+    val referenceLinks: List<ReferenceLink> = emptyList(),
+
+    /** User-set target tempo in BPM (M38). Null means "unset". See [com.glissanki.domain.model.Song.targetTempoBpm]. */
+    @ColumnInfo(name = "target_tempo_bpm")
+    val targetTempoBpm: Int? = null,
 )

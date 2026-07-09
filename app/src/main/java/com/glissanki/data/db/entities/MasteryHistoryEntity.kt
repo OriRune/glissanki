@@ -19,6 +19,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index("song_id"),
         Index("changed_at"),
+        // M29 (report §3.3): getByPracticeLogId queries this column directly.
+        Index("practice_log_id"),
     ],
 )
 data class MasteryHistoryEntity(

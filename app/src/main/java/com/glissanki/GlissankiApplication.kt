@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
  * - Creates all notification channels (idempotent; always required on minSdk 26+).
  * - Starts [ReminderScheduler] so WorkManager keeps the daily reminder in sync with
  *   the user's notification settings.
+ * - Starts [com.glissanki.work.BackupScheduler] (M40 step 4) so WorkManager keeps the
+ *   auto-backup periodic job in sync with the chosen destination folder and frequency.
  * - Watches [TimerController.phase] and starts [PracticeTimerService] whenever the
  *   timer transitions from IDLE to an active state (PREP / RUNNING / PAUSED). The
  *   service self-terminates when the phase returns to IDLE or reaches COMPLETED.
@@ -55,6 +57,9 @@ class GlissankiApplication : Application() {
 
         // Keep WorkManager daily reminder in sync with notification settings.
         container.reminderScheduler.start()
+
+        // Keep WorkManager auto-backup periodic job in sync with the chosen folder/frequency.
+        container.backupScheduler.start()
 
         // Initialise the gated logger from the persisted setting.
         container.applicationScope.launch {

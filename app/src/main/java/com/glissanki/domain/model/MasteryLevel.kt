@@ -10,7 +10,9 @@ enum class MasteryLevel(val level: Int, val label: String) {
     MAINTENANCE_ONLY(7, "Maintenance only");
 
     companion object {
+        /** Defaults to [NEW_UNFAMILIAR] for an out-of-range [level] (M29, report §3.3) — a
+         * corrupt row or hand-edited backup must degrade gracefully, not crash. */
         fun fromLevel(level: Int): MasteryLevel =
-            entries.first { it.level == level }
+            entries.firstOrNull { it.level == level } ?: NEW_UNFAMILIAR
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glissanki.domain.model.MasteryIndicatorStyle
 import com.glissanki.domain.model.MasteryLevel
+import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.ui.components.ConfirmDialog
 import com.glissanki.ui.components.MasteryLevelDot
 import com.glissanki.ui.components.SectionHeader
@@ -203,6 +204,29 @@ fun DeveloperToolsScreen(
                 DevStatRow("Practice logs", "${c.practiceLogs}")
                 DevStatRow("Mastery history", "${c.masteryHistory}")
                 DevStatRow("Scheduled tasks", "${c.scheduledTasks} (${c.taskSongs} task-songs)")
+            }
+
+            DevDivider()
+
+            // ── Scheduling engine (M33 A/B) ───────────────────────────────────
+            SectionHeader("Scheduling engine")
+            SchedulerEngine.entries.forEach { engine ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = settings.schedulerEngine == engine,
+                        onClick = { viewModel.setSchedulerEngine(engine) },
+                    )
+                    Text(
+                        text = engine.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             DevDivider()

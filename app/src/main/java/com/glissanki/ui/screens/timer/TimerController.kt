@@ -1,31 +1,42 @@
 package com.glissanki.ui.screens.timer
 
+import com.glissanki.R
 import com.glissanki.data.repository.ScheduleRepository
+import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
-import com.glissanki.domain.model.MasteryLevel
 import com.glissanki.domain.model.ScheduledTask
-import com.glissanki.domain.model.SessionRating
+import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
 import com.glissanki.domain.timer.NoOpTimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.NoOpTimerStatePersistence
 import com.glissanki.domain.timer.SavedTimerState
 import com.glissanki.domain.timer.TimerCompletionAlarmScheduler
 import com.glissanki.domain.timer.TimerStatePersistence
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
+import com.glissanki.domain.usecase.TempoMilestoneCrossing
+import com.glissanki.ui.common.ActionSnackbar
+import com.glissanki.ui.common.ActionableSnackbarEvents
+import com.glissanki.media.RecordingManager
+import com.glissanki.ui.common.applyTempoMilestoneCrossing
+import com.glissanki.ui.common.resolveTempoMilestoneLabel
+import com.glissanki.ui.components.CompletionForm
+import com.glissanki.ui.components.CompletionRecordingActions
+import com.glissanki.ui.components.UnscheduledLogForm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -36,6 +47,15 @@ enum class TimerPhase { IDLE, PREP, RUNNING, PAUSED, COMPLETED }
 
 private const val PREP_SECONDS = 15
 private const val TICK_INTERVAL_MS = 250L
+
+/** Combined snapshot used to drive [TimerController.completionForm]'s open/dismiss (M37c: added
+ * [sectionsBySong] alongside the pre-existing phase/task/songsById triple). */
+private data class CompletionSnapshot(
+    val phase: TimerPhase,
+    val task: ScheduledTask?,
+    val songsById: Map<String, Song>,
+    val sectionsBySong: Map<String, List<Section>>,
+)
 
 /**
  * App-scoped singleton that owns all practice timer state.
@@ -79,6 +99,9 @@ class TimerController(
     private val songRepository: SongRepository,
     private val settingsRepository: SettingsRepository,
     private val completePracticeSession: CompletePracticeSessionUseCase,
+    /** M37c — null in tests/callers that predate sections; empty map falls back safely, same
+     * precedent as [com.glissanki.domain.usecase.RecalculateTodayScheduleUseCase]. */
+    private val sectionRepository: SectionRepository? = null,
     /** Persistence for cross-process survival. No-op in JVM tests. */
     private val persistence: TimerStatePersistence = NoOpTimerStatePersistence,
     /** AlarmManager-backed completion backstop (M22). No-op in JVM tests. */
@@ -87,6 +110,12 @@ class TimerController(
     internal val clock: () -> Long = { System.currentTimeMillis() },
     /** Coroutine scope for the ticker and init work. Defaults to an app-lifetime scope. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    /**
+     * M40 Step 7 — captures/plays back [completionForm]'s recordings. Null in JVM tests (no
+     * Android MediaRecorder there), matching [sectionRepository]'s nullable-in-tests precedent;
+     * every recording action below is a no-op when null.
+     */
+    private val recordingManager: RecordingManager? = null,
 ) {
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -123,6 +152,15 @@ class TimerController(
         initialValue = Settings.DEFAULT,
     )
 
+    /** Active sections per song (M37c) — feeds [completionForm] so a section-targeted slot's
+     * mastery dropdown seeds from the section's own current level, not the song's. */
+    val sectionsBySong: StateFlow<Map<String, List<Section>>> =
+        (sectionRepository?.observeActiveSectionsBySong() ?: flowOf(emptyMap())).stateIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap(),
+        )
+
     // ─────────────────────────────────────────────────────────────────────────
     // Timer state
     // ─────────────────────────────────────────────────────────────────────────
@@ -147,6 +185,31 @@ class TimerController(
     val selectedDurationMinutes: StateFlow<Int> = _selectedDurationMinutes.asStateFlow()
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Completion dialog state (report §1.2, §4.1) — see [CompletionForm]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    val completionForm = CompletionForm()
+
+    /** Song-less "log time only" logging is supported (report §4.3 item 7) — see [UnscheduledLogForm]. */
+    val unscheduledLogForm = UnscheduledLogForm()
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tempo-milestone nudge (M38) — see TodayViewModel.tempoMilestoneEvents kdoc for why this is
+    // its own channel. TimerController didn't previously own any snackbar bus of its own (unlike
+    // TodayViewModel/its actionSnackbar) — this is the first Timer-tab-completion suggestion, so
+    // it's added here rather than plumbed back to a caller that doesn't have one either.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private val tempoMilestoneSnackbar = ActionableSnackbarEvents()
+
+    /** One-shot actionable Snackbar messages (M38 — "move to L4?" tempo-milestone nudge). */
+    val tempoMilestoneEvents: Flow<ActionSnackbar> get() = tempoMilestoneSnackbar.events
+
+    /** The crossing [tempoMilestoneEvents]'s most recently emitted event refers to, consumed (and
+     * cleared) by [onTempoMilestoneActionPerformed]. */
+    private var pendingTempoMilestoneCrossing: TempoMilestoneCrossing? = null
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Init — seed duration from settings; restore any persisted timer state
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -154,6 +217,45 @@ class TimerController(
         scope.launch {
             _selectedDurationMinutes.value = settingsRepository.settings.first().sessionLengthMinutes
             restorePersistedState()
+        }
+        // Opens [completionForm] once a scheduled COMPLETED session's songs have loaded — this
+        // is the §1.2 fix for the process-death race, where `phase` can flip to COMPLETED via
+        // [restorePersistedState] before [songsById] has emitted anything but the empty initial
+        // value. Re-collects on every songsById update, so a slow-loading song retries the open
+        // rather than falling back to a default mastery level. Closes the form outside COMPLETED
+        // so a cancel/dismiss/re-stage is always reflected.
+        scope.launch {
+            combine(phase, task, songsById, sectionsBySong, ::CompletionSnapshot)
+                .collect { snapshot ->
+                    val (p, t, songs, sections) = snapshot
+                    if (p == TimerPhase.COMPLETED && t != null) {
+                        if (completionForm.state.value == null) completionForm.open(t, songs, sections)
+                    } else {
+                        completionForm.dismiss()
+                    }
+                }
+        }
+        // Opens [unscheduledLogForm] for standalone completions (task == null), same
+        // wait-for-data treatment as completionForm above so a slow-loading repertoire retries
+        // rather than defaulting to "log time only" purely from load timing.
+        scope.launch {
+            combine(phase, task, activeSongs) { p, t, songs -> Triple(p, t, songs) }
+                .collect { (p, t, songs) ->
+                    if (p == TimerPhase.COMPLETED && t == null) {
+                        if (unscheduledLogForm.state.value == null) {
+                            val selectedId = _selectedSongId.value
+                            val ordered = if (selectedId != null) {
+                                val selected = songs.firstOrNull { it.id == selectedId }
+                                listOfNotNull(selected) + songs.filter { it.id != selectedId }
+                            } else {
+                                songs
+                            }
+                            unscheduledLogForm.open(ordered, _selectedDurationMinutes.value, selectedId)
+                        }
+                    } else {
+                        unscheduledLogForm.dismiss()
+                    }
+                }
         }
     }
 
@@ -219,16 +321,21 @@ class TimerController(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Loads and stages a scheduled task identified by [taskId] for today.
+     * Loads and stages a scheduled task identified by [taskId] for [date].
+     *
+     * [date] is passed in by the caller (rather than read from [LocalDate.now] here) so it
+     * matches whatever date the caller's own task list is showing — important across a
+     * midnight rollover, where a live `now()` read here could resolve a different date than
+     * the list the user staged the task from (report §4.2).
      *
      * No-op if the timer is not IDLE — call [cancel] first to discard an active session.
      * The staged task is cleared by [resetToIdle] (which runs on cancel / completion /
      * dismissal), returning the controller to standalone mode for the next session.
      */
-    fun stageTask(taskId: String) {
+    fun stageTask(taskId: String, date: LocalDate) {
         if (_phase.value != TimerPhase.IDLE) return
         scope.launch {
-            _task.value = scheduleRepository.getTasksForDate(LocalDate.now())
+            _task.value = scheduleRepository.getTasksForDate(date)
                 .firstOrNull { it.id == taskId }
         }
     }
@@ -288,46 +395,113 @@ class TimerController(
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Completes a scheduled session: delegates to [CompletePracticeSessionUseCase.completeScheduled]
-     * then resets to IDLE. Only valid when [task] is non-null and phase is COMPLETED.
+     * Completes the scheduled session currently open in [completionForm]: delegates to
+     * [CompletePracticeSessionUseCase.completeScheduled] then resets to IDLE. Only valid when
+     * [completionForm] is open (phase COMPLETED, task non-null, songs loaded).
      */
-    fun completeScheduled(completions: List<SongCompletionInput>) {
-        val t = _task.value ?: return
+    fun completeScheduled() {
+        val t = completionForm.currentTask() ?: return
+        val completions = completionForm.toInputs()
+        recordingManager?.stopRecording()
+        recordingManager?.stopPlayback()
         scope.launch {
-            completePracticeSession.completeScheduled(t, completions)
+            val crossings = completePracticeSession.completeScheduled(t, completions)
             resetToIdle()
+            emitTempoMilestoneSnackbar(crossings)
         }
     }
 
     /**
-     * Logs an unscheduled session for standalone mode: delegates to
-     * [CompletePracticeSessionUseCase.logUnscheduled] then resets to IDLE.
+     * Surfaces the first M38 tempo-milestone [crossings] entry (if any) as an actionable
+     * suggestion snackbar — mirrors [com.glissanki.ui.screens.today.TodayViewModel]'s own
+     * `emitTempoMilestoneSnackbar`. Only the first (one snackbar at a time); no-ops if the
+     * crossing's song/section can no longer be resolved to a label.
      */
-    fun logUnscheduled(
-        songId: String,
-        durationMinutes: Int,
-        rating: SessionRating,
-        notes: String,
-        masteryLevelAfter: MasteryLevel,
-        needsMoreFrequentPractice: Boolean,
-    ) {
+    private fun emitTempoMilestoneSnackbar(crossings: List<TempoMilestoneCrossing>) {
+        val crossing = crossings.firstOrNull() ?: return
+        val label = resolveTempoMilestoneLabel(crossing, songsById.value, sectionsBySong.value) ?: return
+        pendingTempoMilestoneCrossing = crossing
+        tempoMilestoneSnackbar.tryEmit(
+            ActionSnackbar(
+                messageResId = R.string.today_tempo_milestone_snackbar,
+                actionResId = R.string.today_tempo_milestone_action,
+                messageArgs = listOf(label),
+            )
+        )
+    }
+
+    /**
+     * Applies the mastery bump [emitTempoMilestoneSnackbar]'s last-emitted event suggested — only
+     * called when the user taps the snackbar's action button (suggest, never auto-apply). No-op
+     * if there's no pending crossing.
+     */
+    fun onTempoMilestoneActionPerformed() {
+        val crossing = pendingTempoMilestoneCrossing ?: return
+        pendingTempoMilestoneCrossing = null
         scope.launch {
-            completePracticeSession.logUnscheduled(
-                songId = songId,
-                durationMinutes = durationMinutes,
-                rating = rating,
-                notes = notes,
+            applyTempoMilestoneCrossing(crossing, songRepository, sectionRepository)
+        }
+    }
+
+    /**
+     * Logs the session currently open in [unscheduledLogForm] for standalone mode: delegates to
+     * [CompletePracticeSessionUseCase.logUnscheduled] then resets to IDLE. `songId` is null for
+     * a song-less "log time only" session (report §4.3 item 7). Also surfaces the M38
+     * tempo-milestone nudge via [emitTempoMilestoneSnackbar], mirroring [completeScheduled].
+     */
+    fun confirmLogUnscheduled() {
+        val s = unscheduledLogForm.state.value ?: return
+        scope.launch {
+            val crossings = completePracticeSession.logUnscheduled(
+                songId = s.selectedSongId,
+                durationMinutes = s.durationMinutes,
+                rating = s.rating,
+                notes = s.notes,
                 date = LocalDate.now(),
-                masteryLevelAfter = masteryLevelAfter,
-                needsMoreFrequentPractice = needsMoreFrequentPractice,
+                masteryLevelAfter = s.mastery,
+                needsMoreFrequentPractice = s.needsMoreFrequentPractice,
+                achievedTempoBpm = s.achievedTempoBpm,
             )
             resetToIdle()
+            emitTempoMilestoneSnackbar(crossings)
         }
     }
 
     /** Dismisses the completion popup without writing a log. Resets to IDLE. */
     fun dismissCompletion() {
+        // Cleans up any recording(s) captured this session BEFORE resetToIdle clears the task
+        // (which asynchronously dismisses [completionForm] via the reactive collector in [init])
+        // — see [CompletionRecordingActions.dismiss]'s kdoc for why this matters (M40 Step 7).
+        recordingManager?.let { rm ->
+            completionForm.recordingIdsWithRecordings().forEach { rm.deleteRecording(it) }
+            rm.stopRecording()
+            rm.stopPlayback()
+        }
         resetToIdle()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Completion-dialog recording controls (M40 Step 7) — see [CompletionRecordingActions]
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.start(completionForm, it, songId, sectionId) }
+    }
+
+    fun stopRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.stop(completionForm, it, songId, sectionId) }
+    }
+
+    fun playRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.play(completionForm, it, songId, sectionId) }
+    }
+
+    fun stopRecordingPlayback(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.stopPlayback(completionForm, it, songId, sectionId) }
+    }
+
+    fun deleteRecording(songId: String, sectionId: String?) {
+        recordingManager?.let { CompletionRecordingActions.delete(completionForm, it, songId, sectionId) }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

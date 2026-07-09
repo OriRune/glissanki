@@ -4,19 +4,18 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.glissanki.GlissankiApplication
 import com.glissanki.data.repository.DbCounts
 import com.glissanki.data.repository.DeveloperRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.MasteryIndicatorStyle
+import com.glissanki.domain.model.SchedulerEngine
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.scheduler.SongPriorityScore
+import com.glissanki.ui.util.glissankiViewModelFactory
 import com.glissanki.util.DebugLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel for [DeveloperToolsScreen].
@@ -121,6 +121,13 @@ class DeveloperViewModel(
         }
     }
 
+    /** Switches the live scheduling engine (M33 A/B toggle). */
+    fun setSchedulerEngine(engine: SchedulerEngine) {
+        viewModelScope.launch {
+            settingsRepository.setSchedulerEngine(engine)
+        }
+    }
+
     fun setDebugLogging(enabled: Boolean) {
         DebugLog.enabled = enabled
         viewModelScope.launch {
@@ -135,10 +142,12 @@ class DeveloperViewModel(
                 val snapshot = devRepository.buildDebugSnapshot()
                 DebugLog.d("DeveloperViewModel", "Debug snapshot:\n$snapshot")
                 android.util.Log.i("GlissankiDebug", snapshot)
-                val cr = getApplication<Application>().contentResolver
-                cr.openOutputStream(uri)?.use { out ->
-                    out.write(snapshot.toByteArray(Charsets.UTF_8))
-                } ?: error("Cannot open output stream for URI: $uri")
+                withContext(Dispatchers.IO) {
+                    val cr = getApplication<Application>().contentResolver
+                    cr.openOutputStream(uri)?.use { out ->
+                        out.write(snapshot.toByteArray(Charsets.UTF_8))
+                    } ?: error("Cannot open output stream for URI: $uri")
+                }
             }.onSuccess {
                 _actionState.value = ActionState.Success("Debug data exported.")
             }.onFailure { e ->
@@ -214,16 +223,13 @@ class DeveloperViewModel(
     // ─────────────────────────────────────────────────────────────────────────
 
     companion object {
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[APPLICATION_KEY] as GlissankiApplication
-                DeveloperViewModel(
-                    application = app,
-                    devRepository = app.container.developerRepository,
-                    settingsRepository = app.container.settingsRepository,
-                    songRepository = app.container.songRepository,
-                )
-            }
+        val Factory: ViewModelProvider.Factory = glissankiViewModelFactory { app ->
+            DeveloperViewModel(
+                application = app,
+                devRepository = app.container.developerRepository,
+                settingsRepository = app.container.settingsRepository,
+                songRepository = app.container.songRepository,
+            )
         }
     }
 }

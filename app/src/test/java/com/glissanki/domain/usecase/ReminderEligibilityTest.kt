@@ -11,7 +11,8 @@ import java.time.LocalDate
  * JVM unit tests for [ReminderEligibility] top-level functions [isVacationDay] and [shouldRemind].
  *
  * All dates use Monday 2026-06-22 as the reference "today". Practice days default to all seven
- * weekdays unless overridden. Vacation dates are "yyyy-MM-dd" ISO strings.
+ * weekdays unless overridden. Vacation dates are [LocalDate]s (M30, report §6 — parsing now
+ * happens once at the [com.glissanki.data.settings.SettingsRepository] read boundary, not here).
  */
 class ReminderEligibilityTest {
 
@@ -23,8 +24,8 @@ class ReminderEligibilityTest {
             notificationsEnabled: Boolean = true,
             practiceDays: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
             vacationModeEnabled: Boolean = false,
-            vacationStartDate: String? = null,
-            vacationEndDate: String? = null,
+            vacationStartDate: LocalDate? = null,
+            vacationEndDate: LocalDate? = null,
         ) = Settings.DEFAULT.copy(
             notificationsEnabled = notificationsEnabled,
             practiceDays = practiceDays,
@@ -41,8 +42,8 @@ class ReminderEligibilityTest {
     @Test fun `isVacationDay false when vacation mode disabled`() {
         val s = settings(
             vacationModeEnabled = false,
-            vacationStartDate = "2026-06-20",
-            vacationEndDate = "2026-06-25",
+            vacationStartDate = LocalDate.of(2026, 6, 20),
+            vacationEndDate = LocalDate.of(2026, 6, 25),
         )
         assertFalse(isVacationDay(MONDAY, s))
     }
@@ -53,50 +54,45 @@ class ReminderEligibilityTest {
     }
 
     @Test fun `isVacationDay false when start null`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = null, vacationEndDate = "2026-06-25")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = null, vacationEndDate = LocalDate.of(2026, 6, 25))
         assertFalse(isVacationDay(MONDAY, s))
     }
 
     @Test fun `isVacationDay false when end null`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-20", vacationEndDate = null)
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 20), vacationEndDate = null)
         assertFalse(isVacationDay(MONDAY, s))
     }
 
     @Test fun `isVacationDay false when date is before window`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-23", vacationEndDate = "2026-06-27")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 23), vacationEndDate = LocalDate.of(2026, 6, 27))
         assertFalse(isVacationDay(MONDAY, s)) // MONDAY = 2026-06-22, before start 06-23
     }
 
     @Test fun `isVacationDay false when date is after window`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-18", vacationEndDate = "2026-06-21")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 18), vacationEndDate = LocalDate.of(2026, 6, 21))
         assertFalse(isVacationDay(MONDAY, s)) // MONDAY = 2026-06-22, after end 06-21
     }
 
     @Test fun `isVacationDay true when date is on start boundary`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-22", vacationEndDate = "2026-06-25")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 22), vacationEndDate = LocalDate.of(2026, 6, 25))
         assertTrue(isVacationDay(MONDAY, s))
     }
 
     @Test fun `isVacationDay true when date is on end boundary`() {
         val endDate = LocalDate.of(2026, 6, 27)
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-25", vacationEndDate = "2026-06-27")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 25), vacationEndDate = LocalDate.of(2026, 6, 27))
         assertTrue(isVacationDay(endDate, s))
     }
 
     @Test fun `isVacationDay true when date is inside window`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-20", vacationEndDate = "2026-06-25")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 20), vacationEndDate = LocalDate.of(2026, 6, 25))
         assertTrue(isVacationDay(MONDAY, s))
-    }
-
-    @Test fun `isVacationDay false for malformed date string`() {
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "not-a-date", vacationEndDate = "2026-06-25")
-        assertFalse(isVacationDay(MONDAY, s))
     }
 
     @Test fun `isVacationDay reversed window is normalized instead of failing open`() {
         // M21 regression (report §2.1 item 5): start/end swapped must still register as
         // vacation for the inclusive span, not silently match no day at all.
-        val s = settings(vacationModeEnabled = true, vacationStartDate = "2026-06-25", vacationEndDate = "2026-06-20")
+        val s = settings(vacationModeEnabled = true, vacationStartDate = LocalDate.of(2026, 6, 25), vacationEndDate = LocalDate.of(2026, 6, 20))
         assertTrue(isVacationDay(MONDAY, s)) // MONDAY = 2026-06-22, inside the normalized 06-20..06-25 span
     }
 
@@ -122,8 +118,8 @@ class ReminderEligibilityTest {
         val s = settings(
             notificationsEnabled = true,
             vacationModeEnabled = true,
-            vacationStartDate = "2026-06-20",
-            vacationEndDate = "2026-06-25",
+            vacationStartDate = LocalDate.of(2026, 6, 20),
+            vacationEndDate = LocalDate.of(2026, 6, 25),
         )
         assertFalse(shouldRemind(MONDAY, s))
     }
@@ -144,8 +140,8 @@ class ReminderEligibilityTest {
             notificationsEnabled = true,
             practiceDays = DayOfWeek.entries.toSet(),
             vacationModeEnabled = true,
-            vacationStartDate = "2026-06-22",
-            vacationEndDate = "2026-06-28",
+            vacationStartDate = LocalDate.of(2026, 6, 22),
+            vacationEndDate = LocalDate.of(2026, 6, 28),
         )
         assertFalse(shouldRemind(MONDAY, s))
     }
@@ -154,8 +150,8 @@ class ReminderEligibilityTest {
         val s = settings(
             notificationsEnabled = true,
             vacationModeEnabled = false,
-            vacationStartDate = "2026-06-20",
-            vacationEndDate = "2026-06-25",
+            vacationStartDate = LocalDate.of(2026, 6, 20),
+            vacationEndDate = LocalDate.of(2026, 6, 25),
         )
         // Vacation mode is off — dates are ignored.
         assertTrue(shouldRemind(MONDAY, s))

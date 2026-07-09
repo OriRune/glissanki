@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,141 +18,166 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import com.glissanki.R
 import com.glissanki.domain.model.MasteryLevel
-import com.glissanki.ui.theme.Spacing
-import com.glissanki.domain.model.ScheduledTask
 import com.glissanki.domain.model.SessionRating
-import com.glissanki.domain.model.Song
-import com.glissanki.domain.model.SongCompletionInput
+import com.glissanki.ui.theme.Spacing
 
 /**
  * Session completion dialog — per-song rating, notes, mastery level, and NMFP toggle.
  *
- * Single-song tasks render one set of fields with a "How did it go?" subheading.
- * Grouped tasks (multiple songs) render a labeled section per song separated by dividers,
- * so each song gets independent feedback before a single "Complete" confirm.
+ * Stateless: all field state lives in the caller's [CompletionForm], which is what makes this
+ * dialog rotation- and process-death-safe (report §1.2, §4.1) — [CompletionForm.open] refuses to
+ * seed a slot until the real song data has loaded, so this composable never has to fall back to
+ * a default mastery level.
  *
- * State for each song slot is seeded from the song's current mastery level and NMFP value,
- * so leaving the mastery dropdown unchanged records `masteryLevelAfter == masteryLevelBefore`
- * (no history entry created) — matching the "Mastery level: unchanged" default in the roadmap.
+ * Single-song tasks render one set of fields with a "How did it go?" subheading. Grouped tasks
+ * (multiple songs) render a labeled section per song separated by dividers, so each song gets
+ * independent feedback before a single "Complete" confirm.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CompletionDialog(
-    task: ScheduledTask,
-    songsById: Map<String, Song>,
-    onConfirm: (List<SongCompletionInput>) -> Unit,
+    state: CompletionForm.CompletionFormState,
+    onRatingChange: (songId: String, sectionId: String?, SessionRating) -> Unit,
+    onNotesChange: (songId: String, sectionId: String?, String) -> Unit,
+    onMasteryChange: (songId: String, sectionId: String?, MasteryLevel) -> Unit,
+    onNeedsMoreFrequentPracticeChange: (songId: String, sectionId: String?, Boolean) -> Unit,
+    onAchievedTempoChange: (songId: String, sectionId: String?, Int?) -> Unit,
+    onStartRecording: (songId: String, sectionId: String?) -> Unit,
+    onStopRecording: (songId: String, sectionId: String?) -> Unit,
+    onPlayRecording: (songId: String, sectionId: String?) -> Unit,
+    onStopPlayback: (songId: String, sectionId: String?) -> Unit,
+    onDeleteRecording: (songId: String, sectionId: String?) -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Per-song mutable state, seeded from current song values
-    val ratings = remember {
-        mutableStateMapOf<String, SessionRating>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = SessionRating.NORMAL }
-        }
-    }
-    val notesBySlot = remember {
-        mutableStateMapOf<String, String>().also { map ->
-            task.songs.forEach { slot -> map[slot.songId] = "" }
-        }
-    }
-    val masteries = remember {
-        mutableStateMapOf<String, MasteryLevel>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.masteryLevel ?: MasteryLevel.NEW_UNFAMILIAR
-            }
-        }
-    }
-    val nmfpBySlot = remember {
-        mutableStateMapOf<String, Boolean>().also { map ->
-            task.songs.forEach { slot ->
-                map[slot.songId] = songsById[slot.songId]?.needsMoreFrequentPractice ?: false
-            }
-        }
-    }
-
-    val songTitles = task.songs
-        .mapNotNull { songsById[it.songId]?.title }
-        .joinToString(", ")
-        .ifBlank { "Unknown song" }
-    val isGrouped = task.songs.size > 1
+    val unknownSongLabel = stringResource(R.string.completion_dialog_unknown_song)
+    val songTitles = state.slots.joinToString(", ") { it.title }.ifBlank { unknownSongLabel }
+    val isGrouped = state.slots.size > 1
+    val needsMoreFrequentPracticeLabel =
+        stringResource(R.string.completion_dialog_needs_more_frequent_practice)
+    val notesLabel = stringResource(R.string.completion_dialog_notes_label)
+    val achievedTempoLabel = stringResource(R.string.completion_dialog_achieved_tempo_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Complete: $songTitles") },
+        title = { Text(stringResource(R.string.completion_dialog_title_format, songTitles)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 if (!isGrouped) {
-                    Text(text = "How did it go?", style = MaterialTheme.typography.bodyMedium)
-                }
-                task.songs.forEachIndexed { index, slot ->
-                    if (isGrouped) {
-                        if (index > 0) HorizontalDivider()
-                        Text(
-                            text = songsById[slot.songId]?.title ?: "Unknown song",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = Spacing.xs),
-                        )
-                    }
-                    MasteryLevelDropdown(
-                        selected = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                        onSelect = { masteries[slot.songId] = it },
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        text = stringResource(R.string.completion_dialog_how_did_it_go),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    val slotRating = ratings[slot.songId] ?: SessionRating.NORMAL
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SessionRating.entries.forEachIndexed { i, r ->
-                            SegmentedButton(
-                                selected = slotRating == r,
-                                onClick = { ratings[slot.songId] = r },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = i,
-                                    count = SessionRating.entries.size,
-                                ),
-                                label = { Text(r.label()) },
+                }
+                // NMFP is song-level, not per-section (there is no Section counterpart) — a
+                // section-split task (M37c) has multiple slots sharing one songId, so the toggle
+                // is rendered once per songId group rather than once per slot like the genuinely
+                // per-section rating/mastery/notes fields below. Grouping preserves slot order
+                // (groupBy returns a LinkedHashMap), so divider placement is unaffected.
+                var renderIndex = 0
+                state.slots.groupBy { it.songId }.forEach { (songId, songSlots) ->
+                    songSlots.forEach { slot ->
+                        key(slot.songId, slot.sectionId) {
+                            if (isGrouped) {
+                                if (renderIndex > 0) HorizontalDivider()
+                                Text(
+                                    text = if (slot.sectionName != null) {
+                                        "${slot.title} (${slot.sectionName})"
+                                    } else {
+                                        slot.title
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(vertical = Spacing.xs),
+                                )
+                            }
+                            MasteryLevelDropdown(
+                                selected = slot.mastery,
+                                onSelect = { onMasteryChange(slot.songId, slot.sectionId, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                SessionRating.entries.forEachIndexed { i, r ->
+                                    SegmentedButton(
+                                        selected = slot.rating == r,
+                                        onClick = { onRatingChange(slot.songId, slot.sectionId, r) },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = i,
+                                            count = SessionRating.entries.size,
+                                        ),
+                                        label = { Text(r.label()) },
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = slot.notes,
+                                onValueChange = { onNotesChange(slot.songId, slot.sectionId, it) },
+                                label = { Text(notesLabel) },
+                                colors = glissankiTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 3,
+                            )
+                            // Optional (M38); blank input means "not recorded" (null), non-digit
+                            // characters are filtered out rather than rejecting the whole edit —
+                            // matches the target-tempo fields' validation pattern exactly.
+                            OutlinedTextField(
+                                value = slot.achievedTempoBpm?.toString() ?: "",
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    onAchievedTempoChange(
+                                        slot.songId,
+                                        slot.sectionId,
+                                        if (digits.isBlank()) null else digits.toIntOrNull(),
+                                    )
+                                },
+                                label = { Text(achievedTempoLabel) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                colors = glissankiTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            // Record/Stop/Play/Delete cluster (M40 Step 7) — per slot, since two
+                            // sections of the same song can each carry their own recording.
+                            RecordingControlRow(
+                                isRecording = slot.isRecording,
+                                hasRecording = slot.hasRecording,
+                                isPlaying = slot.isPlaying,
+                                onStartRecording = { onStartRecording(slot.songId, slot.sectionId) },
+                                onStopRecording = { onStopRecording(slot.songId, slot.sectionId) },
+                                onPlayRecording = { onPlayRecording(slot.songId, slot.sectionId) },
+                                onStopPlayback = { onStopPlayback(slot.songId, slot.sectionId) },
+                                onDeleteRecording = { onDeleteRecording(slot.songId, slot.sectionId) },
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
+                        renderIndex++
                     }
-                    SwitchRow(
-                        label = "Needs more frequent practice",
-                        checked = nmfpBySlot[slot.songId] ?: false,
-                        onCheckedChange = { nmfpBySlot[slot.songId] = it },
-                    )
-                    OutlinedTextField(
-                        value = notesBySlot[slot.songId] ?: "",
-                        onValueChange = { notesBySlot[slot.songId] = it },
-                        label = { Text("Notes") },
-                        colors = glissankiTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                    )
+                    key(songId) {
+                        SwitchRow(
+                            label = needsMoreFrequentPracticeLabel,
+                            checked = songSlots.first().needsMoreFrequentPractice,
+                            onCheckedChange = {
+                                onNeedsMoreFrequentPracticeChange(songId, songSlots.first().sectionId, it)
+                            },
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    val completions = task.songs.map { slot ->
-                        SongCompletionInput(
-                            songId = slot.songId,
-                            rating = ratings[slot.songId] ?: SessionRating.NORMAL,
-                            notes = notesBySlot[slot.songId] ?: "",
-                            masteryLevelAfter = masteries[slot.songId] ?: MasteryLevel.NEW_UNFAMILIAR,
-                            needsMoreFrequentPractice = nmfpBySlot[slot.songId] ?: false,
-                        )
-                    }
-                    onConfirm(completions)
-                }
-            ) { Text("Complete") }
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.completion_dialog_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.completion_dialog_cancel)) }
         },
     )
 }

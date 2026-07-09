@@ -27,6 +27,7 @@ import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RestTokenLogic
+import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.domain.usecase.TempoMilestoneCrossing
 import com.glissanki.ui.common.ActionSnackbar
@@ -95,6 +96,8 @@ class TodayViewModel(
     private val markPracticedRequestBus: MarkPracticedRequestBus,
     /** M40 Step 7 — captures/plays back the completion and edit-log dialogs' recordings. */
     private val recordingManager: RecordingManager,
+    /** M41 Step 1 — requests a recalc on midnight rollover while the screen is open. */
+    private val scheduleRecalculator: ScheduleRecalculator,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -139,6 +142,9 @@ class TodayViewModel(
                 val nextMidnight = now.toLocalDate().plusDays(1).atTime(LocalTime.MIDNIGHT)
                 delay(ChronoUnit.MILLIS.between(now, nextMidnight))
                 _today.value = LocalDate.now()
+                // M41 step 1: also covers an app left open across midnight -- otherwise today's
+                // SCHEDULED tasks would only repopulate on the next data write.
+                scheduleRecalculator.request("midnight")
             }
         }
     }
@@ -859,6 +865,7 @@ class TodayViewModel(
                 sectionRepository = app.container.sectionRepository,
                 markPracticedRequestBus = app.container.markPracticedRequestBus,
                 recordingManager = app.container.recordingManager,
+                scheduleRecalculator = app.container.scheduleRecalculator,
             )
         }
     }

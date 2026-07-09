@@ -363,6 +363,12 @@
     <string name="timer_metronome_beats_label">Beats per measure</string>
     <string name="timer_metronome_beat_content_description">Beat %1$d of %2$d</string>
 
+    <!-- Timer screen — metronome manual tempo entry (M41 step 7) -->
+    <string name="timer_metronome_bpm_edit">Set tempo</string>
+    <string name="timer_metronome_bpm_edit_title">Tempo (BPM)</string>
+    <string name="timer_metronome_bpm_range_hint">30–250 BPM</string>
+    <string name="timer_metronome_bpm_confirm">Set</string>
+
     <!-- Scheduling screen -->
     <string name="scheduling_title">Schedule</string>
     <string name="scheduling_week_of">Week of %1$s</string>

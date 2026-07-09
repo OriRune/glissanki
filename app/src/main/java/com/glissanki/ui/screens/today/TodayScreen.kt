@@ -641,6 +641,10 @@ private fun PastOrTodayContent(
     }
 
     val scheduledTasks = tasks.filter { it.status == ScheduledTaskStatus.SCHEDULED }
+    // M41 step 5 — required vs. optional-review are rendered as separate sections below;
+    // hasContent and the player-mode song-id list (further down) still use the unsplit
+    // scheduledTasks union, since neither cares about the required/optional distinction.
+    val (requiredTasks, optionalTasks) = scheduledTasks.partition { !it.isOptionalReview }
     val inactiveTasks = tasks.filter {
         it.status in setOf(
             ScheduledTaskStatus.DEFERRED,
@@ -656,16 +660,37 @@ private fun PastOrTodayContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
 
-        // Scheduled sessions
-        if (scheduledTasks.isNotEmpty()) {
+        // Scheduled sessions (required)
+        if (requiredTasks.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.today_section_scheduled)) }
-            itemsIndexed(scheduledTasks, key = { _, task -> task.id }) { index, task ->
+            itemsIndexed(requiredTasks, key = { _, task -> task.id }) { index, task ->
                 ScheduledTaskRow(
                     task = task,
                     songsById = songsById,
                     sectionsBySong = sectionsBySong,
                     isToday = isToday,
                     isNextUp = index == 0 && isToday,
+                    daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
+                    onComplete = { onCompleteTask(task) },
+                    onDefer = { onDeferTask(task.id) },
+                    onSkip = { onSkipOptional(task.id) },
+                    onStartTimer = { onRequestTimer(task.id) },
+                    onExplain = { explainTaskId = task.id },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+
+        // Optional reviews (M41 step 5) — split from the scheduled section above so the
+        // required/optional distinction reads as a section boundary, not a per-row chip.
+        if (optionalTasks.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.today_section_optional)) }
+            items(optionalTasks, key = { it.id }) { task ->
+                ScheduledTaskRow(
+                    task = task,
+                    songsById = songsById,
+                    sectionsBySong = sectionsBySong,
+                    isToday = isToday,
                     daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
                     onComplete = { onCompleteTask(task) },
                     onDefer = { onDeferTask(task.id) },
@@ -864,9 +889,6 @@ private fun ScheduledTaskRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (task.isOptionalReview) {
-                        StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
-                    }
                     if (daysUntilRecital != null) {
                         RecitalChip(daysUntil = daysUntilRecital)
                     }

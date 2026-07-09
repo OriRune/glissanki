@@ -93,6 +93,7 @@
     <string name="today_forecast_empty">No sessions forecast for this day</string>
     <string name="today_section_forecast">Forecast</string>
     <string name="today_section_scheduled">Scheduled</string>
+    <string name="today_section_optional">Optional review</string>
     <string name="today_section_completed">Completed</string>
     <string name="today_section_other">Other</string>
     <string name="today_empty_today">Nothing scheduled yet</string>

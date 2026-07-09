@@ -34,7 +34,11 @@ import java.time.LocalDate
  *   auto-backup periodic job in sync with the chosen destination folder and frequency.
  * - Watches [TimerController.phase] and starts [PracticeTimerService] whenever the
  *   timer transitions from IDLE to an active state (PREP / RUNNING / PAUSED). The
- *   service self-terminates when the phase returns to IDLE or reaches COMPLETED.
+ *   service self-terminates when the phase returns to IDLE or reaches COMPLETED. The same
+ *   collector also stops [com.glissanki.ui.screens.timer.MetronomeController] (M41 step 2) once
+ *   the phase reaches COMPLETED or IDLE, since `MetronomeSection` — the only place with a Stop
+ *   toggle — doesn't render outside RUNNING/PAUSED and would otherwise leave the app-scoped
+ *   metronome ticking forever after a session ends.
  * - Requests a schedule recalculation ([AppContainer.scheduleRecalculator]) on app start, and
  *   again on each new day's first foreground (M41 step 1) — otherwise a fresh day can show no
  *   SCHEDULED tasks until some unrelated data write happens to trigger one.
@@ -92,6 +96,14 @@ class GlissankiApplication : Application() {
             container.timerController.phase.collect { phase ->
                 if (prevPhase == TimerPhase.IDLE && phase != TimerPhase.IDLE) {
                     startTimerServiceSafely()
+                }
+                // M41 step 2: silence the app-scoped metronome once the session ends. Navigating
+                // away from the Timer screen while RUNNING deliberately does NOT stop it (it's
+                // app-scoped on purpose) — only an actual end of session (COMPLETED) or a cancel
+                // (IDLE) should, since MetronomeSection (the only Stop toggle) stops rendering in
+                // both cases and would otherwise leave it ticking with no way to reach it.
+                if (phase == TimerPhase.COMPLETED || phase == TimerPhase.IDLE) {
+                    container.metronomeController.stop()
                 }
                 prevPhase = phase
             }

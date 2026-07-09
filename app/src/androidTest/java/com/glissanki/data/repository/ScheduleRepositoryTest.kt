@@ -184,6 +184,15 @@ class ScheduleRepositoryTest {
     }
 
     @Test
+    fun markDeferred_thenMarkScheduled_restoresStatus() = runTest {
+        repo.insertTask(makeTask("t-undo-defer", LocalDate.of(2026, 6, 21)))
+        repo.markDeferred("t-undo-defer")
+        assertEquals("DEFERRED", db.scheduledTaskDao().getTaskById("t-undo-defer")!!.status)
+        repo.markScheduled("t-undo-defer")
+        assertEquals("SCHEDULED", db.scheduledTaskDao().getTaskById("t-undo-defer")!!.status)
+    }
+
+    @Test
     fun markMissed_updatesStatus() = runTest {
         repo.insertTask(makeTask("t-3", LocalDate.of(2026, 6, 21)))
         repo.markMissed("t-3")

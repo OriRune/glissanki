@@ -192,6 +192,21 @@ fun TodayScreen(
         }
     }
 
+    // "Session deferred" (M41 step 3) — actionable undo snackbar, separate channel from
+    // "Running short today" above (see TodayViewModel.deferEvents kdoc).
+    LaunchedEffect(viewModel) {
+        viewModel.deferEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoDefer()
+            }
+        }
+    }
+
     // Tempo-milestone nudge (M38) — "move to L4?" actionable snackbar, separate channel from
     // "Running short today" above (see TodayViewModel.tempoMilestoneEvents kdoc).
     LaunchedEffect(viewModel) {

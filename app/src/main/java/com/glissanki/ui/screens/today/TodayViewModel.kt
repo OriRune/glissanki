@@ -110,6 +110,20 @@ class TodayViewModel(
     /** One-shot actionable Snackbar messages (M34 — "Running short today" undo). */
     val actionEvents: Flow<ActionSnackbar> get() = actionSnackbar.events
 
+    private val deferSnackbar = ActionableSnackbarEvents()
+
+    /**
+     * One-shot actionable Snackbar messages (M41 step 3 — "Session deferred" undo). Kept on its
+     * own channel rather than [actionSnackbar] for the same reason [tempoMilestoneSnackbar] is
+     * split out below — [actionSnackbar]'s collector unconditionally maps every action tap to
+     * [undoRunningShort].
+     */
+    val deferEvents: Flow<ActionSnackbar> get() = deferSnackbar.events
+
+    /** The task id [deferEvents]'s most recently emitted event refers to, consumed (and cleared)
+     * by [undoDefer]. */
+    private var lastDeferredTaskId: String? = null
+
     /**
      * Separate channel (M38 tempo-milestone nudge) rather than overloading [actionSnackbar] —
      * same rationale as [ActionableSnackbarEvents]'s own kdoc for why it's split from
@@ -665,13 +679,36 @@ class TodayViewModel(
         }
     }
 
-    /** Defers a due session (marks DEFERRED; increases missed-due count in future priority). */
+    /**
+     * Defers a due session (marks DEFERRED; increases missed-due count in future priority).
+     * Shows an actionable snackbar so the user can [undoDefer] (M41 step 3).
+     */
     fun deferSession(taskId: String) {
         viewModelScope.launch {
             try {
                 scheduleRepository.markDeferred(taskId)
+                lastDeferredTaskId = taskId
+                deferSnackbar.tryEmit(
+                    ActionSnackbar(
+                        messageResId = R.string.today_defer_snackbar,
+                        actionResId = R.string.today_defer_undo,
+                    )
+                )
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_defer_session)
+            }
+        }
+    }
+
+    /** Undoes [deferSession], restoring the task to SCHEDULED. */
+    fun undoDefer() {
+        val taskId = lastDeferredTaskId ?: return
+        lastDeferredTaskId = null
+        viewModelScope.launch {
+            try {
+                scheduleRepository.markScheduled(taskId)
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_undo_defer)
             }
         }
     }

@@ -6,6 +6,7 @@
     <string name="err_save_log_changes">Couldn\'t save log changes</string>
     <string name="err_delete_log">Couldn\'t delete log</string>
     <string name="err_defer_session">Couldn\'t defer session</string>
+    <string name="err_undo_defer">Couldn\'t restore the session</string>
     <string name="err_skip_review">Couldn\'t skip review</string>
     <string name="err_add_session">Couldn\'t add session</string>
     <string name="err_adjust_budget">Couldn\'t adjust today\'s budget</string>
@@ -106,6 +107,8 @@
     <string name="today_status_optional_review">Optional review</string>
     <string name="today_action_skip">Skip</string>
     <string name="today_action_defer_description">Defer</string>
+    <string name="today_defer_snackbar">Session deferred</string>
+    <string name="today_defer_undo">Undo</string>
     <string name="today_action_timer_description">Timer</string>
     <string name="today_action_complete">Complete</string>
     <string name="today_log_time_only">Log time only</string>

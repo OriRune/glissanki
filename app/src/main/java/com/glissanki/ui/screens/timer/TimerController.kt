@@ -6,6 +6,7 @@ import com.glissanki.data.repository.SectionRepository
 import com.glissanki.data.repository.SongRepository
 import com.glissanki.data.settings.SettingsRepository
 import com.glissanki.domain.model.ScheduledTask
+import com.glissanki.domain.model.ScheduledTaskStatus
 import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Settings
 import com.glissanki.domain.model.Song
@@ -88,6 +89,13 @@ private data class CompletionSnapshot(
  * On [init], any previously saved snapshot is restored — so if the app process is recreated
  * (e.g. after extreme memory pressure despite the foreground service), the active timer
  * resumes from where it left off. Defaults to [NoOpTimerStatePersistence] for JVM tests.
+ *
+ * A COMPLETED snapshot is the one exception to "saved on transition, cleared on
+ * [resetToIdle]": reaching COMPLETED (whether live via [onCountdownReachedZero] or on restore,
+ * see [restorePersistedState]) still SAVES rather than clears, because the completion/
+ * unscheduled-log form hasn't been submitted yet — clearing there would silently lose a
+ * finished-but-unsubmitted session to a second process death (M41 step 8). It's cleared only
+ * when the user actually submits or dismisses (both route through [resetToIdle]).
  *
  * ## M13 foreground service
  * [PracticeTimerService] observes [phase] and [remainingSeconds] to drive an ongoing
@@ -300,8 +308,10 @@ class TimerController(
                 _remainingSeconds.value = 0
                 _phase.value = TimerPhase.COMPLETED
                 completionAlarm.cancel()
-                // No snapshot on completion — clear it so restoration doesn't re-enter COMPLETED.
-                scope.launch { persistence.clear() }
+                // Persist the COMPLETED snapshot rather than clearing it — the completion/
+                // unscheduled-log form hasn't been submitted yet, so a process death right now
+                // must still be recoverable (M41 step 8, see class kdoc "Persistence").
+                saveSnapshot()
             }
             else -> { /* no-op */ }
         }
@@ -529,6 +539,10 @@ class TimerController(
                     taskId = _task.value?.id,
                     selectedSongId = _selectedSongId.value,
                     selectedDurationMinutes = _selectedDurationMinutes.value,
+                    // M41 step 8 — re-resolution key + fallback duration for a COMPLETED
+                    // snapshot whose taskId no longer resolves; see [SavedTimerState] kdoc.
+                    taskSongIds = _task.value?.songs?.map { it.songId }.orEmpty(),
+                    mainDurationMinutes = mainDurationSeconds() / 60,
                 )
             )
         }
@@ -539,7 +553,8 @@ class TimerController(
      *
      * For RUNNING: recomputes remaining from [SavedTimerState.endAtMillis] vs current wall
      * clock. If the target time has already passed, enters COMPLETED (the session ran out
-     * while the process was dead) — this is a real result the user practiced toward.
+     * while the process was dead) — this is a real result the user practiced toward — and
+     * saves that COMPLETED snapshot rather than clearing (M41 step 8, see below).
      *
      * For PREP: if the 15-second prep window has already elapsed, the user never saw the
      * session start, so restoring straight into COMPLETED would fabricate a session that
@@ -548,6 +563,17 @@ class TimerController(
      * jumping to COMPLETED like an expired RUNNING session).
      *
      * For PAUSED: restores [SavedTimerState.remainingSeconds] directly (endAtMillis is stale).
+     *
+     * For COMPLETED (M41 step 8): the session already finished but wasn't submitted before the
+     * process died. [taskId] was already re-attempted above; if it still didn't resolve (the
+     * daily-schedule recalculation re-mints task ids on every completion) this re-resolves by
+     * [SavedTimerState.taskSongIds] — the first SCHEDULED task for today whose song-id set
+     * matches, same philosophy as [PlayerModeController]'s own song-id re-resolution. If the
+     * task remains unresolvable (e.g. it was itself completed/removed on a previous day), the
+     * task is left null so [init]'s reactive collector opens [unscheduledLogForm] instead, seeded
+     * with [SavedTimerState.mainDurationMinutes] so the recovered log still carries the real
+     * practiced duration. Persistence is NOT cleared here — only [resetToIdle] (submit/dismiss)
+     * clears a COMPLETED snapshot.
      */
     private suspend fun restorePersistedState() {
         val saved = persistence.load() ?: return
@@ -582,11 +608,14 @@ class TimerController(
             TimerPhase.RUNNING -> {
                 val remaining = computeRemainingSeconds(saved.endAtMillis, clock())
                 if (remaining <= 0) {
-                    // The session expired while the process was dead → complete immediately.
+                    // The session expired while the process was dead → complete immediately,
+                    // and persist that COMPLETED snapshot (M41 step 8) rather than clearing —
+                    // a second process death before the form is submitted must still restore.
+                    endAtMillis = saved.endAtMillis
                     _remainingSeconds.value = 0
                     _phase.value = TimerPhase.COMPLETED
                     completionAlarm.cancel()
-                    persistence.clear()
+                    saveSnapshot()
                 } else {
                     _remainingSeconds.value = remaining
                     _phase.value = TimerPhase.RUNNING
@@ -600,9 +629,31 @@ class TimerController(
                 _remainingSeconds.value = saved.remainingSeconds
                 _phase.value = TimerPhase.PAUSED
             }
-            TimerPhase.IDLE, TimerPhase.COMPLETED -> {
-                // IDLE/COMPLETED snapshots should not exist (persistence is cleared on these
-                // transitions), but if found, clear them and stay IDLE.
+            TimerPhase.COMPLETED -> {
+                // Re-resolve by song-id set if the by-id lookup above came up empty — the daily
+                // recalculation re-mints task ids on every completion, so a task id captured
+                // before this process died is not trustworthy (M41 step 8, see kdoc above).
+                if (_task.value == null && taskId != null && saved.taskSongIds.isNotEmpty()) {
+                    val wantedSongIds = saved.taskSongIds.toSet()
+                    _task.value = scheduleRepository.getTasksForDate(LocalDate.now())
+                        .firstOrNull {
+                            it.status == ScheduledTaskStatus.SCHEDULED &&
+                                it.songs.map { s -> s.songId }.toSet() == wantedSongIds
+                        }
+                }
+                if (_task.value == null && saved.mainDurationMinutes > 0) {
+                    // Unresolvable task (e.g. completed/removed on a previous day) → the
+                    // reactive collector in [init] falls back to [unscheduledLogForm]; seed it
+                    // with the real practiced duration instead of losing it.
+                    _selectedDurationMinutes.value = saved.mainDurationMinutes
+                }
+                _remainingSeconds.value = 0
+                _phase.value = TimerPhase.COMPLETED
+                // Not cleared — only [resetToIdle] (submit/dismiss) clears a COMPLETED snapshot.
+            }
+            TimerPhase.IDLE -> {
+                // IDLE snapshots should not exist (persistence is cleared on this transition),
+                // but if found, clear it and stay IDLE.
                 persistence.clear()
             }
         }

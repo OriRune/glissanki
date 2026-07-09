@@ -24,3 +24,31 @@ every backgrounding, and is the way to test it).
   database row (e.g. editing an existing entity), gate that seed with a flag stored in the same
   `SavedStateHandle` so a VM recreated after process death restores the user's *uncommitted* edits
   instead of overwriting them with the (possibly stale) database value on every re-emission.
+
+## Subagent roster (`.claude/agents/`)
+
+Custom subagents are defined for this project. Delegate to them instead of doing the work inline when
+the task matches; each agent's file has the full prompt.
+
+**General pipeline** — the default loop is explorer → implementer → test-runner → code-reviewer:
+
+- **`explorer`** (haiku, read-only) — scouts the codebase to answer "where/how/what" questions across
+  many files. Use to gather context before implementing or reviewing. Locates code; doesn't change it.
+- **`implementer`** (sonnet) — writes/edits code for a well-specified task, following conventions.
+- **`test-runner`** (haiku) — runs Gradle tests/builds and reports PASS/FAIL + failure cause. Doesn't fix.
+- **`code-reviewer`** (sonnet, read-only) — reviews a change/diff for correctness and quality, ranked
+  by severity. Pulls the diff itself via `git diff`; reports findings, doesn't edit.
+
+**Domain specialists** — prefer these over the general agents for their high-risk areas:
+
+- **`state-preservation-reviewer`** (read-only) — audits screens/VMs against the state-preservation
+  rules above (§4.1 / M27). Deeper than `code-reviewer` on this one concern.
+- **`room-migration-guide`** — runs the full Room schema-change ritual: version bump + `Migration` +
+  schema export (`app/schemas/`) + migration test. Use for any DB schema change.
+- **`scheduler-expert`** — changes/bugs in the spaced-repetition algorithm (`domain/scheduler`);
+  grounds itself in the algorithm docs + test suite first.
+- **`kotlin-test-author`** — writes JVM unit tests in the house style (JUnit4 + coroutines-test, no
+  mockk/Turbine).
+- **`security-auditor`** (opus, read-only) — pre-merge security review. Run it **only** when a change
+  touches auth/credentials, payments, or untrusted-input handling (backup import, form input,
+  reference-link URLs, raw SQL, exported components, signing/secrets) — **not** on every commit.

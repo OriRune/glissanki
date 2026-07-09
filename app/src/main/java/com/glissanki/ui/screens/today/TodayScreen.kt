@@ -194,7 +194,9 @@ fun TodayScreen(
     }
 
     // "Session deferred" (M41 step 3) — actionable undo snackbar, separate channel from
-    // "Running short today" above (see TodayViewModel.deferEvents kdoc).
+    // "Running short today" above (see TodayViewModel.deferEvents kdoc). event.payload carries
+    // the deferred task's id (review fix) so Undo always targets THIS snackbar's task even if
+    // another defer happened before the user acted on this one.
     LaunchedEffect(viewModel) {
         viewModel.deferEvents.collect { event ->
             val result = snackbarHostState.showSnackbar(
@@ -203,7 +205,7 @@ fun TodayScreen(
                 duration = SnackbarDuration.Long,
             )
             if (result == SnackbarResult.ActionPerformed) {
-                viewModel.undoDefer()
+                event.payload?.let { viewModel.undoDefer(it) }
             }
         }
     }

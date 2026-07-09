@@ -135,7 +135,11 @@ private const val WOOD_PARTIAL_WEIGHT = 0.5
  * @param fundamentalHz base pitch of the click.
  * @param durationMs total buffer length in ms. Callers keep this well under a beat period at the
  * fastest supported tempo ([METRONOME_MAX_BPM] = 250 BPM → 240ms/beat) so clicks never overlap.
- * @param amplitude peak output level as a fraction of [Short.MAX_VALUE] (0.0..1.0).
+ * @param amplitude true peak output level as a fraction of [Short.MAX_VALUE] (0.0..1.0) — the
+ * fundamental+partial sum is normalized by `1 + `[WOOD_PARTIAL_WEIGHT] before this is applied
+ * (review fix), so `amplitude` is an accurate ceiling rather than driving the pre-scale ~1.5x
+ * peak (fundamental at 1.0 + the 0.5-weighted partial) past [Short.MAX_VALUE] into the clamp
+ * below, which previously clipped (audible distortion) at the accent click's 0.95 amplitude.
  */
 internal fun synthesizeWoodClick(
     sampleRate: Int,
@@ -146,6 +150,7 @@ internal fun synthesizeWoodClick(
     val totalSamples = sampleRate * durationMs / 1000
     val attackSamples = (sampleRate * CLICK_ATTACK_MS / 1000).coerceAtLeast(1)
     val decayTauSamples = sampleRate * CLICK_DECAY_TIME_CONSTANT_MS / 1000.0
+    val peakSum = 1.0 + WOOD_PARTIAL_WEIGHT
     return ShortArray(totalSamples) { n ->
         val envelope = if (n < attackSamples) {
             n.toDouble() / attackSamples
@@ -154,7 +159,7 @@ internal fun synthesizeWoodClick(
         }
         val fundamental = sin(2.0 * PI * fundamentalHz * n / sampleRate)
         val partial = WOOD_PARTIAL_WEIGHT * sin(2.0 * PI * WOOD_PARTIAL_RATIO * fundamentalHz * n / sampleRate)
-        val raw = envelope * (fundamental + partial) * amplitude * Short.MAX_VALUE
+        val raw = envelope * (fundamental + partial) / peakSum * amplitude * Short.MAX_VALUE
         raw.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
     }
 }

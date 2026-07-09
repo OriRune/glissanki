@@ -120,10 +120,6 @@ class TodayViewModel(
      */
     val deferEvents: Flow<ActionSnackbar> get() = deferSnackbar.events
 
-    /** The task id [deferEvents]'s most recently emitted event refers to, consumed (and cleared)
-     * by [undoDefer]. */
-    private var lastDeferredTaskId: String? = null
-
     /**
      * Separate channel (M38 tempo-milestone nudge) rather than overloading [actionSnackbar] —
      * same rationale as [ActionableSnackbarEvents]'s own kdoc for why it's split from
@@ -681,17 +677,20 @@ class TodayViewModel(
 
     /**
      * Defers a due session (marks DEFERRED; increases missed-due count in future priority).
-     * Shows an actionable snackbar so the user can [undoDefer] (M41 step 3).
+     * Shows an actionable snackbar so the user can [undoDefer] (M41 step 3) — carries [taskId] as
+     * the event's [ActionSnackbar.payload] (review fix) rather than a single shared "last
+     * deferred" var, so deferring task A then task B before acting on either snackbar can't cross
+     * the wires and undo the wrong one.
      */
     fun deferSession(taskId: String) {
         viewModelScope.launch {
             try {
                 scheduleRepository.markDeferred(taskId)
-                lastDeferredTaskId = taskId
                 deferSnackbar.tryEmit(
                     ActionSnackbar(
                         messageResId = R.string.today_defer_snackbar,
                         actionResId = R.string.today_defer_undo,
+                        payload = taskId,
                     )
                 )
             } catch (e: Exception) {
@@ -700,10 +699,9 @@ class TodayViewModel(
         }
     }
 
-    /** Undoes [deferSession], restoring the task to SCHEDULED. */
-    fun undoDefer() {
-        val taskId = lastDeferredTaskId ?: return
-        lastDeferredTaskId = null
+    /** Undoes [deferSession] for [taskId] (the deferring event's payload), restoring the task to
+     * SCHEDULED. */
+    fun undoDefer(taskId: String) {
         viewModelScope.launch {
             try {
                 scheduleRepository.markScheduled(taskId)

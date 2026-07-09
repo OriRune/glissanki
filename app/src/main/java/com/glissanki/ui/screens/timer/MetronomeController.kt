@@ -156,33 +156,54 @@ class MetronomeController(
     // Public API — playback
     // ─────────────────────────────────────────────────────────────────────────
 
-    /** Starts the tick loop + click playback from beat 1. No-op if already playing. */
+    /**
+     * Starts the tick loop + click playback from beat 1. No-op if already playing.
+     *
+     * The whole body — including the double-start guard and [AudioTrack] construction — runs
+     * inside `scope.launch` so every call, regardless of caller thread, mutates the tracks and
+     * [_state] on [scope]'s own dispatcher ([Dispatchers.Main.immediate] by default). A caller
+     * already on that dispatcher (the Timer-screen UI toggles) still executes synchronously —
+     * `Main.immediate` runs a launched coroutine inline when already on Main — so behavior there
+     * is unchanged; a caller on another dispatcher (review fix: [stop] called from
+     * `GlissankiApplication`'s `applicationScope`, Dispatchers.Default) is now safely confined
+     * instead of racing [playClick]'s own stop()/reloadStaticData()/play() sequence.
+     */
     fun start() {
-        if (_state.value.isPlaying) return
-        normalTrack = buildClickTrack(normalClickPcm)
-        accentTrack = buildClickTrack(accentClickPcm)
-        _state.update { it.copy(isPlaying = true, currentBeat = 1) }
-        tickJob = scope.launch {
-            while (isActive) {
-                val snapshot = _state.value
-                playClick(accented = snapshot.currentBeat == 1)
-                delay(60_000L / snapshot.bpm)
-                _state.update { it.copy(currentBeat = nextBeat(it.currentBeat, it.beatsPerMeasure)) }
+        scope.launch {
+            if (_state.value.isPlaying) return@launch
+            normalTrack = buildClickTrack(normalClickPcm)
+            accentTrack = buildClickTrack(accentClickPcm)
+            _state.update { it.copy(isPlaying = true, currentBeat = 1) }
+            tickJob = scope.launch {
+                while (isActive) {
+                    val snapshot = _state.value
+                    playClick(accented = snapshot.currentBeat == 1)
+                    delay(60_000L / snapshot.bpm)
+                    _state.update { it.copy(currentBeat = nextBeat(it.currentBeat, it.beatsPerMeasure)) }
+                }
             }
         }
     }
 
-    /** Stops the tick loop, releases both [AudioTrack]s, and resets [MetronomeState.currentBeat]
-     * back to 1 (so the next [start] always begins on the downbeat). No-op if already stopped. */
+    /**
+     * Stops the tick loop, releases both [AudioTrack]s, and resets [MetronomeState.currentBeat]
+     * back to 1 (so the next [start] always begins on the downbeat). No-op if already stopped.
+     *
+     * Body runs inside `scope.launch` — see [start]'s kdoc for why (thread-confinement review
+     * fix): this is a fire-and-forget call, callers don't await it, but the [AudioTrack.release]
+     * calls must land on [scope]'s dispatcher rather than whatever thread the caller is on.
+     */
     fun stop() {
-        if (!_state.value.isPlaying) return
-        tickJob?.cancel()
-        tickJob = null
-        normalTrack?.release()
-        normalTrack = null
-        accentTrack?.release()
-        accentTrack = null
-        _state.update { it.copy(isPlaying = false, currentBeat = 1) }
+        scope.launch {
+            if (!_state.value.isPlaying) return@launch
+            tickJob?.cancel()
+            tickJob = null
+            normalTrack?.release()
+            normalTrack = null
+            accentTrack?.release()
+            accentTrack = null
+            _state.update { it.copy(isPlaying = false, currentBeat = 1) }
+        }
     }
 
     /** Builds a `MODE_STATIC` [AudioTrack] preloaded with [pcm], ready to be retriggered by

@@ -267,6 +267,19 @@ class MetronomeLogicTest {
     }
 
     @Test
+    fun synthesizeWoodClick_accentAmplitude_doesNotClip() {
+        // Review fix: before normalizing the fundamental+partial sum by (1 + WOOD_PARTIAL_WEIGHT),
+        // that sum could reach ~1.5x peak, driving the accent click's 0.95 amplitude past
+        // Short.MAX_VALUE and pinning samples at the clamp boundary -- audible distortion.
+        // Post-fix, `amplitude` is a true peak ceiling, so no sample should ever need clamping.
+        val buffer = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1550.0, durationMs = 45, amplitude = 0.95)
+        assertTrue(
+            "no sample should be pinned at the clamp boundary once amplitude is a true peak ceiling",
+            buffer.none { it.toInt() == Short.MAX_VALUE.toInt() || it.toInt() == Short.MIN_VALUE.toInt() },
+        )
+    }
+
+    @Test
     fun synthesizeWoodClick_peakAmplitude_roughlyProportionalToAmplitudeArg() {
         val quiet = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.3)
         val loud = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.6)

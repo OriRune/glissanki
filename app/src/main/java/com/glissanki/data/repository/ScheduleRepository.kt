@@ -117,6 +117,12 @@ class ScheduleRepository(
     /** Marks a task as [ScheduledTaskStatus.DEFERRED]. */
     suspend fun markDeferred(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.DEFERRED)
 
+    /**
+     * Marks a task as [ScheduledTaskStatus.SCHEDULED] — restores an accidentally deferred task
+     * (M41 step 3 "undo defer").
+     */
+    suspend fun markScheduled(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.SCHEDULED)
+
     /** Marks a task as [ScheduledTaskStatus.MISSED]. */
     suspend fun markMissed(taskId: String) = updateStatus(taskId, ScheduledTaskStatus.MISSED)
 

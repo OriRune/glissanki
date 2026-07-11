@@ -2,7 +2,10 @@ package com.glissanki.ui.screens.timer
 
 import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Song
+import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Pure, dependency-free metronome math for [MetronomeController].
@@ -93,3 +96,70 @@ internal fun nextBeat(current: Int, beatsPerMeasure: Int): Int {
  */
 internal fun resolveDefaultBpm(song: Song?, section: Section?): Int? =
     section?.targetTempoBpm ?: song?.targetTempoBpm
+
+// ─────────────────────────────────────────────────────────────────────────
+// Click synthesis (M41 step 6)
+// ─────────────────────────────────────────────────────────────────────────
+
+/** Sample rate for synthesized click PCM. 44.1 kHz is the standard Android/CD-quality rate and
+ * needs no resampling to match [android.media.AudioTrack]'s default output rate. */
+internal const val CLICK_SAMPLE_RATE = 44_100
+
+/** Linear attack ramp length in ms — long enough to eliminate the audible "pop" a hard onset
+ * (sample 0 jumping straight to full amplitude) would produce, short enough to still read as a
+ * crisp, percussive click rather than a swell. */
+private const val CLICK_ATTACK_MS = 2
+
+/** Exponential decay time constant in ms — how quickly the click's energy dies away after the
+ * attack. 10ms gives a short, dry "tock" rather than a ringing tone. */
+private const val CLICK_DECAY_TIME_CONSTANT_MS = 10.0
+
+/** The inharmonic partial's frequency ratio to the fundamental. A real struck-wood block resonates
+ * at ratios that are NOT small integer multiples of the fundamental (unlike a plucked/bowed string,
+ * whose overtones are near-perfect harmonics) — mixing in this non-integer 2.4x partial is what
+ * makes [synthesizeWoodClick]'s output read as "wood block" rather than a pure-tone "beep". */
+private const val WOOD_PARTIAL_RATIO = 2.4
+
+/** Weight of the inharmonic partial relative to the fundamental — audible as color without
+ * overpowering the fundamental's pitch. */
+private const val WOOD_PARTIAL_WEIGHT = 0.5
+
+/**
+ * Synthesizes a short, percussive "wood block" click as 16-bit mono PCM: a damped oscillation
+ * combining [fundamentalHz] with an inharmonic partial at [WOOD_PARTIAL_RATIO] times the
+ * fundamental, shaped by an envelope that ramps linearly up over [CLICK_ATTACK_MS] (killing the
+ * onset pop a hard start would cause) then decays exponentially with a
+ * [CLICK_DECAY_TIME_CONSTANT_MS] time constant.
+ *
+ * @param sampleRate PCM sample rate, e.g. [CLICK_SAMPLE_RATE].
+ * @param fundamentalHz base pitch of the click.
+ * @param durationMs total buffer length in ms. Callers keep this well under a beat period at the
+ * fastest supported tempo ([METRONOME_MAX_BPM] = 250 BPM → 240ms/beat) so clicks never overlap.
+ * @param amplitude true peak output level as a fraction of [Short.MAX_VALUE] (0.0..1.0) — the
+ * fundamental+partial sum is normalized by `1 + `[WOOD_PARTIAL_WEIGHT] before this is applied
+ * (review fix), so `amplitude` is an accurate ceiling rather than driving the pre-scale ~1.5x
+ * peak (fundamental at 1.0 + the 0.5-weighted partial) past [Short.MAX_VALUE] into the clamp
+ * below, which previously clipped (audible distortion) at the accent click's 0.95 amplitude.
+ */
+internal fun synthesizeWoodClick(
+    sampleRate: Int,
+    fundamentalHz: Double,
+    durationMs: Int,
+    amplitude: Double,
+): ShortArray {
+    val totalSamples = sampleRate * durationMs / 1000
+    val attackSamples = (sampleRate * CLICK_ATTACK_MS / 1000).coerceAtLeast(1)
+    val decayTauSamples = sampleRate * CLICK_DECAY_TIME_CONSTANT_MS / 1000.0
+    val peakSum = 1.0 + WOOD_PARTIAL_WEIGHT
+    return ShortArray(totalSamples) { n ->
+        val envelope = if (n < attackSamples) {
+            n.toDouble() / attackSamples
+        } else {
+            exp(-(n - attackSamples) / decayTauSamples)
+        }
+        val fundamental = sin(2.0 * PI * fundamentalHz * n / sampleRate)
+        val partial = WOOD_PARTIAL_WEIGHT * sin(2.0 * PI * WOOD_PARTIAL_RATIO * fundamentalHz * n / sampleRate)
+        val raw = envelope * (fundamental + partial) / peakSum * amplitude * Short.MAX_VALUE
+        raw.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    }
+}

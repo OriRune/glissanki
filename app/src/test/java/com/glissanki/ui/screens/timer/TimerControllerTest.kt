@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -157,6 +158,28 @@ class TimerControllerTest {
 
         assertEquals(TimerPhase.COMPLETED, controller.phase.value)
         assertEquals(0, controller.remainingSeconds.value)
+    }
+
+    @Test
+    fun runningReachingZero_savesCompletedSnapshot_doesNotClear() = runTest {
+        // M41 step 8: reaching COMPLETED must persist (not clear) so a process death before the
+        // completion/unscheduled-log form is submitted doesn't silently lose the session.
+        val (controller, persistence, _) = buildController()
+        runCurrent()
+        controller.setDuration(1)
+        controller.start()
+        runCurrent()
+        nowMillis += 15_000L
+        advanceTimeBy(15_250L) // PREP -> RUNNING
+        runCurrent()
+
+        nowMillis += 60_000L
+        advanceTimeBy(60_250L) // RUNNING -> COMPLETED
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertEquals(TimerPhase.COMPLETED.name, persistence.saved?.phaseName)
+        assertFalse("must not clear on completion -- the form isn't submitted yet", persistence.cleared)
     }
 
     @Test
@@ -341,7 +364,11 @@ class TimerControllerTest {
     }
 
     @Test
-    fun restore_expiredRunningSnapshot_entersCompleted() = runTest {
+    fun restore_expiredRunningSnapshot_savesCompletedSnapshot_doesNotClear() = runTest {
+        // M41 step 8: an expired-RUNNING restore still fabricates a real COMPLETED result (the
+        // session ran out while the process was dead), but now SAVES that COMPLETED snapshot
+        // rather than clearing it, so a second process death before the completion/unscheduled-
+        // log form is submitted still restores instead of silently losing the session.
         val saved = SavedTimerState(
             phaseName = TimerPhase.RUNNING.name,
             endAtMillis = nowMillis - 1_000L,
@@ -355,8 +382,277 @@ class TimerControllerTest {
 
         assertEquals(TimerPhase.COMPLETED, controller.phase.value)
         assertEquals(0, controller.remainingSeconds.value)
-        assertTrue(persistence.cleared)
+        assertEquals(TimerPhase.COMPLETED.name, persistence.saved?.phaseName)
+        assertFalse("must not clear -- the form isn't submitted yet", persistence.cleared)
         assertTrue("expired RUNNING restore must cancel any stray alarm", alarmScheduler.cancelCount > 0)
+    }
+
+    @Test
+    fun restore_expiredRunningSnapshotWithStaleTaskId_reResolvesByTaskSongIdSet_keepsSongIdsInResavedSnapshot() = runTest {
+        // Review fix: the expired-RUNNING path must re-resolve a stale taskId the same way the
+        // COMPLETED branch does, and the COMPLETED snapshot it saves must keep the recovery keys.
+        val songId = "song-1"
+        val staleTaskId = "task-old"
+        val reMintedTaskId = "task-new"
+        val today = LocalDate.now()
+        val songDao = FakeSongDaoWithSongs(
+            listOf(
+                SongEntity(
+                    id = songId, title = "Test Song", composerArtist = "Composer", instrument = "Piano",
+                    difficulty = 3, masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    needsMoreFrequentPractice = false, status = "ACTIVE", createdAt = 0L, updatedAt = 0L,
+                    retiredAt = null, targetTempoBpm = 90,
+                )
+            )
+        )
+        val scheduledTaskDao = FakeScheduledTaskDaoWithTasks(
+            tasksByDate = mapOf(
+                today.toString() to listOf(
+                    ScheduledTaskEntity(
+                        id = reMintedTaskId, scheduledDate = today.toString(), status = "SCHEDULED",
+                        isOptionalReview = false, isGrouped = false, createdAt = 0L, updatedAt = 0L,
+                    )
+                )
+            ),
+            songsByTaskId = mapOf(
+                reMintedTaskId to listOf(ScheduledTaskSongEntity(taskId = reMintedTaskId, songId = songId, allocatedMinutes = 10, displayOrder = 0))
+            ),
+        )
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.RUNNING.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = staleTaskId,
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf(songId),
+            mainDurationMinutes = 10,
+        )
+        val (controller, persistence, _) = buildController(saved, scheduledTaskDao = scheduledTaskDao, songDao = songDao)
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertEquals(reMintedTaskId, controller.task.value?.id)
+        assertEquals(listOf(songId), persistence.saved?.taskSongIds)
+    }
+
+    @Test
+    fun restore_expiredRunningSnapshotWithUnresolvableTask_seedsDurationFromSaved_reSavesRecoveryKeys() = runTest {
+        // Review fix: previously this path skipped re-resolution entirely and re-saved a
+        // COMPLETED snapshot derived from a null _task -- losing taskSongIds and recomputing
+        // mainDurationMinutes from the (unrelated) default _selectedDurationMinutes.
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.RUNNING.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = "task-gone",
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf("song-gone"),
+            mainDurationMinutes = 42,
+        )
+        val (controller, persistence, _) = buildController(saved)
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertNull(controller.task.value)
+        assertEquals(42, controller.unscheduledLogForm.state.value?.durationMinutes)
+        assertEquals(listOf("song-gone"), persistence.saved?.taskSongIds)
+        assertEquals(42, persistence.saved?.mainDurationMinutes)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Restore — COMPLETED (M41 step 8 — completed-but-unsubmitted session recovery)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun restore_completedSnapshotWithResolvableTaskId_restoresTaskAndOpensCompletionForm() = runTest {
+        val songId = "song-1"
+        val taskId = "task-1"
+        val today = LocalDate.now()
+        val songDao = FakeSongDaoWithSongs(
+            listOf(
+                SongEntity(
+                    id = songId, title = "Test Song", composerArtist = "Composer", instrument = "Piano",
+                    difficulty = 3, masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    needsMoreFrequentPractice = false, status = "ACTIVE", createdAt = 0L, updatedAt = 0L,
+                    retiredAt = null, targetTempoBpm = 90,
+                )
+            )
+        )
+        val scheduledTaskDao = FakeScheduledTaskDaoWithTasks(
+            tasksByDate = mapOf(
+                today.toString() to listOf(
+                    ScheduledTaskEntity(
+                        id = taskId, scheduledDate = today.toString(), status = "SCHEDULED",
+                        isOptionalReview = false, isGrouped = false, createdAt = 0L, updatedAt = 0L,
+                    )
+                )
+            ),
+            songsByTaskId = mapOf(
+                taskId to listOf(ScheduledTaskSongEntity(taskId = taskId, songId = songId, allocatedMinutes = 10, displayOrder = 0))
+            ),
+        )
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.COMPLETED.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = taskId,
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf(songId),
+            mainDurationMinutes = 10,
+        )
+        val (controller, persistence, _) = buildController(saved, scheduledTaskDao = scheduledTaskDao, songDao = songDao)
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertEquals(taskId, controller.task.value?.id)
+        assertEquals(songId, controller.completionForm.state.value?.slots?.singleOrNull()?.songId)
+        assertFalse("a COMPLETED snapshot must not be cleared before submit/dismiss", persistence.cleared)
+    }
+
+    @Test
+    fun restore_completedSnapshotWithStaleTaskId_reResolvesByTaskSongIdSet() = runTest {
+        // The daily recalculation re-mints task ids on every completion (M41 step 1), so the
+        // persisted taskId can go stale between the process dying and this restore running.
+        val songId = "song-1"
+        val staleTaskId = "task-old"
+        val reMintedTaskId = "task-new"
+        val today = LocalDate.now()
+        val songDao = FakeSongDaoWithSongs(
+            listOf(
+                SongEntity(
+                    id = songId, title = "Test Song", composerArtist = "Composer", instrument = "Piano",
+                    difficulty = 3, masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    needsMoreFrequentPractice = false, status = "ACTIVE", createdAt = 0L, updatedAt = 0L,
+                    retiredAt = null, targetTempoBpm = 90,
+                )
+            )
+        )
+        val scheduledTaskDao = FakeScheduledTaskDaoWithTasks(
+            tasksByDate = mapOf(
+                today.toString() to listOf(
+                    ScheduledTaskEntity(
+                        id = reMintedTaskId, scheduledDate = today.toString(), status = "SCHEDULED",
+                        isOptionalReview = false, isGrouped = false, createdAt = 0L, updatedAt = 0L,
+                    )
+                )
+            ),
+            songsByTaskId = mapOf(
+                reMintedTaskId to listOf(ScheduledTaskSongEntity(taskId = reMintedTaskId, songId = songId, allocatedMinutes = 10, displayOrder = 0))
+            ),
+        )
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.COMPLETED.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = staleTaskId,
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf(songId),
+            mainDurationMinutes = 10,
+        )
+        val (controller, _, _) = buildController(saved, scheduledTaskDao = scheduledTaskDao, songDao = songDao)
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertEquals(reMintedTaskId, controller.task.value?.id)
+    }
+
+    @Test
+    fun restore_completedSnapshotWithUnresolvableTask_opensUnscheduledFormSeededWithDuration() = runTest {
+        // Neither the taskId nor the song-id set resolves to a live SCHEDULED task (e.g. it was
+        // completed/removed on a previous day) -- the session must still not be silently lost.
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.COMPLETED.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = "task-gone",
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf("song-gone"),
+            mainDurationMinutes = 42,
+        )
+        val (controller, persistence, _) = buildController(saved)
+        runCurrent()
+
+        assertEquals(TimerPhase.COMPLETED, controller.phase.value)
+        assertNull(controller.task.value)
+        assertEquals(42, controller.unscheduledLogForm.state.value?.durationMinutes)
+        assertFalse("session must remain recoverable, not silently discarded", persistence.cleared)
+    }
+
+    @Test
+    fun completeScheduled_afterRestoredCompletedSnapshot_clearsPersistence() = runTest {
+        val songId = "song-1"
+        val taskId = "task-1"
+        val today = LocalDate.now()
+        val songDao = FakeSongDaoWithSongs(
+            listOf(
+                SongEntity(
+                    id = songId, title = "Test Song", composerArtist = "Composer", instrument = "Piano",
+                    difficulty = 3, masteryLevel = MasteryLevel.SLOW_WITH_REFERENCE.level,
+                    needsMoreFrequentPractice = false, status = "ACTIVE", createdAt = 0L, updatedAt = 0L,
+                    retiredAt = null, targetTempoBpm = 90,
+                )
+            )
+        )
+        val scheduledTaskDao = FakeScheduledTaskDaoWithTasks(
+            tasksByDate = mapOf(
+                today.toString() to listOf(
+                    ScheduledTaskEntity(
+                        id = taskId, scheduledDate = today.toString(), status = "SCHEDULED",
+                        isOptionalReview = false, isGrouped = false, createdAt = 0L, updatedAt = 0L,
+                    )
+                )
+            ),
+            songsByTaskId = mapOf(
+                taskId to listOf(ScheduledTaskSongEntity(taskId = taskId, songId = songId, allocatedMinutes = 10, displayOrder = 0))
+            ),
+        )
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.COMPLETED.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = taskId,
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf(songId),
+            mainDurationMinutes = 10,
+        )
+        val (controller, persistence, _) = buildController(saved, scheduledTaskDao = scheduledTaskDao, songDao = songDao)
+        runCurrent()
+        assertEquals(songId, controller.completionForm.state.value?.slots?.singleOrNull()?.songId)
+
+        controller.completeScheduled()
+        runCurrent()
+
+        assertEquals(TimerPhase.IDLE, controller.phase.value)
+        assertTrue(persistence.cleared)
+    }
+
+    @Test
+    fun dismissCompletion_afterRestoredCompletedSnapshot_clearsPersistence() = runTest {
+        val saved = SavedTimerState(
+            phaseName = TimerPhase.COMPLETED.name,
+            endAtMillis = nowMillis - 1_000L,
+            remainingSeconds = 0,
+            taskId = "task-gone",
+            selectedSongId = null,
+            selectedDurationMinutes = 25,
+            taskSongIds = listOf("song-gone"),
+            mainDurationMinutes = 42,
+        )
+        val (controller, persistence, _) = buildController(saved)
+        runCurrent()
+        assertNotNull(controller.unscheduledLogForm.state.value)
+
+        controller.dismissCompletion()
+        runCurrent()
+
+        assertEquals(TimerPhase.IDLE, controller.phase.value)
+        assertTrue(persistence.cleared)
     }
 
     // ─────────────────────────────────────────────────────────────────────────

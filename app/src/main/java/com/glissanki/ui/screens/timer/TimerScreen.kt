@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,12 +29,14 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -577,6 +582,8 @@ private fun MetronomeSection(
             onIncrement = { onBpmChange(state.bpm + 1) },
         )
 
+        BpmEditButton(currentBpm = state.bpm, onBpmChange = onBpmChange)
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterHorizontally),
         ) {
@@ -606,6 +613,57 @@ private fun MetronomeSection(
                 )
             }
         }
+    }
+}
+
+/**
+ * Compact "Set tempo" button + dialog (M41 step 7) for typing an exact BPM instead of stepping
+ * one at a time. Dialog visibility and the draft text are both [rememberSaveable] per the
+ * state-preservation convention (report §4.1 / M27) — this is transient dialog input, not a
+ * database-seeded form, so `rememberSaveable` (not a `SavedStateHandle`-backed VM field) is the
+ * appropriate minimum.
+ *
+ * Confirm parses [bpmDraft] with `toIntOrNull()`; non-numeric input simply doesn't commit and the
+ * dialog closes with the tempo unchanged. Valid input is clamped to the supported range by
+ * [onBpmChange] → [MetronomeController.setBpm] → `clampBpm`, same as the stepper and tap-tempo.
+ */
+@Composable
+private fun BpmEditButton(currentBpm: Int, onBpmChange: (Int) -> Unit) {
+    var showDialog by rememberSaveable { mutableStateOf(false) }
+    var bpmDraft by rememberSaveable { mutableStateOf(currentBpm.toString()) }
+
+    TextButton(onClick = {
+        bpmDraft = currentBpm.toString()
+        showDialog = true
+    }) {
+        Text(stringResource(R.string.timer_metronome_bpm_edit))
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text(stringResource(R.string.timer_metronome_bpm_edit_title)) },
+            text = {
+                OutlinedTextField(
+                    value = bpmDraft,
+                    onValueChange = { bpmDraft = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    supportingText = { Text(stringResource(R.string.timer_metronome_bpm_range_hint)) },
+                    colors = glissankiTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    bpmDraft.toIntOrNull()?.let(onBpmChange)
+                    showDialog = false
+                }) { Text(stringResource(R.string.timer_metronome_bpm_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
     }
 }
 

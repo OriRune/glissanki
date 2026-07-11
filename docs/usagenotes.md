@@ -10,13 +10,13 @@
 - [DONE] I'd like the timer screen to have some more character. It's a little bit boring, and the page has a lot of blank space. I'd like a bit of decoration in the blank spaces above and below the timer. I'd also like the actual clock/timer part to look a bit more stylized - not over the top, but a bit more like an old parchment or antique paper look.
 - [DONE] During app onboarding, should ask "what instruments do you play?" with a dropdown list of all the standard orchestra instruments, plus the ability to manually enter one if their instrument isn't listed.
 - [DONE] I think there needs to be a way for users to mark that a song needs extra sessions within one day - maybe just a toggle in the song details saying "schedule double sessions" and whenever that song is scheduled, it gets two slots. 
-- On the "today" screen, today's scheduled songs are not auto-populating. The optional ones are, but not the scheduled ones. they do show up  if you tap "add next recommended"
-- If you accidentally hit "defer" there is no way to undo it 
-- Let's rebalance the icons on the today songs. Currently we have info, defer, timer, and complete. I actually think that timer and complete should both be larger - perhaps they can be two large buttons, while and info are behind a dropdown. Not entirely sure, and I'm open to suggetions
-- The timer and defer button are both clock icons, which can be confusing. 
-- There is a small visual difference between the scheduled sessions and optional, but it's fairly subtle. It should be a bit more obvious. 
-- Metronome: a couple issues
--- The sound is currently a beep, which isn't very pleasant. We should have more of a woody, resonant click, like a real analog metronome. 
--- The metronome has a bug: when you are using it on the timer screen, and the timer runs out, there is no way to turn the metronome off without closing the app. 
--- The metronome needs some controls other than just + and - for the beat. Enter a tempo manually, change the sound of the first beat of the measure (so beat 1 is distinguishable) 
-- If the user completes a timer, but exits the app without submitting the post-timer screen, it currently forgets about that session. Let's have it reopen to the same screen, asking how the practice went, so that sessions aren't lost by accident. 
+- [DONE] On the "today" screen, today's scheduled songs are not auto-populating. The optional ones are, but not the scheduled ones. they do show up  if you tap "add next recommended"
+- [DONE] If you accidentally hit "defer" there is no way to undo it 
+- [DONE] Let's rebalance the icons on the today songs. Currently we have info, defer, timer, and complete. I actually think that timer and complete should both be larger - perhaps they can be two large buttons, while and info are behind a dropdown. Not entirely sure, and I'm open to suggetions
+- [DONE] The timer and defer button are both clock icons, which can be confusing. 
+- [DONE] There is a small visual difference between the scheduled sessions and optional, but it's fairly subtle. It should be a bit more obvious. 
+- [DONE] Metronome: a couple issues
+-- [DONE] The sound is currently a beep, which isn't very pleasant. We should have more of a woody, resonant click, like a real analog metronome. 
+-- [DONE] The metronome has a bug: when you are using it on the timer screen, and the timer runs out, there is no way to turn the metronome off without closing the app. 
+-- [DONE] The metronome needs some controls other than just + and - for the beat. Enter a tempo manually, change the sound of the first beat of the measure (so beat 1 is distinguishable) 
+- [DONE] If the user completes a timer, but exits the app without submitting the post-timer screen, it currently forgets about that session. Let's have it reopen to the same screen, asking how the practice went, so that sessions aren't lost by accident. 

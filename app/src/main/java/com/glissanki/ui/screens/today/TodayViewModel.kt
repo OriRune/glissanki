@@ -27,6 +27,7 @@ import com.glissanki.domain.scheduler.SchedulerInput
 import com.glissanki.domain.scheduler.SongPriorityScore
 import com.glissanki.domain.usecase.CompletePracticeSessionUseCase
 import com.glissanki.domain.usecase.RestTokenLogic
+import com.glissanki.domain.usecase.ScheduleRecalculator
 import com.glissanki.domain.usecase.StreakCalculator
 import com.glissanki.domain.usecase.TempoMilestoneCrossing
 import com.glissanki.ui.common.ActionSnackbar
@@ -95,6 +96,8 @@ class TodayViewModel(
     private val markPracticedRequestBus: MarkPracticedRequestBus,
     /** M40 Step 7 — captures/plays back the completion and edit-log dialogs' recordings. */
     private val recordingManager: RecordingManager,
+    /** M41 Step 1 — requests a recalc on midnight rollover while the screen is open. */
+    private val scheduleRecalculator: ScheduleRecalculator,
 ) : ViewModel() {
 
     private val snackbar = SnackbarEvents()
@@ -106,6 +109,16 @@ class TodayViewModel(
 
     /** One-shot actionable Snackbar messages (M34 — "Running short today" undo). */
     val actionEvents: Flow<ActionSnackbar> get() = actionSnackbar.events
+
+    private val deferSnackbar = ActionableSnackbarEvents()
+
+    /**
+     * One-shot actionable Snackbar messages (M41 step 3 — "Session deferred" undo). Kept on its
+     * own channel rather than [actionSnackbar] for the same reason [tempoMilestoneSnackbar] is
+     * split out below — [actionSnackbar]'s collector unconditionally maps every action tap to
+     * [undoRunningShort].
+     */
+    val deferEvents: Flow<ActionSnackbar> get() = deferSnackbar.events
 
     /**
      * Separate channel (M38 tempo-milestone nudge) rather than overloading [actionSnackbar] —
@@ -139,6 +152,9 @@ class TodayViewModel(
                 val nextMidnight = now.toLocalDate().plusDays(1).atTime(LocalTime.MIDNIGHT)
                 delay(ChronoUnit.MILLIS.between(now, nextMidnight))
                 _today.value = LocalDate.now()
+                // M41 step 1: also covers an app left open across midnight -- otherwise today's
+                // SCHEDULED tasks would only repopulate on the next data write.
+                scheduleRecalculator.request("midnight")
             }
         }
     }
@@ -659,13 +675,38 @@ class TodayViewModel(
         }
     }
 
-    /** Defers a due session (marks DEFERRED; increases missed-due count in future priority). */
+    /**
+     * Defers a due session (marks DEFERRED; increases missed-due count in future priority).
+     * Shows an actionable snackbar so the user can [undoDefer] (M41 step 3) — carries [taskId] as
+     * the event's [ActionSnackbar.payload] (review fix) rather than a single shared "last
+     * deferred" var, so deferring task A then task B before acting on either snackbar can't cross
+     * the wires and undo the wrong one.
+     */
     fun deferSession(taskId: String) {
         viewModelScope.launch {
             try {
                 scheduleRepository.markDeferred(taskId)
+                deferSnackbar.tryEmit(
+                    ActionSnackbar(
+                        messageResId = R.string.today_defer_snackbar,
+                        actionResId = R.string.today_defer_undo,
+                        payload = taskId,
+                    )
+                )
             } catch (e: Exception) {
                 snackbar.tryEmit(R.string.err_defer_session)
+            }
+        }
+    }
+
+    /** Undoes [deferSession] for [taskId] (the deferring event's payload), restoring the task to
+     * SCHEDULED. */
+    fun undoDefer(taskId: String) {
+        viewModelScope.launch {
+            try {
+                scheduleRepository.markScheduled(taskId)
+            } catch (e: Exception) {
+                snackbar.tryEmit(R.string.err_undo_defer)
             }
         }
     }
@@ -859,6 +900,7 @@ class TodayViewModel(
                 sectionRepository = app.container.sectionRepository,
                 markPracticedRequestBus = app.container.markPracticedRequestBus,
                 recordingManager = app.container.recordingManager,
+                scheduleRecalculator = app.container.scheduleRecalculator,
             )
         }
     }

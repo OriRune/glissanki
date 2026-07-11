@@ -22,6 +22,9 @@ private object Keys {
     val TASK_ID = stringPreferencesKey("task_id")
     val SELECTED_SONG_ID = stringPreferencesKey("selected_song_id")
     val SELECTED_DURATION_MINUTES = intPreferencesKey("selected_duration_minutes")
+    /** M41 step 8 — additive; absent in pre-M41 snapshots, defaulted in [load]. */
+    val TASK_SONG_IDS = stringPreferencesKey("task_song_ids")
+    val MAIN_DURATION_MINUTES = intPreferencesKey("main_duration_minutes")
 }
 
 /** Sentinel used for nullable String fields (DataStore Preferences has no nullable String key). */
@@ -49,6 +52,8 @@ class DataStoreTimerStatePersistence(context: Context) : TimerStatePersistence {
             prefs[Keys.TASK_ID] = snapshot.taskId ?: NONE
             prefs[Keys.SELECTED_SONG_ID] = snapshot.selectedSongId ?: NONE
             prefs[Keys.SELECTED_DURATION_MINUTES] = snapshot.selectedDurationMinutes
+            prefs[Keys.TASK_SONG_IDS] = snapshot.taskSongIds.joinToString(",")
+            prefs[Keys.MAIN_DURATION_MINUTES] = snapshot.mainDurationMinutes
         }
     }
 
@@ -62,6 +67,10 @@ class DataStoreTimerStatePersistence(context: Context) : TimerStatePersistence {
             taskId = prefs[Keys.TASK_ID]?.takeIf { it != NONE },
             selectedSongId = prefs[Keys.SELECTED_SONG_ID]?.takeIf { it != NONE },
             selectedDurationMinutes = prefs[Keys.SELECTED_DURATION_MINUTES] ?: 25,
+            // M41 step 8 — absent in pre-M41 snapshots; empty string (never persisted, but also
+            // the "missing key" default) means "no song ids" same as an empty list would.
+            taskSongIds = prefs[Keys.TASK_SONG_IDS]?.takeIf { it.isNotEmpty() }?.split(",") ?: emptyList(),
+            mainDurationMinutes = prefs[Keys.MAIN_DURATION_MINUTES] ?: 0,
         )
     }
 

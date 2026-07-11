@@ -5,16 +5,20 @@ import com.glissanki.domain.model.Section
 import com.glissanki.domain.model.Song
 import com.glissanki.domain.model.SongStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * JVM unit tests for the pure metronome math in `MetronomeLogic.kt` — [clampBpm],
- * [recordTap]/[bpmFromTaps] (tap-tempo), and [nextBeat] (beat-accent cycling).
+ * [recordTap]/[bpmFromTaps] (tap-tempo), [nextBeat] (beat-accent cycling), and
+ * [synthesizeWoodClick] (M41 step 6 click synthesis).
  *
- * Playback ([MetronomeController]'s [android.media.ToneGenerator] use) is NOT covered here — it
+ * Playback ([MetronomeController]'s [android.media.AudioTrack] use) is NOT covered here — it
  * cannot be unit-tested without an Android runtime; it's verified manually once wired into the
  * Timer screen.
  */
@@ -234,5 +238,74 @@ class MetronomeLogicTest {
     @Test
     fun resolveDefaultBpm_noSongNoSection_returnsNull() {
         assertNull(resolveDefaultBpm(song = null, section = null))
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // synthesizeWoodClick (M41 step 6)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun rms(samples: ShortArray): Double {
+        val meanSquare = samples.sumOf { it.toDouble() * it.toDouble() } / samples.size
+        return sqrt(meanSquare)
+    }
+
+    @Test
+    fun synthesizeWoodClick_bufferLength_matchesSampleRateAndDuration() {
+        val durationMs = 45
+        val buffer = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = durationMs, amplitude = 0.7)
+        assertEquals(CLICK_SAMPLE_RATE * durationMs / 1000, buffer.size)
+    }
+
+    @Test
+    fun synthesizeWoodClick_peakAmplitude_neverExceedsShortRange() {
+        val buffer = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.95)
+        // Checked as separate min/max bounds rather than abs() — abs(Short.MIN_VALUE) itself
+        // overflows Short.MAX_VALUE, so an abs()-based check would spuriously fail on a
+        // legitimately clamped most-negative sample.
+        assertTrue(buffer.max().toInt() <= Short.MAX_VALUE.toInt())
+        assertTrue(buffer.min().toInt() >= Short.MIN_VALUE.toInt())
+    }
+
+    @Test
+    fun synthesizeWoodClick_accentAmplitude_doesNotClip() {
+        // Review fix: before normalizing the fundamental+partial sum by (1 + WOOD_PARTIAL_WEIGHT),
+        // that sum could reach ~1.5x peak, driving the accent click's 0.95 amplitude past
+        // Short.MAX_VALUE and pinning samples at the clamp boundary -- audible distortion.
+        // Post-fix, `amplitude` is a true peak ceiling, so no sample should ever need clamping.
+        val buffer = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1550.0, durationMs = 45, amplitude = 0.95)
+        assertTrue(
+            "no sample should be pinned at the clamp boundary once amplitude is a true peak ceiling",
+            buffer.none { it.toInt() == Short.MAX_VALUE.toInt() || it.toInt() == Short.MIN_VALUE.toInt() },
+        )
+    }
+
+    @Test
+    fun synthesizeWoodClick_peakAmplitude_roughlyProportionalToAmplitudeArg() {
+        val quiet = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.3)
+        val loud = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.6)
+        val quietPeak = quiet.maxOf { abs(it.toInt()) }
+        val loudPeak = loud.maxOf { abs(it.toInt()) }
+        // Roughly double, not exactly (clamping/rounding), so assert a generous ratio window.
+        val ratio = loudPeak.toDouble() / quietPeak.toDouble()
+        assertTrue("expected ratio near 2.0, was $ratio", ratio in 1.5..2.5)
+    }
+
+    @Test
+    fun synthesizeWoodClick_envelopeDecays_finalQuarterMuchQuieterThanFirst() {
+        val buffer = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.7)
+        val quarter = buffer.size / 4
+        val firstQuarterRms = rms(buffer.copyOfRange(0, quarter))
+        val lastQuarterRms = rms(buffer.copyOfRange(buffer.size - quarter, buffer.size))
+        assertTrue(
+            "expected last quarter RMS ($lastQuarterRms) to be much less than first quarter RMS ($firstQuarterRms)",
+            lastQuarterRms < firstQuarterRms / 4,
+        )
+    }
+
+    @Test
+    fun synthesizeWoodClick_accentVoicing_producesDistinctBufferFromNormal() {
+        val normal = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1050.0, durationMs = 45, amplitude = 0.7)
+        val accent = synthesizeWoodClick(CLICK_SAMPLE_RATE, fundamentalHz = 1550.0, durationMs = 45, amplitude = 0.95)
+        assertFalse(normal.contentEquals(accent))
     }
 }

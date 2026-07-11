@@ -3,6 +3,7 @@ package com.glissanki.ui.screens.today
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,15 +21,15 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -188,6 +189,23 @@ fun TodayScreen(
             )
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.undoRunningShort()
+            }
+        }
+    }
+
+    // "Session deferred" (M41 step 3) — actionable undo snackbar, separate channel from
+    // "Running short today" above (see TodayViewModel.deferEvents kdoc). event.payload carries
+    // the deferred task's id (review fix) so Undo always targets THIS snackbar's task even if
+    // another defer happened before the user acted on this one.
+    LaunchedEffect(viewModel) {
+        viewModel.deferEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(event.messageResId),
+                actionLabel = context.getString(event.actionResId),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.payload?.let { viewModel.undoDefer(it) }
             }
         }
     }
@@ -625,6 +643,10 @@ private fun PastOrTodayContent(
     }
 
     val scheduledTasks = tasks.filter { it.status == ScheduledTaskStatus.SCHEDULED }
+    // M41 step 5 — required vs. optional-review are rendered as separate sections below;
+    // hasContent and the player-mode song-id list (further down) still use the unsplit
+    // scheduledTasks union, since neither cares about the required/optional distinction.
+    val (requiredTasks, optionalTasks) = scheduledTasks.partition { !it.isOptionalReview }
     val inactiveTasks = tasks.filter {
         it.status in setOf(
             ScheduledTaskStatus.DEFERRED,
@@ -640,16 +662,37 @@ private fun PastOrTodayContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
 
-        // Scheduled sessions
-        if (scheduledTasks.isNotEmpty()) {
+        // Scheduled sessions (required)
+        if (requiredTasks.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.today_section_scheduled)) }
-            itemsIndexed(scheduledTasks, key = { _, task -> task.id }) { index, task ->
+            itemsIndexed(requiredTasks, key = { _, task -> task.id }) { index, task ->
                 ScheduledTaskRow(
                     task = task,
                     songsById = songsById,
                     sectionsBySong = sectionsBySong,
                     isToday = isToday,
                     isNextUp = index == 0 && isToday,
+                    daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
+                    onComplete = { onCompleteTask(task) },
+                    onDefer = { onDeferTask(task.id) },
+                    onSkip = { onSkipOptional(task.id) },
+                    onStartTimer = { onRequestTimer(task.id) },
+                    onExplain = { explainTaskId = task.id },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+
+        // Optional reviews (M41 step 5) — split from the scheduled section above so the
+        // required/optional distinction reads as a section boundary, not a per-row chip.
+        if (optionalTasks.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.today_section_optional)) }
+            items(optionalTasks, key = { it.id }) { task ->
+                ScheduledTaskRow(
+                    task = task,
+                    songsById = songsById,
+                    sectionsBySong = sectionsBySong,
+                    isToday = isToday,
                     daysUntilRecital = daysUntilRecital(task.songs.map { it.songId }, today, performanceDatesBySong),
                     onComplete = { onCompleteTask(task) },
                     onDefer = { onDeferTask(task.id) },
@@ -815,16 +858,15 @@ private fun ScheduledTaskRow(
         else -> GlissankiCardEmphasis.Standard
     }
 
-    GlissankiCard(
-        emphasis = emphasis,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.screenHorizontal),
-    ) {
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = Spacing.screenHorizontal)
+
+    val cardContent: @Composable ColumnScope.() -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Spacing.m, end = Spacing.xs, top = Spacing.m, bottom = Spacing.m),
+                .padding(start = Spacing.m, end = Spacing.m, top = Spacing.m, bottom = Spacing.m),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -849,55 +891,69 @@ private fun ScheduledTaskRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (task.isOptionalReview) {
-                        StatusChip(text = stringResource(R.string.today_status_optional_review), tone = StatusChipTone.Muted)
-                    }
                     if (daysUntilRecital != null) {
                         RecitalChip(daysUntil = daysUntilRecital)
                     }
                 }
             }
 
-            if (isToday) {
-                IconButton(onClick = onExplain) {
+            if (isToday && task.isOptionalReview) {
+                TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
+            }
+        }
+
+        // Action row (M41 step 4) — timer/complete are the prominent filled actions; defer is a
+        // small icon alongside them. Optional reviews only ever get the header row's "Skip"
+        // above, not this row (skipping IS their whole action).
+        if (isToday && !task.isOptionalReview) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Spacing.m, end = Spacing.m, bottom = Spacing.m),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDefer) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.today_action_explain_description),
+                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = stringResource(R.string.today_action_defer_description),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (task.isOptionalReview) {
-                    TextButton(onClick = onSkip) { Text(stringResource(R.string.today_action_skip)) }
-                } else {
-                    IconButton(onClick = onDefer) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = stringResource(R.string.today_action_defer_description),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = onStartTimer) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = stringResource(R.string.today_action_timer_description),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Button(
-                        onClick = onComplete,
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
-                        )
-                        Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(stringResource(R.string.today_action_complete))
-                    }
+                FilledTonalButton(
+                    onClick = onStartTimer,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.today_action_timer))
+                }
+                Button(
+                    onClick = onComplete,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(modifier = Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.today_action_complete))
                 }
             }
         }
+    }
+
+    if (isToday) {
+        GlissankiCard(onClick = onExplain, emphasis = emphasis, modifier = cardModifier, content = cardContent)
+    } else {
+        GlissankiCard(emphasis = emphasis, modifier = cardModifier, content = cardContent)
     }
 }
 

@@ -58,6 +58,15 @@ data class ActionSnackbar(
      * `context.getString(event.messageResId, *event.messageArgs.toTypedArray())`.
      */
     val messageArgs: List<Any> = emptyList(),
+    /**
+     * Opaque id tying this specific event to the entity its undo action should act on (M41 review
+     * fix — e.g. the deferred task id for [com.glissanki.ui.screens.today.TodayViewModel.deferSession]'s
+     * undo snackbar). Defaulted to null so existing emitters that don't need per-event undo
+     * targeting are unaffected. Collectors that do should pass it through to their VM's undo
+     * function instead of relying on a single shared "last acted-on id" var, which breaks when two
+     * of the same event type are emitted before either is acted on.
+     */
+    val payload: String? = null,
 )
 
 /**

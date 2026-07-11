@@ -1,4 +1,4 @@
-# Progress — M37c, M38, M39, M40
+# Progress — M37c, M38, M39, M40, M41
 
 Tracking execution of `docs/M37c_M38_Phases.md` and `docs/M39_M40_Phases.md`. One row per step.
 Status: `pending` / `in-progress` / `done` / `split` / `blocked`.
@@ -140,3 +140,27 @@ deferral and this session's judgment call, not oversights to silently carry forw
 
 **THE FIX-AND-IMPROVEMENT PLAN (`docs/Glissanki_Fix_and_Improvement_Plan_v1.md`, M20 through M40) IS
 NOW FULLY EXECUTED.** M40 was the last milestone in the plan document.
+
+## Milestone 41 — Usage Notes Cleanup
+
+Branch: `feat/m41-usage-notes` (off `main` @ `d9bc225`). Not part of the formal fix-and-improvement
+plan — driven entirely by the running checklist in `docs/usagenotes.md` (items 13-22), the first
+post-plan milestone.
+
+| Step | Description | Status | Commit |
+|---|---|---|---|
+| 1 | Fix: today's scheduled (non-optional) sessions weren't auto-populating -- recalc on app start, foreground (date-gated), and midnight rollover | done | `45a1ac1` |
+| 2 | Fix: metronome kept running after the timer session ended (COMPLETED or IDLE) | done | `50d55ac` |
+| 3 | Undo for defer -- actionable snackbar restores the deferred session | done | `0de802a` |
+| 4 | Today card actions -- prominent Timer/Complete buttons, defer icon de-confused from Timer's clock icon, info moved to card tap | done | `e2a86fc` |
+| 5 | Split optional reviews into their own "Optional review" today section, separate from "Scheduled" | done | `6fc5b41` |
+| 6 | Metronome: woody resonant click -- synthesized PCM via `AudioTrack` replaces the `ToneGenerator` beep | done | `e6aa680` |
+| 7 | Metronome: manual tempo entry dialog (numeric BPM, still clamped 30-250) | done | `d0fe8fb` |
+| 8 | Recover completed-but-unsubmitted timer sessions across process death -- reopens the post-timer form instead of losing the session | done | `7eedef7` |
+| — | Review-findings fixup: expired-timer restore keeps recovery keys, metronome thread confinement, per-event defer undo, accent click normalization | done | `10bf931` |
+| — | `docs/usagenotes.md` items 13-22 marked done | done | `56d141f` |
+| — | Version bump 1.1.0 → 1.2.0, merge to `main`, push | done | (this commit) |
+
+**M41 COMPLETE.** All 22 items in `docs/usagenotes.md` are now checked off. No schema/migration
+changes this milestone. Scope stayed within timer/metronome/today-screen UX per the usage-notes
+list; no new screens, entities, or DI wiring.
